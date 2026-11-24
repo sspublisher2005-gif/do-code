@@ -456,6 +456,7 @@ async fn run_coding_steps(
     };
     let research = provider::ModelResponse {
         text: research_text,
+        tool_calls: Vec::new(),
         provider: "adaptive-dispatch".into(),
         model: "none".into(),
         request_id: None,
@@ -941,7 +942,7 @@ pub(crate) async fn call_role(
         prior.unwrap_or("None."),
         role_name(&role)
     );
-    provider::generate_text(root, cfg, system, &user, max, live, approved).await
+    provider::generate_text(root, cfg, system, &user, max, live, approved, None).await
 }
 
 /// Route a role call through the configured model routes with fallback.

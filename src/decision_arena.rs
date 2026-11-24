@@ -189,6 +189,7 @@ pub async fn live_brief(
         config.model.max_output_tokens.min(4096),
         true,
         true,
+        None,
     )
     .await?;
     let record = DecisionRecord {

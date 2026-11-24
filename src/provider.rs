@@ -23,8 +23,48 @@ pub struct UsageReport {
     pub provider_reported_cost_usd: Option<f64>,
 }
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+/// OpenAI-compatible function-calling tool definitions. Kept minimal and
+/// aligned with `tools::validate_tool_call` schemas.
+pub fn tool_schemas() -> Vec<Value> {
+    vec![
+        json!({"type":"function","function":{
+            "name":"workspace.list","description":"List files in the workspace. Use to discover the repo structure.",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string","description":"relative path, default '.'"},
+                "recursive":{"type":"boolean"},
+                "max_files":{"type":"integer"}
+            }}
+        }}),
+        json!({"type":"function","function":{
+            "name":"workspace.read","description":"Read a bounded workspace file. Returns redacted text.",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string","description":"relative file path"},
+                "max_bytes":{"type":"integer"}
+            },"required":["path"]}
+        }}),
+        json!({"type":"function","function":{
+            "name":"workspace.search","description":"Search text in workspace files.",
+            "parameters":{"type":"object","properties":{
+                "query":{"type":"string"},
+                "path":{"type":"string"},
+                "max_matches":{"type":"integer"}
+            },"required":["query"]}
+        }}),
+    ]
+}
+
+#[derive(Clone, Debug)]
 pub struct ModelResponse {
     pub text: String,
+    #[allow(dead_code)]
+    pub tool_calls: Vec<ToolCall>,
     pub provider: String,
     pub model: String,
     pub request_id: Option<String>,
@@ -84,7 +124,7 @@ pub async fn test_model(
         "Live request approved for {}. Only a fixed diagnostic prompt is sent; no workspace, DOCODE.md, or memory is attached. Provider billing and retention policies may apply.",
         parsed_url.origin().ascii_serialization()
     );
-    let response = generate_text(root, config, "You are testing a model connection. Do not request or reveal secrets. Reply with the exact text DOCODE_MODEL_TEST_OK and nothing else.", DIAGNOSTIC_PROMPT, 32.min(config.model.max_output_tokens), true, true).await?;
+    let response = generate_text(root, config, "You are testing a model connection. Do not request or reveal secrets. Reply with the exact text DOCODE_MODEL_TEST_OK and nothing else.", DIAGNOSTIC_PROMPT, 32.min(config.model.max_output_tokens), true, true, None).await?;
     let passed = response.text.trim() == "DOCODE_MODEL_TEST_OK";
     println!(
         "Model test: {}",
@@ -229,6 +269,7 @@ async fn generate_diagnostic(
     let token_usage = normalize_usage(&payload);
     Ok(ModelResponse {
         text,
+        tool_calls: Vec::new(),
         provider: config.model.provider.clone(),
         model: payload
             .get("model")
@@ -246,6 +287,7 @@ async fn generate_diagnostic(
 
 /// Send an explicitly consented user prompt through one of Do Code's configured provider adapters.
 /// This is deliberately a text API; tool execution, browser access and file writes are not exposed here.
+#[allow(clippy::too_many_arguments)]
 pub async fn generate_text(
     root: &Path,
     config: &DocodeConfig,
@@ -254,6 +296,7 @@ pub async fn generate_text(
     max_output_tokens: usize,
     live: bool,
     approve_context_sharing: bool,
+    tools: Option<&[Value]>,
 ) -> Result<ModelResponse> {
     let api_key = std::env::var(&config.model.api_key_env)
         .ok()
@@ -267,8 +310,44 @@ pub async fn generate_text(
         live,
         approve_context_sharing,
         api_key.as_deref(),
+        tools,
     )
     .await
+}
+
+/// Parse OpenAI-compatible `tool_calls` from a provider payload into typed calls.
+/// Returns an empty vector for other providers or when no tool_calls are present.
+fn parse_native_tool_calls(payload: &Value, provider: &str) -> Vec<ToolCall> {
+    if provider != "openai-compatible" && provider != "ollama" {
+        return Vec::new();
+    }
+    payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(|item| item.get("message"))
+        .and_then(|msg| msg.get("tool_calls"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|tc| {
+                    Some(ToolCall {
+                        id: tc.get("id").and_then(Value::as_str)?.to_owned(),
+                        name: tc
+                            .get("function")?
+                            .get("name")
+                            .and_then(Value::as_str)?
+                            .to_owned(),
+                        arguments: tc
+                            .get("function")?
+                            .get("arguments")
+                            .and_then(Value::as_str)?
+                            .to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Internal core makes provider adapters testable against loopback fixtures without
@@ -284,6 +363,7 @@ async fn generate_text_with_key(
     live: bool,
     approve_context_sharing: bool,
     key: Option<&str>,
+    tools: Option<&[Value]>,
 ) -> Result<ModelResponse> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety("model request blocked: pass both --live and --approve-context-sharing. No prompt was sent.".into()));
@@ -324,9 +404,8 @@ async fn generate_text_with_key(
     }
 
     let (endpoint, body) = match config.model.provider.as_str() {
-        "openai-compatible" | "ollama" => (
-            append_endpoint(&base, "chat/completions")?,
-            json!({
+        "openai-compatible" | "ollama" => {
+            let mut body = json!({
                 "model": model_name,
                 "messages": [
                     {"role":"system", "content": system_prompt},
@@ -334,8 +413,13 @@ async fn generate_text_with_key(
                 ],
                 "max_tokens": max_output_tokens,
                 "stream": false
-            }),
-        ),
+            });
+            if let Some(tools) = tools {
+                body["tools"] = json!(tools);
+                body["tool_choice"] = json!("auto");
+            }
+            (append_endpoint(&base, "chat/completions")?, body)
+        }
         "anthropic" => (
             append_endpoint(&base, "messages")?,
             json!({
@@ -542,9 +626,17 @@ async fn generate_text_with_key(
             .and_then(Value::as_array)
             .and_then(|items| items.first())
             .and_then(|item| item.get("message"))
-            .and_then(|msg| msg.get("content"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+            .and_then(|msg| {
+                // Check for tool_calls first
+                if let Some(_tc) = msg.get("tool_calls").and_then(Value::as_array) {
+                    // Return empty text, tool_calls will be parsed separately
+                    Some(String::new())
+                } else {
+                    msg.get("content")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                }
+            }),
     }
     .ok_or_else(|| {
         DocodeError::Provider("provider response did not contain a supported text field.".into())
@@ -613,8 +705,11 @@ async fn generate_text_with_key(
             ("networkUsed", json!(true)),
         ]),
     )?;
+    let tool_calls = parse_native_tool_calls(&payload, &config.model.provider);
+
     Ok(ModelResponse {
         text,
+        tool_calls,
         provider: config.model.provider.clone(),
         model,
         request_id,
@@ -696,6 +791,38 @@ fn display_cost(value: Option<f64>) -> String {
 mod tests {
     use super::*;
     use crate::config::DocodeConfig;
+
+    #[test]
+    fn parses_native_tool_calls() {
+        let payload = json!({
+            "choices": [{"message": {"role":"assistant", "content": null, "tool_calls": [
+                {"id":"call_1","type":"function","function":{"name":"workspace.read","arguments":"{\"path\":\"src/main.rs\"}"}},
+                {"id":"call_2","type":"function","function":{"name":"workspace.list","arguments":"{}"}}
+            ]}}]
+        });
+        let calls = parse_native_tool_calls(&payload, "openai-compatible");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].name, "workspace.read");
+        assert!(calls[0].arguments.contains("src/main.rs"));
+        assert_eq!(calls[1].name, "workspace.list");
+    }
+
+    #[test]
+    fn native_tool_calls_empty_for_other_providers() {
+        let payload = json!({"choices": [{"message": {"tool_calls": [{"id":"x","function":{"name":"f","arguments":"{}"}}]}}]});
+        assert!(parse_native_tool_calls(&payload, "anthropic").is_empty());
+        assert!(parse_native_tool_calls(&payload, "google").is_empty());
+    }
+
+    #[test]
+    fn tool_schemas_have_three_tools() {
+        let schemas = crate::provider::tool_schemas();
+        assert_eq!(schemas.len(), 3);
+        assert_eq!(schemas[0]["function"]["name"], "workspace.list");
+        assert_eq!(schemas[1]["function"]["name"], "workspace.read");
+        assert_eq!(schemas[2]["function"]["name"], "workspace.search");
+    }
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -766,6 +893,7 @@ mod tests {
             true,
             true,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -803,6 +931,7 @@ mod tests {
             128,
             true,
             true,
+            None,
             None,
         )
         .await
@@ -1002,6 +1131,7 @@ mod tests {
             true,
             true,
             Some("fixture-key-not-real"),
+            None,
         )
         .await
         .unwrap();
@@ -1042,6 +1172,7 @@ mod tests {
             true,
             true,
             Some("fixture-key-not-real"),
+            None,
         )
         .await
         .unwrap();
