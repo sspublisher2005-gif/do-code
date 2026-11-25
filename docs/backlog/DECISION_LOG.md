@@ -50,6 +50,10 @@
 
 
 - **Streaming (SSE) parser: FOUNDATION ONLY (2026-11-25).** parse_sse_chunks() + 3 tests added (98ebf84); user ACCEPTED keeping it unwired. Live path keeps stream:false. Streaming UX NOT delivered. Reopen when a UX output-channel + provider behavior change is authorized and independently reviewed.
+- **agent_loop test proposal/apply coverage loss: DEFERRED (2026-11-25).** Review REVIEW-FIX-CI-001 found the rewritten fixture no longer asserts `agent.patch_proposed` or the follow-up `docode apply`; tests/cli_smoke.rs:313-412 covers apply/undo via `docode run`, not `agent_loop::agent`. Reason deferred: those assertions were already unreachable at baseline (the old test failed at tests/agent_loop.rs:177 before reaching them), so no new regression was introduced. Reopen trigger: a qualified-sandbox fixture makes a passing process.run reachable, restoring the proposal path in the agent loop itself.
+
+- **FIX-CI-001 VERIFIED (2026-11-25).** Root cause: stale `tests/agent_loop.rs` expected a patch proposal after a policy-denied `process.run`; the false-success gate correctly rejects that, and the exhausted fixture surfaced a synthetic HTTP 500. Fixed test-only: fixture asserts fail-closed behavior, supplies a second `final`, and charges a canned response only after a complete `content-length` body is read. `check.ps1` now runs `--test agent_loop`. Independent re-review REVIEW-FIX-CI-001-FOLLOWUP = VERIFIED with 3 concurrent gate runs + 10 targeted runs clean. No `src/**`, safety gate, tool policy, or qualification check changed. `docs/STATUS.md` CI-green claim corrected; `AGENTS.md` test command aligned to `--all-targets`.
+- **Residual risk accepted:** the original flake was 1 in ~12 runs; 16 clean post-fix runs shrink but do not disprove a rarer recurrence. Reopen only with a fresh CI artifact showing an `agent_loop` HTTP 500.
 
 ## Update procedure
 Append a line here with: `YYYY-MM-DD | decision | reason | evidence (commit/file:line) | approver`. Never edit history. If a decision is reversed, append a new line that supersedes it by ID/date.

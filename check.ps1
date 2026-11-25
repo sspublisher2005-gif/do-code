@@ -21,7 +21,7 @@ cargo test --bins --locked
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST BINS FAILED" -ForegroundColor Red }
 
 Write-Host "== test integration ==" -ForegroundColor Cyan
-cargo test --test cli_smoke --locked
+cargo test --test cli_smoke --test agent_loop --locked
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST INTEGRATION FAILED" -ForegroundColor Red }
 
 if ($failed) {

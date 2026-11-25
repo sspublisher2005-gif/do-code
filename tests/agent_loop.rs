@@ -1,9 +1,9 @@
 //! End-to-end: the agent tool loop drives its own sequence against a scripted
-//! local fixture provider — no network, no real model. Proves: schema
-//! validation rejects a traversal before execution, policy denies process.run,
-//! a valid read still succeeds after errors, the final proposal is stored as
-//! an applicable patch record, nothing is applied, and the audit trail shows
-//! every decision.
+//! local fixture provider — no network, no real model. Proves fail-closed
+//! behavior: schema validation rejects a traversal before execution, policy
+//! denies process.run, no test ever runs, so two `final` responses are rejected
+//! and the mission fails with "no test was executed" — no patch is proposed,
+//! nothing is applied, and the audit trail records every denial.
 
 use std::{
     fs,
@@ -32,20 +32,18 @@ fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> Stri
                 thread::sleep(std::time::Duration::from_millis(5));
                 continue;
             };
-            let respond = {
-                let index = counter.fetch_add(1, Ordering::SeqCst);
-                responses.get(index).cloned().unwrap_or_else(|| {
-                    "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
-                })
-            };
+            let counter = Arc::clone(&counter);
+            let responses = Arc::clone(&responses);
             thread::spawn(move || {
                 let mut stream = stream;
                 let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                 let mut received: Vec<u8> = Vec::new();
                 let mut chunk = [0_u8; 8192];
                 let mut expected: Option<usize> = None;
+                let mut complete = false;
                 loop {
                     if expected.is_some_and(|total| received.len() >= total) {
+                        complete = expected.is_some();
                         break;
                     }
                     let Ok(n) = stream.read(&mut chunk) else {
@@ -70,6 +68,18 @@ fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> Stri
                         });
                     }
                 }
+                // Only a connection that delivered a full request consumes a
+                // canned slot; a dropped body consumes none so provider retries
+                // cannot starve the scripted sequence (synthetic 500 still
+                // unblocks the client and triggers that retry).
+                let respond = if complete {
+                    let index = counter.fetch_add(1, Ordering::SeqCst);
+                    responses.get(index).cloned().unwrap_or_else(|| {
+                        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                    })
+                } else {
+                    "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                };
                 let _ = stream.write_all(respond.as_bytes());
                 let _ = stream.flush();
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -95,7 +105,7 @@ fn chat_response(content: &serde_json::Value) -> String {
 }
 
 #[test]
-fn agent_tool_loop_makes_safe_proposal_and_nothing_else() {
+fn agent_tool_loop_fails_closed_without_test_evidence() {
     let stop = Arc::new(AtomicBool::new(false));
     let canned = vec![
         chat_response(&serde_json::json!({
@@ -110,6 +120,18 @@ fn agent_tool_loop_makes_safe_proposal_and_nothing_else() {
         chat_response(&serde_json::json!({
             "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
         })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+        // Second final: the first is rejected by the false-success gate; this
+        // one makes the CLI emit the real "no test was executed" error.
         chat_response(&serde_json::json!({
             "final": {
                 "summary": "implement add",
@@ -148,41 +170,37 @@ fn agent_tool_loop_makes_safe_proposal_and_nothing_else() {
     );
     fs::write(&config_path, config).unwrap();
 
-    // The loopback fixture can be slow under full-suite parallel load on this
-    // machine; three attempts tolerate that benign flake (a persistent failure
-    // is a real failure).
-    let mut output = None;
-    for _ in 1..=3 {
-        let attempt = docode()
-            .args([
-                "--root",
-                root_str,
-                "agent",
-                "implement add in add.py",
-                "--live",
-                "--approve-context-sharing",
-            ])
-            .output()
-            .unwrap();
-        if attempt.status.success() {
-            output = Some(attempt);
-            break;
-        }
-        output = Some(attempt);
-    }
-    let output = output.expect("agent ran");
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .output()
+        .unwrap();
     stop.store(true, Ordering::SeqCst);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(output.status.success(), "agent failed: {stdout}\n{stderr}");
 
-    // 1. The proposal was made and nothing was applied.
+    // The mission fails closed: no qualified test ran, so both `final`
+    // responses were rejected and the CLI reports the real gate error.
     assert!(
-        stdout.contains("PATCH PROPOSAL"),
-        "missing proposal: {stdout}"
+        !output.status.success(),
+        "agent should fail closed: {stdout}\n{stderr}"
     );
-    assert!(stdout.contains("add.py"), "proposal missing file: {stdout}");
-    assert!(stdout.contains("no shell, tests, build, or browser commands were executed"));
+    assert!(
+        stderr.contains("no test was executed; refusing to declare success without evidence"),
+        "missing fail-closed error: {stdout}\n{stderr}"
+    );
+
+    // 1. No patch was proposed and nothing was applied.
+    assert!(
+        !stdout.contains("PATCH PROPOSAL"),
+        "unexpected proposal: {stdout}"
+    );
     assert_eq!(
         fs::read_to_string(root.path().join("add.py")).unwrap(),
         original
@@ -191,26 +209,7 @@ fn agent_tool_loop_makes_safe_proposal_and_nothing_else() {
     // 2. The outside sentinel was never read by the traversal-rejected tool call.
     assert!(!stdout.contains("outside-sentinel-must-not-leak"));
 
-    // 3. Mission id parsed from stdout; apply flow proves the record is usable.
-    let mission_id = stdout
-        .lines()
-        .find_map(|line| line.strip_prefix("Mission: "))
-        .map(str::trim)
-        .expect("mission id printed")
-        .to_owned();
-    let apply = docode()
-        .args(["--root", root_str, "apply", &mission_id, "--approve"])
-        .output()
-        .unwrap();
-    assert!(
-        apply.status.success(),
-        "apply failed: {}",
-        String::from_utf8_lossy(&apply.stdout)
-    );
-    let updated = fs::read_to_string(root.path().join("add.py")).unwrap();
-    assert_eq!(updated, "def add(a, b):\n    return a + b\n");
-
-    // 4. Audit trail recorded the denial and the proposal.
+    // 3. Audit trail recorded the denial and the denied tool name.
     let audit = docode()
         .args(["--root", root_str, "audit", "--tail", "50"])
         .output()
@@ -219,10 +218,6 @@ fn agent_tool_loop_makes_safe_proposal_and_nothing_else() {
     assert!(
         audit_log.contains("agent.tool_denied"),
         "missing denial in audit: {audit_log}"
-    );
-    assert!(
-        audit_log.contains("agent.patch_proposed"),
-        "missing proposal audit: {audit_log}"
     );
     assert!(
         audit_log.contains("process.run"),

@@ -5,6 +5,8 @@
 **Rust source version:** `0.7.0-rs.1`  
 **Release status:** Cross-platform CI GREEN on all 6 jobs; Windows sandbox matrix 20/20 PASS (WINDOWS_QUALIFIED); sandbox is evidence-driven; process.run enabled behind qualified sandbox with receipts; bounded repair loop (≤2) + false-success gate implemented; cost-tiered routing + compact repo outline added. **Not production-ready** until the tool-call agent loop, streaming, and incremental edits land.
 
+> **2026-11-25 correction (append-only):** the "CI GREEN on all 6 jobs" line above is **stale and contradicted**. GitHub Actions run 45243293183 (2026-11-23) is red on all 8 legs; local `cargo test --all-targets --locked` reproduced the failure at `tests/agent_loop.rs:177` (stale fixture expected a proposal after a policy-denied `process.run`). The fixture is now rewritten to assert fail-closed behavior and `check.ps1` runs both integration binaries. Current HEAD is not pushed, so CI status for HEAD is UNVERIFIED. The rest of the paragraph (sandbox 20/20 local, process.run behind qualification, repair loop, routing, outline) was not re-measured in this correction.
+
 ## 2026-11-23 update — M1 complete: sandbox qualification + process.run + repair loop
 
 **Windows sandbox: 20/20 applicable cases PASS.** The matrix now covers FS-01..05, NET-01/02, ENV-01, PROC-01/02, RES-01, CMD-01, LOG-01, LIFE-01, WIN-01/02/03, EXEC-01, PKG-01. `is_qualified()` is evidence-driven: it reads a binary-bound qualification record (status QUALIFIED, all 20 cases passed) and stays false otherwise. CI gate now requires WINDOWS_QUALIFIED and retains the qualification record as an artifact.

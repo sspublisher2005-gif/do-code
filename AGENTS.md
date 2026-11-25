@@ -8,7 +8,7 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Microsoft Visual
 ```
 
 - Build: `cargo build --locked`
-- Test: `cargo test --bins --locked`
+- Test: `cargo test --all-targets --locked` (matches CI; `--bins` alone hides integration failures)
 - Lint: `cargo clippy --all-targets --locked -- -D warnings`
 - Format: `cargo fmt --all`
 - All gates: `.\check.ps1`
