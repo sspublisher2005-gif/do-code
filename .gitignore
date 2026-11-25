@@ -8,3 +8,5 @@
 __pycache__/
 *.py[cod]
 /test-results/
+# Local machine config (may name a provider endpoint; never commit per-machine config)
+/docode.config.toml

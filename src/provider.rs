@@ -487,16 +487,7 @@ async fn generate_text_with_key(
             config.model.api_key_env
         )));
     }
-    let model_name = config.model.model.trim();
-    if model_name.is_empty()
-        || model_name.len() > 256
-        || model_name.contains('/')
-        || model_name.contains('\0')
-    {
-        return Err(DocodeError::Config(
-            "model identifier is empty, oversized, or contains a forbidden path separator.".into(),
-        ));
-    }
+    let model_name = validate_model_name(&config.model.model)?;
 
     let (endpoint, body) = match config.model.provider.as_str() {
         "openai-compatible" | "ollama" => {
@@ -815,6 +806,19 @@ fn backoff_delay_ms(attempt: u32, retry_after_ms: Option<u64>) -> u64 {
     }
 }
 
+/// Provider model IDs commonly contain `/` (e.g. `deepseek/deepseek-v4.1-flash`).
+/// Reject only characters that are unsafe in any downstream context; a slash is
+/// not a path separator here because the router parses targets with `split_once('/')`.
+fn validate_model_name(model_name: &str) -> Result<&str> {
+    let name = model_name.trim();
+    if name.is_empty() || name.len() > 256 || name.contains('\\') || name.contains('\0') {
+        return Err(DocodeError::Config(
+            "model identifier is empty, oversized, or contains an unsafe character.".into(),
+        ));
+    }
+    Ok(name)
+}
+
 fn append_endpoint(base: &url::Url, suffix: &str) -> Result<url::Url> {
     let value = format!(
         "{}/{}",
@@ -871,6 +875,28 @@ fn display_cost(value: Option<f64>) -> String {
 mod tests {
     use super::*;
     use crate::config::DocodeConfig;
+
+    #[test]
+    fn model_ids_with_slash_are_valid() {
+        // TokenRouter/OpenRouter/Together style IDs use a slash.
+        assert_eq!(
+            validate_model_name("deepseek/deepseek-v4.1-flash-1017-free").unwrap(),
+            "deepseek/deepseek-v4.1-flash-1017-free"
+        );
+        assert_eq!(
+            validate_model_name("  deepseek-flash  ").unwrap(),
+            "deepseek-flash"
+        );
+    }
+
+    #[test]
+    fn unsafe_model_ids_are_rejected() {
+        assert!(validate_model_name("").is_err());
+        assert!(validate_model_name("   ").is_err());
+        assert!(validate_model_name("bad\\name").is_err());
+        assert!(validate_model_name("bad\0name").is_err());
+        assert!(validate_model_name(&"x".repeat(257)).is_err());
+    }
 
     #[test]
     fn parses_native_tool_calls() {
