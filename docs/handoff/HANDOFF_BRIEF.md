@@ -34,8 +34,8 @@ Both are real. The beta narrowing wins until the beta ships.
 | Pushed? | **No. 9 commits ahead, never pushed.** |
 | `.\check.ps1` | **ALL GATES PASS** (fmt, check, clippy, 151 unit, 2 agent_loop, 11 cli_smoke) |
 | Independent review of newest change | **VERIFIED**, one Medium finding fixed (§ below) |
-| Live model call | **Never succeeded.** Provider key returned 401. |
-| Real agent mission end-to-end | **Never run.** |
+| Live model call | **VERIFIED 2026-11-25** — `model test --live` PASS, 3.9 s, cost unknown |
+| Real agent mission end-to-end | **VERIFIED 2026-11-25** — read file, correct patch, applied, host test `ok`; flag-off run refused |
 | 30-task eval / false-success number | **Does not exist.** |
 | Installer, signed build, streaming UX, diff edits | **Do not exist.** |
 

@@ -31,7 +31,7 @@ D:\projects\do code\do code_OpenCode_Windows_Compatible\01_CURRENT_RUST_CODEBASE
 - Independent adversarial review of the newest change (`REVIEW-UNVERIFIED-001`): **VERIFIED**, one Medium finding (F1) fixed the same day; see §10.5.
 
 **What is blocking "usable by a real user today" (honest list):**
-1. **No live model call has ever succeeded.** The TokenRouter key used in testing returned `401 Unauthorized` on `/v1/models` and `/v1/chat/completions`. Provider compatibility is **UNVERIFIED**.
+1. **Live provider: VERIFIED 2026-11-25.** `docode model test --live` passed (3.9 s, 68 in / 8 out, cost unknown) and a real `docode agent` mission read a file, proposed the correct patch, and applied it; the host test then printed `ok`. Earlier keys returned 401 — that was a credential problem, not a code problem.
 2. **No qualification record ships with the binary**, so `is_qualified()` is false locally, so `process.run` is denied, so no test can execute, so a normal `docode agent` mission can never reach a verified completion. This is a *deliberate fail-closed design*, not a bug, and it is the single biggest usability blocker. See §10.
 3. Nothing is pushed or published. `git push` and `gh release create` are denied by the agent's permission policy; only the human can authorize them.
 4. No installer, no 30-task eval, no streaming UX, no incremental diff editing.
@@ -461,8 +461,8 @@ cargo test --test cli_smoke --locked                → 10 passed, 0 failed
 
 **What is NOT tested / NOT verified — say it out loud:**
 
-1. **No live model request has ever succeeded from Do Code.** Provider compatibility with TokenRouter, DeepSeek, or any real endpoint: **UNVERIFIED**.
-2. No `docode agent` mission has been run end-to-end against a real provider.
+1. **Live provider: VERIFIED 2026-11-25** against TokenRouter `deepseek/deepseek-v4.1-flash-1017-free`. `model test --live` → PASS, 3913 ms, input=68 output=8, provider-reported cost `unknown`. A real mission then ran 2 model requests and produced a correct patch.
+2. **One real `docode agent` mission has been run end-to-end** (scratch project, 2026-11-25): read `calc.py`, proposed `a + b`, accepted only with `--allow-unverified-proposal`, applied with `--approve`, host `python` test printed `ok`. Without the flag the same task was refused: `no test was executed; refusing to declare success without evidence`, exit 1.
 3. No 30-task eval exists; false-success rate is **unmeasured** (target: 0).
 4. The 26-case sandbox matrix: recorded locally as 20/20 for the 20 Windows-applicable cases, but no qualification artifact is present with this build. Treat "Windows qualified" as **UNVERIFIED on this machine**.
 5. Linux and macOS sandboxes do not exist.
@@ -717,7 +717,7 @@ Each of these is a slice small enough to finish and verify. Do not start at the 
 3. Will a solo founder sustain daily shipping? **Unproven.**
 4. Is Windows-only sufficient, or does Linux have to come first? **Unproven.**
 5. Will the NLnet application succeed (deadline 2027-01-03)? **Unknown.**
-6. Is the current provider (TokenRouter/DeepSeek) actually compatible with the request/response shapes we send? **UNVERIFIED — this is the top operational risk.**
+6. Is the current provider (TokenRouter/DeepSeek) actually compatible with the request/response shapes we send? **VERIFIED 2026-11-25** for the OpenAI-compatible text path, native tool calls, and patch proposals. Streaming, multi-call responses, and other providers remain unverified.
 7. Can "for non-coders" be delivered without a UX foundation? **Deferred; no design exists.**
 
 ---

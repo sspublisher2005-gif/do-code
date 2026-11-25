@@ -233,3 +233,11 @@ License-compliant decision recorded: open-source dependencies may be vendored wi
 **Found by actually running the suite and fixed:** benchmark fixture replayed turn 0 forever (per-request handler instances meant the turn counter never advanced; golden tasks t01/t02/t05 could never pass) - 6/6 now pass; static_preflight hash check normalized nothing while the inventory normalizes CRLF->LF; stale TS archive path (renamed DoCode_TS_0.6.0-ts.2_..., 509 members verified); false "rustc/cargo not installed" (no cargo on PATH but present in cargo bin); hardcoded "this authoring runner is Linux"; security-marker drift vs verify_cli.py; missing-PyYAML checks now BLOCKED instead of FAIL; packaged source ZIP (git archive HEAD) verifies 14 PASS / 0 FAIL.
 
 **Still NOT established:** is_qualified() stays false - independent security review outstanding, Linux/macOS sandbox drivers absent, restricted primary token unwired, and the Windows subset has not been packaged for release. Windows-2025 legs prove the AppContainer behavior is identical on 2022 and 2025 on the hosted images; they do not generalize beyond that.
+
+## 2026-11-25 (live provider + first real mission) - VERIFIED
+
+- `docode model test --live --approve-context-sharing` against TokenRouter `deepseek/deepseek-v4.1-flash-1017-free`: **PASS**, 3913 ms, input=68, output=8, provider-reported cost `unknown`. Earlier 401 responses were a credential problem, not a code defect.
+- First real `docode agent` mission (scratch project, not this repo): 2 model requests, read one file, proposed `return a + b`, accepted only with `--allow-unverified-proposal` (exit 0), applied with `--approve`, host test printed `ok`.
+- Safety surfaces held on the real mission: `verify` says `Completion allowed: false` (trusted test evidence=0); `complete` exits 1; `apply --approve --remember` refuses for the unverified proposal; audit records `agent.patch_proposed_unverified`; implement step records `UNVERIFIED_NO_TEST_EXECUTION`.
+- Without the flag the same task refuses: exit 1, "no test was executed; refusing to declare success without evidence".
+- Still blocking real test execution: no qualification record ships next to the binary, so `process.run` stays denied. This is unchanged and deliberate.
