@@ -32,7 +32,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-002 | SHA-256 content-addressed, project-bound evidence manifests | HAVE | — | `evidence.rs:39-112,191-212` |
 | A-003 | Mission state machine + illegal-transition rejection | HAVE | — | `workflow.rs:98-99,318-319,1033-1077` |
 | A-004 | Append-only audit log on every material event | HAVE | — | `audit::append` call sites; `docs/PDR.md:56` |
-| A-005 | Windows AppContainer + JobObject + DACL + env allowlist | HAVE (unqualified) | — | `sandbox.rs`; 10/10 subset green; `is_qualified()=false` |
+| A-005 | Windows AppContainer + JobObject + DACL + env allowlist | HAVE (unqualified) | — | `sandbox.rs`; `sandbox self-test` PASS with receipt 2026-11-25; `is_qualified()=false` |
 | A-006 | 26-case matrix + evidence-driven `is_qualified()` | FOUNDATION | V1.0 | `sandbox.rs:613-615`; M1 gate |
 | A-007 | `process.run` inside qualified sandbox | PLANNED | V1.0 | `tools.rs:63-68,99-132` currently denied |
 | A-008 | Execution receipts {argv, cwd, exit, output hash, patch hash, timestamp} | PLANNED | V1.0 | `docs/evals/README.md`; Claude #104504 |
@@ -64,6 +64,7 @@ If any fails → do not publish. This is the honest version of "full".
 | B-011 | Mutation gate (cargo-mutants style) | FUTURE | — | Rule 1: eval first, delete if it doesn't catch fake tests |
 | B-012 | Self-host: Do Code builds another coding agent | FUTURE | — | keep only as proof of engine strength |
 | B-013 | 1000-micro-decision coherence | DELETED | — | METR: not possible as framed |
+| B-014 | `docode agent --allow-unverified-proposal` (default off): accepts a proposal with no executed test, stamped UNVERIFIED in stdout, evidence `produced_by`, audit event, and implement `failure_code`; `complete`/`verify` unchanged; `apply --remember` refused without a verified test_log | HAVE | beta | ADR-001; `agent_loop.rs:44,420,453,480`; `main.rs:286-300,640`; `tests/agent_loop.rs` (T1–T5 + guard) |
 
 ## C. Context, memory, planning
 

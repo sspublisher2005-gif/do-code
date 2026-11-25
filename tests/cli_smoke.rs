@@ -383,7 +383,14 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     );
 
     let apply = docode()
-        .args(["--root", root_str, "apply", &mission_id, "--approve"])
+        .args([
+            "--root",
+            root_str,
+            "apply",
+            &mission_id,
+            "--approve",
+            "--remember",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -401,6 +408,16 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     let applied_content = fs::read_to_string(root.path().join("add.py")).unwrap();
     assert!(applied_content.contains("return a + b"));
     assert_ne!(applied_content, original);
+    // A `run` mission is not an unverified agent proposal, so --remember must
+    // still work. The earlier blanket guard made it unreachable everywhere.
+    assert!(
+        apply_out.contains("Approval remembered for this project"),
+        "expected --remember to succeed: {apply_out}"
+    );
+    assert!(
+        root.path().join(".docode").join("approvals.json").exists(),
+        "--remember must persist project approval memory"
+    );
 
     let verify = docode()
         .args(["--root", root_str, "verify", &mission_id])
@@ -521,4 +538,24 @@ fn sustained_rate_limit_pauses_mission_instead_of_failing_it() {
     );
 
     stop.store(true, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+#[test]
+fn sandbox_self_test_reports_a_real_sandboxed_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let out = docode()
+        .args(["--root", root_str, "sandbox", "self-test"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "self-test failed: {stdout}\n{stderr}");
+    assert!(stdout.contains("sandbox self-test: PASS"), "{stdout}");
+    assert!(stdout.contains("[receipt]"), "missing receipt: {stdout}");
+    assert!(
+        stdout.contains("NOT a qualification"),
+        "self-test must not imply qualification: {stdout}"
+    );
 }

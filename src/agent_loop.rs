@@ -28,6 +28,36 @@ pub struct AgentOutcome {
     pub model_requests: usize,
     pub tools_called: Vec<String>,
     pub patch_preview: Option<String>,
+    /// True when the proposal was accepted without any executed test.
+    pub unverified: bool,
+}
+
+/// Evidence provenance for a proposal accepted with no executed test.
+/// `apply --approve --remember` refuses to create approval memory for it.
+pub const UNVERIFIED_PROPOSAL_PRODUCER: &str = "docode-agent-proposal-unverified";
+
+/// Decision for one `final` turn. Pure so the gate's blast radius is testable
+/// without a model: a failed run is contrary evidence and always rejects.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FinalGate {
+    Accept,
+    AcceptUnverified,
+    Reject,
+}
+
+pub fn final_gate(tests_run: bool, tests_passed: bool, allow_unverified: bool) -> FinalGate {
+    if tests_run {
+        return if tests_passed {
+            FinalGate::Accept
+        } else {
+            FinalGate::Reject
+        };
+    }
+    if allow_unverified {
+        FinalGate::AcceptUnverified
+    } else {
+        FinalGate::Reject
+    }
 }
 
 #[derive(Debug)]
@@ -93,6 +123,7 @@ pub async fn agent(
     task: &str,
     live: bool,
     approve_context_sharing: bool,
+    allow_unverified_proposal: bool,
 ) -> Result<AgentOutcome> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety(
@@ -328,33 +359,37 @@ pub async fn agent(
                 }
                 ModelTurn::Final { summary, files } => {
                     // False-success gate: a Final is only accepted when a
-                    // qualified test run succeeded. Otherwise reject and ask the
-                    // model to repair, up to FALSE_SUCCESS_LIMIT times.
-                    if tests_run && !tests_passed {
-                        false_success_rejections += 1;
-                        if false_success_rejections >= FALSE_SUCCESS_LIMIT {
-                            return Err(DocodeError::Message(
-                                "tests failed; refusing to declare success without a passing run."
-                                    .into(),
+                    // qualified test run succeeded, or when the mission
+                    // explicitly allowed an unverified proposal.
+                    let unverified = match final_gate(
+                        tests_run,
+                        tests_passed,
+                        allow_unverified_proposal,
+                    ) {
+                        FinalGate::Accept => false,
+                        FinalGate::AcceptUnverified => true,
+                        FinalGate::Reject => {
+                            false_success_rejections += 1;
+                            let (error, rejected) = if tests_run {
+                                (
+                                    "tests failed; refusing to declare success without a passing run.",
+                                    "the last test run failed. Repair and re-run tests before declaring success.",
+                                )
+                            } else {
+                                (
+                                    "no test was executed; refusing to declare success without evidence.",
+                                    "no test has been run. Run process.run on the test command before declaring success.",
+                                )
+                            };
+                            if false_success_rejections >= FALSE_SUCCESS_LIMIT {
+                                return Err(DocodeError::Message(error.into()));
+                            }
+                            transcript.push_str(&format!(
+                                "Turn {model_requests}: FINAL rejected — {rejected}\n"
                             ));
+                            continue;
                         }
-                        transcript.push_str(&format!(
-                            "Turn {model_requests}: FINAL rejected — the last test run failed. Repair and re-run tests before declaring success.\n"
-                        ));
-                        continue;
-                    }
-                    if !tests_run {
-                        false_success_rejections += 1;
-                        if false_success_rejections >= FALSE_SUCCESS_LIMIT {
-                            return Err(DocodeError::Message(
-                                "no test was executed; refusing to declare success without evidence.".into(),
-                            ));
-                        }
-                        transcript.push_str(&format!(
-                            "Turn {model_requests}: FINAL rejected — no test has been run. Run process.run on the test command before declaring success.\n"
-                        ));
-                        continue;
-                    }
+                    };
                     if files.is_empty() {
                         return Err(DocodeError::Message(
                             "agent proposed an empty file list; nothing was saved.".into(),
@@ -385,11 +420,16 @@ pub async fn agent(
                         parsed,
                     )?;
                     let patch = patches::create_proposal(&root, &mission_id, &summary, changes)?;
+                    let produced_by = if unverified {
+                        UNVERIFIED_PROPOSAL_PRODUCER
+                    } else {
+                        "docode-agent-proposal"
+                    };
                     let patch_manifest = evidence::put(
                         &root,
                         &mission_id,
                         "patch",
-                        "docode-agent-proposal",
+                        produced_by,
                         serde_json::to_vec(&patch)
                             .map_err(|e| DocodeError::Message(e.to_string()))?
                             .as_slice(),
@@ -413,9 +453,12 @@ pub async fn agent(
                         step.output_evidence_ids.push(patch_manifest.id.clone());
                         step.status = StepStatus::AwaitingApproval;
                         step.finished_at = Some(storage::timestamp());
+                        if unverified {
+                            step.failure_code = Some("UNVERIFIED_NO_TEST_EXECUTION".into());
+                        }
                         Ok(())
                     })?;
-                    return Ok(patch);
+                    return Ok((patch, unverified));
                 }
                 ModelTurn::Invalid(reason) => {
                     invalid_turns += 1;
@@ -433,13 +476,18 @@ pub async fn agent(
     };
 
     match run.await {
-        Ok(patch) => {
+        Ok((patch, unverified)) => {
             store.transition(&mission_id, MissionStatus::Verifying)?;
             store.transition(&mission_id, MissionStatus::NeedsReview)?;
             let preview = patches::preview(&patch);
+            let event = if unverified {
+                "agent.patch_proposed_unverified"
+            } else {
+                "agent.patch_proposed"
+            };
             audit::append(
                 &root,
-                "agent.patch_proposed",
+                event,
                 "succeeded",
                 BTreeMap::from([("missionId".into(), serde_json::json!(mission_id))]),
             )?;
@@ -449,6 +497,7 @@ pub async fn agent(
                 model_requests,
                 tools_called,
                 patch_preview: Some(preview),
+                unverified,
             })
         }
         Err(error) => {
@@ -465,5 +514,18 @@ pub async fn agent(
             workflow::fail_mission(&store, &mission_id);
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_gate_overrides_absence_of_evidence_only() {
+        assert_eq!(final_gate(true, false, true), FinalGate::Reject);
+        assert_eq!(final_gate(false, false, true), FinalGate::AcceptUnverified);
+        assert_eq!(final_gate(false, false, false), FinalGate::Reject);
+        assert_eq!(final_gate(true, true, false), FinalGate::Accept);
     }
 }

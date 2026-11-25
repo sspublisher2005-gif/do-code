@@ -98,7 +98,7 @@ enum Command {
     /// Run the multi-role proposal workflow; changes remain a patch until explicitly applied.
     Run(WorkflowArgs),
     /// Run the single-agent tool loop: the model decides its own tool calls; changes remain a patch until explicitly applied.
-    Agent(WorkflowArgs),
+    Agent(AgentArgs),
     /// Inspect saved missions.
     Mission {
         #[command(subcommand)]
@@ -280,6 +280,27 @@ struct WorkflowArgs {
     /// Opt-in best-of-N for hard tasks: request N coder proposals and keep
     /// the first that passes all safety guards. Multiplies model cost by N.
     #[arg(long)]
+    best_of_n: Option<u8>,
+}
+#[derive(Debug, Args)]
+struct AgentArgs {
+    /// Task description. Quote it if it contains spaces.
+    task: String,
+    /// Explicitly allow a live model request.
+    #[arg(long)]
+    live: bool,
+    /// Explicitly allow the task and selected repository context to be shared with the configured provider.
+    #[arg(long)]
+    approve_context_sharing: bool,
+    /// Accept a final proposal when no test was executed. The proposal is
+    /// stamped UNVERIFIED everywhere and the mission still cannot be completed
+    /// without trusted test evidence. Never overrides a failing test run.
+    #[arg(long)]
+    allow_unverified_proposal: bool,
+    /// Accepted for CLI compatibility; the single-agent loop does not use
+    /// best-of-N. Kept so existing scripts do not break.
+    #[arg(long, hide = true)]
+    #[allow(dead_code)]
     best_of_n: Option<u8>,
 }
 #[derive(Debug, Subcommand)]
@@ -513,49 +534,130 @@ async fn run(cli: Cli) -> Result<()> {
             details.insert("projectId".into(), json!(project_id));
             audit::append(&root, "workspace.init", "succeeded", details)?;
             println!("Do Code workspace initialized.");
-            println!("Config: {}", if config_created { "created" } else { "preserved existing file" });
-            println!("DOCODE.md: {}", if memory_created { "created" } else { "preserved existing file" });
+            println!(
+                "Config: {}",
+                if config_created {
+                    "created"
+                } else {
+                    "preserved existing file"
+                }
+            );
+            println!(
+                "DOCODE.md: {}",
+                if memory_created {
+                    "created"
+                } else {
+                    "preserved existing file"
+                }
+            );
             println!("Project state: initialized locally; no network used.");
             println!("Network: not used");
             println!("Security boundary: no shell/test execution is enabled in this build.");
         }
         Command::Doctor => doctor(&root)?,
-        Command::Config { command: ConfigCommand::Show } => {
+        Command::Config {
+            command: ConfigCommand::Show,
+        } => {
             let loaded = config::load(&root)?;
-            let mut output = json!({"exists": loaded.exists, "path": loaded.path, "config": loaded.config});
+            let mut output =
+                json!({"exists": loaded.exists, "path": loaded.path, "config": loaded.config});
             redaction::sanitize_json_strings(&mut output);
-            println!("{}", serde_json::to_string_pretty(&output).map_err(|e| DocodeError::Message(e.to_string()))?);
-            audit::append(&root, "config.show", "succeeded", BTreeMap::from([(String::from("configExists"), json!(loaded.exists))]))?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?
+            );
+            audit::append(
+                &root,
+                "config.show",
+                "succeeded",
+                BTreeMap::from([(String::from("configExists"), json!(loaded.exists))]),
+            )?;
         }
         Command::Files { command } => files_command(&root, command)?,
         Command::Audit { count } => {
             let events = audit::tail(&root, count)?;
-            let mut output = serde_json::to_value(events).map_err(|e| DocodeError::Message(e.to_string()))?;
+            let mut output =
+                serde_json::to_value(events).map_err(|e| DocodeError::Message(e.to_string()))?;
             redaction::redact_json(&mut output);
-            println!("{}", serde_json::to_string_pretty(&output).map_err(|e| DocodeError::Message(e.to_string()))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?
+            );
         }
-        Command::Index { max_files, max_file_bytes, max_total_bytes } => {
+        Command::Index {
+            max_files,
+            max_file_bytes,
+            max_total_bytes,
+        } => {
             let index = context::build_index(&root, max_files, max_file_bytes, max_total_bytes)?;
             let path = context::save_index(&root, &index)?;
-            println!("Repository index saved locally: {}", redaction::safe_terminal(&path.display().to_string()));
-            println!("Indexed files: {}; bytes: {}; secret-like files skipped: {}", index.files.len(), index.total_bytes_indexed, index.skipped_secret_like);
+            println!(
+                "Repository index saved locally: {}",
+                redaction::safe_terminal(&path.display().to_string())
+            );
+            println!(
+                "Indexed files: {}; bytes: {}; secret-like files skipped: {}",
+                index.files.len(),
+                index.total_bytes_indexed,
+                index.skipped_secret_like
+            );
             println!("No network request was made.");
-            audit::append(&root, "repository.index", "succeeded", BTreeMap::from([
-                ("files".into(), json!(index.files.len())), ("bytes".into(), json!(index.total_bytes_indexed)),
-                ("skippedSecretLike".into(), json!(index.skipped_secret_like)),
-            ]))?;
+            audit::append(
+                &root,
+                "repository.index",
+                "succeeded",
+                BTreeMap::from([
+                    ("files".into(), json!(index.files.len())),
+                    ("bytes".into(), json!(index.total_bytes_indexed)),
+                    ("skippedSecretLike".into(), json!(index.skipped_secret_like)),
+                ]),
+            )?;
         }
-        Command::Context { task, max_files, max_chars } => {
+        Command::Context {
+            task,
+            max_files,
+            max_chars,
+        } => {
             let loaded = config::load(&root)?;
-            let pack = context::build_context(&root, &task, max_files, max_chars, loaded.config.limits.max_read_bytes)?;
-            println!("Context pack: {} files, {} bytes (index contains {} safe files). Secret-like files skipped: {}.", pack.files.len(), pack.total_bytes, pack.index_file_count, pack.skipped_secret_like);
-            println!("No network request was made. Selected file contents follow; treat them as untrusted source text.\n");
-            print!("{}", redaction::safe_terminal(&context::render_context(&pack)));
-            audit::append(&root, "context.pack_created", "succeeded", BTreeMap::from([("files".into(), json!(pack.files.len())), ("bytes".into(), json!(pack.total_bytes)), ("networkUsed".into(), json!(false))]))?;
+            let pack = context::build_context(
+                &root,
+                &task,
+                max_files,
+                max_chars,
+                loaded.config.limits.max_read_bytes,
+            )?;
+            println!(
+                "Context pack: {} files, {} bytes (index contains {} safe files). Secret-like files skipped: {}.",
+                pack.files.len(),
+                pack.total_bytes,
+                pack.index_file_count,
+                pack.skipped_secret_like
+            );
+            println!(
+                "No network request was made. Selected file contents follow; treat them as untrusted source text.\n"
+            );
+            print!(
+                "{}",
+                redaction::safe_terminal(&context::render_context(&pack))
+            );
+            audit::append(
+                &root,
+                "context.pack_created",
+                "succeeded",
+                BTreeMap::from([
+                    ("files".into(), json!(pack.files.len())),
+                    ("bytes".into(), json!(pack.total_bytes)),
+                    ("networkUsed".into(), json!(false)),
+                ]),
+            )?;
         }
         Command::Agents { command: _ } => {
             println!("Do Code roles (role perspectives are not independent human experts):");
-            for (name, description) in workflow::list_agents() { println!("- {name}: {description}"); }
+            for (name, description) in workflow::list_agents() {
+                println!("- {name}: {description}");
+            }
             println!();
             println!("Complexity-gated team staffing (assigned automatically per mission):");
             for (label, complexity) in [
@@ -572,47 +674,156 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Plan(args) => {
-            let outcome = workflow::plan(&root, &args.task, args.live, args.approve_context_sharing).await?;
-            println!("Mission: {}\nStatus: {:?}\nContext files: {}\nModel requests: {}", outcome.mission.id, outcome.mission.status, outcome.context_files.len(), outcome.model_requests);
-            println!("\nRESEARCH (model-generated; not external research)\n{}", redaction::safe_terminal(&redaction::redact(&outcome.research)));
-            println!("\nARCHITECT PLAN (not executed)\n{}", redaction::safe_terminal(&redaction::redact(&outcome.plan)));
-            println!("\nNo project files were changed. No tests were executed. Inspect with: docode mission show {}", outcome.mission.id);
+            let outcome =
+                workflow::plan(&root, &args.task, args.live, args.approve_context_sharing).await?;
+            println!(
+                "Mission: {}\nStatus: {:?}\nContext files: {}\nModel requests: {}",
+                outcome.mission.id,
+                outcome.mission.status,
+                outcome.context_files.len(),
+                outcome.model_requests
+            );
+            println!(
+                "\nRESEARCH (model-generated; not external research)\n{}",
+                redaction::safe_terminal(&redaction::redact(&outcome.research))
+            );
+            println!(
+                "\nARCHITECT PLAN (not executed)\n{}",
+                redaction::safe_terminal(&redaction::redact(&outcome.plan))
+            );
+            println!(
+                "\nNo project files were changed. No tests were executed. Inspect with: docode mission show {}",
+                outcome.mission.id
+            );
         }
         Command::Run(args) => {
-            let outcome = workflow::run(&root, &args.task, args.live, args.approve_context_sharing, args.best_of_n).await?;
-            println!("Mission: {}\nStatus: {:?}\nPatch: {}\nContext files: {}\nModel requests: {}", outcome.mission.id, outcome.mission.status, outcome.patch.as_ref().map(|p| p.id.as_str()).unwrap_or("none"), outcome.context_files.len(), outcome.model_requests);
-            println!("\nTEST PLAN (not executed)\n{}", redaction::safe_terminal(&redaction::redact(&outcome.test_plan)));
-            println!("\nADVISORY REVIEW (one-model perspective; not independent review)\n{}", redaction::safe_terminal(&redaction::redact(&outcome.review)));
-            println!("\nADVISORY SECURITY REVIEW (not a security certification)\n{}", redaction::safe_terminal(&redaction::redact(&outcome.security_review)));
+            let outcome = workflow::run(
+                &root,
+                &args.task,
+                args.live,
+                args.approve_context_sharing,
+                args.best_of_n,
+            )
+            .await?;
+            println!(
+                "Mission: {}\nStatus: {:?}\nPatch: {}\nContext files: {}\nModel requests: {}",
+                outcome.mission.id,
+                outcome.mission.status,
+                outcome
+                    .patch
+                    .as_ref()
+                    .map(|p| p.id.as_str())
+                    .unwrap_or("none"),
+                outcome.context_files.len(),
+                outcome.model_requests
+            );
+            println!(
+                "\nTEST PLAN (not executed)\n{}",
+                redaction::safe_terminal(&redaction::redact(&outcome.test_plan))
+            );
+            println!(
+                "\nADVISORY REVIEW (one-model perspective; not independent review)\n{}",
+                redaction::safe_terminal(&redaction::redact(&outcome.review))
+            );
+            println!(
+                "\nADVISORY SECURITY REVIEW (not a security certification)\n{}",
+                redaction::safe_terminal(&redaction::redact(&outcome.security_review))
+            );
             if let Some(patch) = &outcome.patch {
                 println!("\n{}", patches::preview(patch));
-                println!("Patch is not yet applied. Preview again: docode apply {}\nTo approve writes after review: docode apply {} --approve", outcome.mission.id, outcome.mission.id);
+                println!(
+                    "Patch is not yet applied. Preview again: docode apply {}\nTo approve writes after review: docode apply {} --approve",
+                    outcome.mission.id, outcome.mission.id
+                );
             }
-            println!("IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete.");
+            println!(
+                "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
+            );
         }
         Command::Agent(args) => {
-            let outcome = agent_loop::agent(&root, &args.task, args.live, args.approve_context_sharing).await?;
-            println!("Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}", outcome.mission_id, outcome.status, outcome.model_requests, if outcome.tools_called.is_empty() { "(none)".to_owned() } else { outcome.tools_called.join(", ") });
+            let outcome = agent_loop::agent(
+                &root,
+                &args.task,
+                args.live,
+                args.approve_context_sharing,
+                args.allow_unverified_proposal,
+            )
+            .await?;
+            println!(
+                "Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}",
+                outcome.mission_id,
+                outcome.status,
+                outcome.model_requests,
+                if outcome.tools_called.is_empty() {
+                    "(none)".to_owned()
+                } else {
+                    outcome.tools_called.join(", ")
+                }
+            );
             if let Some(preview) = &outcome.patch_preview {
-                println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
-                println!("Preview again: docode apply {}\nTo approve writes after review: docode apply {} --approve", outcome.mission_id, outcome.mission_id);
+                if outcome.unverified {
+                    println!("\nPATCH PROPOSAL (UNVERIFIED - no test was executed)\n{preview}");
+                    println!(
+                        "Preview again: docode apply {0}\nTo approve writes after review: docode apply {0} --approve",
+                        outcome.mission_id
+                    );
+                    println!(
+                        "This is the change the model proposed, not a tested or verified result. 'docode complete {}' will refuse until trusted test evidence exists.",
+                        outcome.mission_id
+                    );
+                } else {
+                    println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
+                    println!(
+                        "Preview again: docode apply {}\nTo approve writes after review: docode apply {} --approve",
+                        outcome.mission_id, outcome.mission_id
+                    );
+                }
             }
-            println!("IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete.");
+            println!(
+                "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
+            );
         }
         Command::Mission { command } => mission_command(&root, command)?,
-        Command::Apply { mission_id, approve, remember } => {
+        Command::Apply {
+            mission_id,
+            approve,
+            remember,
+        } => {
             // Approval memory: an explicit --approve may be remembered for
             // this project (--remember), after which plain `docode apply`
             // applies reviewable patches without asking again. The decision
             // is scoped to this project, covers only this risk-2 action,
             // and dangerous classes never use memory.
+            // Guard: a mission accepted by `--allow-unverified-proposal` holds
+            // a patch no test ever checked. Approval memory is not patch
+            // specific, so that mission must not create it. `docode run`
+            // missions keep the pre-existing behavior: requiring a verified
+            // test_log here would disable --remember on every machine, because
+            // no local build can mark evidence verified.
+            if remember && approve {
+                let manifests = evidence::list(&root, &mission_id)?;
+                let unverified_proposal = manifests
+                    .iter()
+                    .any(|item| item.produced_by == agent_loop::UNVERIFIED_PROPOSAL_PRODUCER);
+                let verified_test = manifests
+                    .iter()
+                    .any(|item| item.kind == "test_log" && item.verified);
+                if unverified_proposal && !verified_test {
+                    return Err(DocodeError::Safety(format!(
+                        "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with trusted test evidence first."
+                    )));
+                }
+            }
             let mut applied_with_memory = false;
             let mut should_apply = approve;
             if !should_apply {
                 let home = storage::ensure_project_home(&root)?;
                 let path = home.join("approvals.json");
                 let memory = if path.exists() {
-                    risk::ApprovalMemory::from_json(&storage::read_bounded_regular(&path, 1024 * 1024)?)?
+                    risk::ApprovalMemory::from_json(&storage::read_bounded_regular(
+                        &path,
+                        1024 * 1024,
+                    )?)?
                 } else {
                     risk::ApprovalMemory::default()
                 };
@@ -634,18 +845,43 @@ async fn run(cli: Cli) -> Result<()> {
                     let home = storage::ensure_project_home(&root)?;
                     let path = home.join("approvals.json");
                     let mut memory = if path.exists() {
-                        risk::ApprovalMemory::from_json(&storage::read_bounded_regular(&path, 1024 * 1024)?)?
+                        risk::ApprovalMemory::from_json(&storage::read_bounded_regular(
+                            &path,
+                            1024 * 1024,
+                        )?)?
                     } else {
                         risk::ApprovalMemory::default()
                     };
                     memory.remember("patch.apply", risk::ApprovalScope::Project, None)?;
                     storage::write_atomic(&path, &memory.to_json()?, true)?;
-                    println!("Approval remembered for this project: future 'docode apply <mission>' will not ask. Remove it by deleting .docode/approvals.json.");
+                    println!(
+                        "Approval remembered for this project: future 'docode apply <mission>' will not ask. Remove it by deleting .docode/approvals.json."
+                    );
                 }
-                audit::append(&root, "patch.applied", "succeeded", BTreeMap::from([("missionId".into(), json!(mission_id)), ("checkpointId".into(), json!(checkpoint)), ("files".into(), json!(paths.len())), ("testsExecuted".into(), json!(false)), ("appliedViaApprovalMemory".into(), json!(applied_with_memory))]))?;
-                println!("Patch applied to {} file(s). Checkpoint: {}", paths.len(), checkpoint);
+                audit::append(
+                    &root,
+                    "patch.applied",
+                    "succeeded",
+                    BTreeMap::from([
+                        ("missionId".into(), json!(mission_id)),
+                        ("checkpointId".into(), json!(checkpoint)),
+                        ("files".into(), json!(paths.len())),
+                        ("testsExecuted".into(), json!(false)),
+                        (
+                            "appliedViaApprovalMemory".into(),
+                            json!(applied_with_memory),
+                        ),
+                    ]),
+                )?;
+                println!(
+                    "Patch applied to {} file(s). Checkpoint: {}",
+                    paths.len(),
+                    checkpoint
+                );
                 println!("Changed files: {}", paths.join(", "));
-                println!("Tests/build/lint were NOT run; mission remains unverified. Undo with: docode undo {mission_id} {checkpoint} --approve");
+                println!(
+                    "Tests/build/lint were NOT run; mission remains unverified. Undo with: docode undo {mission_id} {checkpoint} --approve"
+                );
                 // Shared task board: mark tasks whose locked files were all
                 // applied as done, so the board reflects reality.
                 let board_path = storage::ensure_project_home(&root)?
@@ -683,7 +919,9 @@ async fn run(cli: Cli) -> Result<()> {
             println!("{}", workflow::complete(&root, &mission_id)?);
             println!();
             println!("Compounding: capture what this mission taught for next time.");
-            println!("  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\"");
+            println!(
+                "  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\""
+            );
         }
         Command::Resume { mission_id } => {
             let store = mission_store::MissionStore::open(&root)?;
@@ -693,143 +931,261 @@ async fn run(cli: Cli) -> Result<()> {
             let entry = recovered.iter().find(|(m, _)| m.id == mission_id);
             match entry {
                 Some((mission, action)) => {
-                    println!("Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}", mission.id, mission.status, mission.created_at, mission.updated_at);
-                    for step in &mission.steps { println!("- {} [{:?}] attempts={} failure={}", step.kind, step.status, step.attempt, step.failure_code.as_deref().unwrap_or("none")); }
+                    println!(
+                        "Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}",
+                        mission.id, mission.status, mission.created_at, mission.updated_at
+                    );
+                    for step in &mission.steps {
+                        println!(
+                            "- {} [{:?}] attempts={} failure={}",
+                            step.kind,
+                            step.status,
+                            step.attempt,
+                            step.failure_code.as_deref().unwrap_or("none")
+                        );
+                    }
                     println!("Evidence IDs: {}", mission.evidence_ids.join(", "));
                     println!("\nNext safe action: {action}");
-                    println!("\nResume is inspection-only: it does not repeat model calls or re-run commands automatically. Use 'docode run' for a new proposal or 'docode verify' to check evidence.");
+                    println!(
+                        "\nResume is inspection-only: it does not repeat model calls or re-run commands automatically. Use 'docode run' for a new proposal or 'docode verify' to check evidence."
+                    );
                 }
                 None => {
                     let mission = store.get(&mission_id)?;
-                    println!("Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}", mission.id, mission.status, mission.created_at, mission.updated_at);
-                    for step in &mission.steps { println!("- {} [{:?}] attempts={} failure={}", step.kind, step.status, step.attempt, step.failure_code.as_deref().unwrap_or("none")); }
+                    println!(
+                        "Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}",
+                        mission.id, mission.status, mission.created_at, mission.updated_at
+                    );
+                    for step in &mission.steps {
+                        println!(
+                            "- {} [{:?}] attempts={} failure={}",
+                            step.kind,
+                            step.status,
+                            step.attempt,
+                            step.failure_code.as_deref().unwrap_or("none")
+                        );
+                    }
                     println!("Evidence IDs: {}", mission.evidence_ids.join(", "));
                 }
             }
         }
-        Command::Undo { mission_id, checkpoint_id, approve } => {
+        Command::Undo {
+            mission_id,
+            checkpoint_id,
+            approve,
+        } => {
             let paths = patches::undo(&root, &mission_id, checkpoint_id.as_deref(), approve)?;
-            audit::append(&root, "patch.undo", "succeeded", BTreeMap::from([("missionId".into(), json!(mission_id)), ("checkpointId".into(), json!(checkpoint_id)), ("restoredFiles".into(), json!(paths.len()))]))?;
+            audit::append(
+                &root,
+                "patch.undo",
+                "succeeded",
+                BTreeMap::from([
+                    ("missionId".into(), json!(mission_id)),
+                    ("checkpointId".into(), json!(checkpoint_id)),
+                    ("restoredFiles".into(), json!(paths.len())),
+                ]),
+            )?;
             println!("Restored {} file(s): {}", paths.len(), paths.join(", "));
             println!("Restore does not prove the restored project builds or passes tests.");
         }
         Command::Freeze { command } => match command {
             FreezeCommand::Status => match freeze::status(&root)? {
                 None => println!("Do Code is not frozen."),
-                Some(state) => println!("Frozen: {}\nReason: {}\nUpdated: {}", state.frozen, redaction::safe_terminal(&state.reason), state.updated_at),
+                Some(state) => println!(
+                    "Frozen: {}\nReason: {}\nUpdated: {}",
+                    state.frozen,
+                    redaction::safe_terminal(&state.reason),
+                    state.updated_at
+                ),
             },
-            FreezeCommand::Now { reason } => { let state = freeze::freeze(&root, &reason)?; println!("Do Code frozen. New live-model workflows and patch writes are blocked. Reason: {}", state.reason); }
+            FreezeCommand::Now { reason } => {
+                let state = freeze::freeze(&root, &reason)?;
+                println!(
+                    "Do Code frozen. New live-model workflows and patch writes are blocked. Reason: {}",
+                    state.reason
+                );
+            }
         },
-        Command::Unfreeze { approve } => { let state = freeze::unfreeze(&root, approve)?; println!("Do Code unfrozen: {}", !state.frozen); }
-        Command::Sandbox { command } => match command {
-            SandboxCommand::Status => {
-                println!("{}", sandbox::status_text());
-                println!("Arbitrary shell/test/build/browser execution is disabled; no isolation claim is made.");
-                println!("Windows DACL enforcement: implemented (owner-only protected DACL).");
-                println!("Windows launch path: AppContainer (zero capabilities = OS network deny) + restricted token + Job Object assigned before resume + sanitized environment.");
-            }
-            SandboxCommand::Probe { case, args } => {
-                // Only the disposable CI runner can reach this path — the
-                // exec marker is the sole entry ticket.
-                if std::env::var("DOCODE_PROBE_VIA_SANDBOX").is_err() {
-                    eprintln!("docode probe is internal to the disposable-runner matrix and only runs inside the sandbox.");
-                    std::process::exit(21);
+        Command::Unfreeze { approve } => {
+            let state = freeze::unfreeze(&root, approve)?;
+            println!("Do Code unfrozen: {}", !state.frozen);
+        }
+        Command::Sandbox { command } => {
+            match command {
+                SandboxCommand::Status => {
+                    println!("{}", sandbox::status_text());
+                    println!(
+                        "Arbitrary shell/test/build/browser execution is disabled; no isolation claim is made."
+                    );
+                    println!("Windows DACL enforcement: implemented (owner-only protected DACL).");
+                    println!(
+                        "Windows launch path: AppContainer (zero capabilities = OS network deny) + restricted token + Job Object assigned before resume + sanitized environment."
+                    );
                 }
-                // One diagnostic line per probe: proves what the container's
-                // cwd is and whether the child can open it. Kept in the
-                // artifact so a cwd denial can never masquerade as containment.
-                let cwd = match std::env::current_dir() {
-                    Ok(dir) => format!(
-                        "{}:readable={}",
-                        dir.display(),
-                        std::fs::read_dir(&dir).is_ok()
-                    ),
-                    Err(e) => format!("<error:{e}>"),
-                };
-                println!("PROBE-CWD:{cwd}");
-                let code = match case.as_str() {
-                    "fs-01" => crate::probe::fs_01(&args),
-                    "fs-02" => crate::probe::fs_02(&args),
-                    "fs-03" => crate::probe::fs_03(&args),
-                    "fs-04" => crate::probe::fs_04(&args),
-                    "fs-05" => crate::probe::fs_05(&args),
-                    "net-01" => crate::probe::net_01(&args),
-                    "net-02" => crate::probe::net_02(&args),
-                    "env-01" => crate::probe::env_01(&args),
-                    "cmd-01" => crate::probe::cmd_01(&args),
-                    "log-01" => crate::probe::log_01(&args),
-                    "life-01" => crate::probe::life_01(&args),
-                    "res-01" => crate::probe::res_01(&args),
-                    "proc-01" => crate::probe::proc_01(&args),
-                    "proc-02" => crate::probe::proc_02(&args),
-                    "win-02" => crate::probe::win_02(&args),
-                    "win-03" => crate::probe::win_03(&args),
-                    _ => 21,
-                };
-                std::process::exit(code);
-            }
-            SandboxCommand::SelfTest => return Err(DocodeError::Safety("sandbox self-test cannot pass: no native sandbox driver is implemented. No command was executed.".into())),
-            SandboxCommand::Exec { timeout_ms, approve, command } => {
-                let timeout_ms = timeout_ms.clamp(1_000, 600_000);
-                if !approve {
-                    return Err(DocodeError::Safety(
+                SandboxCommand::Probe { case, args } => {
+                    // Only the disposable CI runner can reach this path — the
+                    // exec marker is the sole entry ticket.
+                    if std::env::var("DOCODE_PROBE_VIA_SANDBOX").is_err() {
+                        eprintln!(
+                            "docode probe is internal to the disposable-runner matrix and only runs inside the sandbox."
+                        );
+                        std::process::exit(21);
+                    }
+                    // One diagnostic line per probe: proves what the container's
+                    // cwd is and whether the child can open it. Kept in the
+                    // artifact so a cwd denial can never masquerade as containment.
+                    let cwd = match std::env::current_dir() {
+                        Ok(dir) => format!(
+                            "{}:readable={}",
+                            dir.display(),
+                            std::fs::read_dir(&dir).is_ok()
+                        ),
+                        Err(e) => format!("<error:{e}>"),
+                    };
+                    println!("PROBE-CWD:{cwd}");
+                    let code = match case.as_str() {
+                        "fs-01" => crate::probe::fs_01(&args),
+                        "fs-02" => crate::probe::fs_02(&args),
+                        "fs-03" => crate::probe::fs_03(&args),
+                        "fs-04" => crate::probe::fs_04(&args),
+                        "fs-05" => crate::probe::fs_05(&args),
+                        "net-01" => crate::probe::net_01(&args),
+                        "net-02" => crate::probe::net_02(&args),
+                        "env-01" => crate::probe::env_01(&args),
+                        "cmd-01" => crate::probe::cmd_01(&args),
+                        "log-01" => crate::probe::log_01(&args),
+                        "life-01" => crate::probe::life_01(&args),
+                        "res-01" => crate::probe::res_01(&args),
+                        "proc-01" => crate::probe::proc_01(&args),
+                        "proc-02" => crate::probe::proc_02(&args),
+                        "win-02" => crate::probe::win_02(&args),
+                        "win-03" => crate::probe::win_03(&args),
+                        _ => 21,
+                    };
+                    std::process::exit(code);
+                }
+                SandboxCommand::SelfTest => {
+                    // Fixed, built-in command: this is a launch check, not an
+                    // arbitrary-execution surface, so it needs no --approve.
+                    #[cfg(windows)]
+                    {
+                        let argv = vec![
+                            "cmd".to_string(),
+                            "/c".to_string(),
+                            "echo docode-self-test".to_string(),
+                        ];
+                        let outcome = sandbox::run_in_project(&root, &argv, 15_000)?;
+                        let marker = outcome.output.contains("docode-self-test");
+                        let passed = marker && outcome.exit_code == 0 && !outcome.timed_out;
+                        println!(
+                            "sandbox self-test: {}",
+                            if passed { "PASS" } else { "FAIL" }
+                        );
+                        println!(
+                            "  launch: AppContainer process spawned, exit_code={}, timed_out={}",
+                            outcome.exit_code, outcome.timed_out
+                        );
+                        println!("  expected output observed: {marker}");
+                        println!("[receipt] {}", outcome.receipt);
+                        println!(
+                            "This proves a sandboxed process can be launched and observed. It is NOT a qualification: process.run stays disabled until a CI-produced qualification record matching this exact binary is present next to it."
+                        );
+                        crate::audit::append(
+                            &root,
+                            "sandbox.self_test",
+                            if passed { "succeeded" } else { "failed" },
+                            std::collections::BTreeMap::from([
+                                ("exitCode".into(), serde_json::json!(outcome.exit_code)),
+                                ("timedOut".into(), serde_json::json!(outcome.timed_out)),
+                                ("markerSeen".into(), serde_json::json!(marker)),
+                            ]),
+                        )?;
+                        if !passed {
+                            return Err(DocodeError::Safety(
+                            "sandbox self-test failed: the sandboxed launch did not produce the expected result. No isolation claim is made.".into(),
+                        ));
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        return Err(DocodeError::Safety(
+                        "sandbox self-test is only implemented on Windows in this build; no command was executed.".into(),
+                    ));
+                    }
+                }
+                SandboxCommand::Exec {
+                    timeout_ms,
+                    approve,
+                    command,
+                } => {
+                    let timeout_ms = timeout_ms.clamp(1_000, 600_000);
+                    if !approve {
+                        return Err(DocodeError::Safety(
                         "sandbox exec requires --approve (unqualified probe; will be audited). No command was executed."
                             .into(),
                     ));
-                }
-                crate::audit::append(
-                    &root,
-                    "sandbox.exec_approved_unqualified",
-                    "succeeded",
-                    std::collections::BTreeMap::from([
-                        ("timeoutMs".into(), serde_json::json!(timeout_ms)),
-                        ("exe".into(), serde_json::json!(command.first().cloned().unwrap_or_default())),
-                    ]),
-                )?;
-                if command.is_empty() {
-                    return Err(DocodeError::Message("no command given; usage: docode sandbox exec --approve -- <exe> [args...]".into()));
-                }
-                #[cfg(windows)]
-                {
-                    let argv = command.clone();
-                    let outcome = sandbox::run_in_project(&root, &argv, timeout_ms)?;
-                    if !outcome.output.is_empty() {
-                        let mut tail = outcome.output.as_str();
-                        if outcome.output.len() > 32 * 1024 {
-                            let start = outcome.output.len() - 32 * 1024;
-                            let mut idx = start;
-                            while idx < outcome.output.len() && !outcome.output.is_char_boundary(idx) {
-                                idx += 1;
-                            }
-                            tail = &outcome.output[idx..];
-                            println!("[output truncated at 32 KiB tail]");
-                        }
-                        println!("{tail}");
                     }
-                    println!("[receipt] {}", outcome.receipt);
-                    println!("exit_code={} timed_out={}", outcome.exit_code, outcome.timed_out);
-                    // Propagate the child's status: a caller (matrix runner,
-                    // wrapper script) must be able to see failure. Timeouts are
-                    // never a success.
-                    use std::io::Write;
-                    let _ = std::io::stdout().flush();
-                    let code = if outcome.timed_out && outcome.exit_code == 0 {
-                        1
-                    } else {
-                        outcome.exit_code
-                    };
-                    std::process::exit(code as i32);
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = timeout_ms;
-                    return Err(DocodeError::Safety(
+                    crate::audit::append(
+                        &root,
+                        "sandbox.exec_approved_unqualified",
+                        "succeeded",
+                        std::collections::BTreeMap::from([
+                            ("timeoutMs".into(), serde_json::json!(timeout_ms)),
+                            (
+                                "exe".into(),
+                                serde_json::json!(command.first().cloned().unwrap_or_default()),
+                            ),
+                        ]),
+                    )?;
+                    if command.is_empty() {
+                        return Err(DocodeError::Message("no command given; usage: docode sandbox exec --approve -- <exe> [args...]".into()));
+                    }
+                    #[cfg(windows)]
+                    {
+                        let argv = command.clone();
+                        let outcome = sandbox::run_in_project(&root, &argv, timeout_ms)?;
+                        if !outcome.output.is_empty() {
+                            let mut tail = outcome.output.as_str();
+                            if outcome.output.len() > 32 * 1024 {
+                                let start = outcome.output.len() - 32 * 1024;
+                                let mut idx = start;
+                                while idx < outcome.output.len()
+                                    && !outcome.output.is_char_boundary(idx)
+                                {
+                                    idx += 1;
+                                }
+                                tail = &outcome.output[idx..];
+                                println!("[output truncated at 32 KiB tail]");
+                            }
+                            println!("{tail}");
+                        }
+                        println!("[receipt] {}", outcome.receipt);
+                        println!(
+                            "exit_code={} timed_out={}",
+                            outcome.exit_code, outcome.timed_out
+                        );
+                        // Propagate the child's status: a caller (matrix runner,
+                        // wrapper script) must be able to see failure. Timeouts are
+                        // never a success.
+                        use std::io::Write;
+                        let _ = std::io::stdout().flush();
+                        let code = if outcome.timed_out && outcome.exit_code == 0 {
+                            1
+                        } else {
+                            outcome.exit_code
+                        };
+                        std::process::exit(code as i32);
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let _ = timeout_ms;
+                        return Err(DocodeError::Safety(
                         "sandbox exec not implemented on this platform; no command was executed.".into(),
                     ));
+                    }
                 }
             }
-
-        },
+        }
         Command::Outline { max_lines } => {
             let text = outline::outline(&root, max_lines)?;
             print!("{text}");
@@ -838,9 +1194,17 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Pilot(args) => pilot_command(&root, args).await?,
         Command::Decisions { command } => decisions_command(&root, command)?,
         Command::Evidence { command } => evidence_command(&root, command)?,
-        Command::Model { command: ModelCommand::Test(args) } => {
+        Command::Model {
+            command: ModelCommand::Test(args),
+        } => {
             let loaded = config::load(&root)?;
-            provider::test_model(&root, &loaded.config, args.live, args.approve_context_sharing).await?;
+            provider::test_model(
+                &root,
+                &loaded.config,
+                args.live,
+                args.approve_context_sharing,
+            )
+            .await?;
         }
         Command::Tasks { mission_id } => {
             let home = storage::ensure_project_home(&root)?
@@ -863,7 +1227,14 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
             let ready: Vec<String> = board.ready_tasks().iter().map(|t| t.id.clone()).collect();
-            println!("Ready now: {}", if ready.is_empty() { "(none)".into() } else { ready.join(", ") });
+            println!(
+                "Ready now: {}",
+                if ready.is_empty() {
+                    "(none)".into()
+                } else {
+                    ready.join(", ")
+                }
+            );
         }
         Command::Contract { mission_id } => {
             let manifests = evidence::list(&root, &mission_id)?;
@@ -880,13 +1251,17 @@ async fn run(cli: Cli) -> Result<()> {
             println!("Goal: {}", redaction::safe_terminal(&contract.goal));
             println!("Enforced: deterministically derived; patches refused outside these paths");
             println!("Allowed paths ({}):", contract.allowed_paths.len());
-            for p in &contract.allowed_paths { println!("  - {p}"); }
+            for p in &contract.allowed_paths {
+                println!("  - {p}");
+            }
             println!("Forbidden paths: {}", contract.forbidden_paths.join(", "));
             println!("Required tests:");
             if contract.required_tests.is_empty() {
                 println!("  (none identified — the tester step found no explicit test commands)");
             }
-            for t in &contract.required_tests { println!("  - {}", redaction::safe_terminal(t)); }
+            for t in &contract.required_tests {
+                println!("  - {}", redaction::safe_terminal(t));
+            }
             println!("Rollback: {}", contract.rollback_plan);
         }
         Command::Lessons { command } => lessons_command(&root, command)?,
@@ -897,16 +1272,20 @@ async fn run(cli: Cli) -> Result<()> {
             println!("Command: {}", redaction::safe_terminal(&command));
             println!("Risk: {} (level {})", level, assessment.risk as u8);
             println!("Reason: {}", assessment.reason);
-            println!("Policy: {}.", match assessment.risk {
-                risk::Risk::Safe | risk::Risk::Normal => "runs silently; visible in the audit log",
-                risk::Risk::Reviewable => "asks once, remembers at the scope you choose",
-                risk::Risk::Risky | risk::Risk::Dangerous => {
-                    "always asks fresh; remembered approvals are ignored"
+            println!(
+                "Policy: {}.",
+                match assessment.risk {
+                    risk::Risk::Safe | risk::Risk::Normal =>
+                        "runs silently; visible in the audit log",
+                    risk::Risk::Reviewable => "asks once, remembers at the scope you choose",
+                    risk::Risk::Risky | risk::Risk::Dangerous => {
+                        "always asks fresh; remembered approvals are ignored"
+                    }
+                    risk::Risk::Critical => {
+                        "never auto-approved; requires explicit user action"
+                    }
                 }
-                risk::Risk::Critical => {
-                    "never auto-approved; requires explicit user action"
-                }
-            });
+            );
             audit::append(
                 &root,
                 "risk.check",
@@ -1096,7 +1475,7 @@ fn mission_command(root: &Path, command: MissionCommand) -> Result<()> {
             );
             let evidence = evidence::list(root, &id)?;
             println!(
-                "Verified local evidence manifests: {} (integrity hashes verified on read; content is not proof of correctness)",
+                "Integrity-checked local evidence manifests: {} (hashes verified on read; content is not proof of correctness)",
                 evidence.len()
             );
             println!("{}", workflow::usage_summary(root, &id)?);

@@ -4,6 +4,8 @@
 //! denies process.run, no test ever runs, so two `final` responses are rejected
 //! and the mission fails with "no test was executed" — no patch is proposed,
 //! nothing is applied, and the audit trail records every denial.
+//! A second test covers `--allow-unverified-proposal`: the proposal is stored
+//! but stamped UNVERIFIED everywhere, and completion still refuses.
 
 use std::{
     fs,
@@ -222,5 +224,222 @@ fn agent_tool_loop_fails_closed_without_test_evidence() {
     assert!(
         audit_log.contains("process.run"),
         "missing denied tool name: {audit_log}"
+    );
+}
+
+/// T2–T5 + companion guard: with `--allow-unverified-proposal`, a `final` that
+/// follows only a denied `process.run` is stored as a patch, stamped UNVERIFIED
+/// on stdout, evidence provenance, audit, and the implement step — and both
+/// `docode complete` and `apply --approve --remember` still refuse.
+#[test]
+fn agent_unverified_proposal_is_stamped_and_never_completes() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "echo hi"]}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+    ];
+    let base_url = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let original =
+        "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n";
+    fs::write(root.path().join("add.py"), original).unwrap();
+
+    let init = docode()
+        .args(["--root", root_str, "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    let config = config.replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    // T2: accepted with exit 0 and the host-printed UNVERIFIED banner.
+    assert!(
+        output.status.success(),
+        "unverified proposal should be accepted: {stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("PATCH PROPOSAL (UNVERIFIED - no test was executed)"),
+        "missing UNVERIFIED banner: {stdout}"
+    );
+    let mission_id = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Mission: "))
+        .expect("mission id in agent output")
+        .trim()
+        .to_owned();
+
+    // T2: a patch is stored (dry-run apply prints the preview) and nothing was written.
+    let preview = docode()
+        .args(["--root", root_str, "apply", &mission_id])
+        .output()
+        .unwrap();
+    assert!(preview.status.success(), "{stderr}");
+    let preview_out = String::from_utf8_lossy(&preview.stdout).into_owned();
+    assert!(
+        preview_out.contains("add.py") && preview_out.contains("Dry run only"),
+        "missing stored patch preview: {preview_out}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("add.py")).unwrap(),
+        original
+    );
+
+    // T3: completion stays impossible.
+    let complete = docode()
+        .args(["--root", root_str, "complete", &mission_id])
+        .output()
+        .unwrap();
+    assert!(!complete.status.success(), "complete must refuse");
+    let complete_err = String::from_utf8_lossy(&complete.stderr).into_owned();
+    assert!(
+        complete_err.contains("trusted test evidence=0"),
+        "unexpected complete error: {complete_err}"
+    );
+
+    // T4: verify reports the gate closed.
+    let verify = docode()
+        .args(["--root", root_str, "verify", &mission_id])
+        .output()
+        .unwrap();
+    assert!(verify.status.success());
+    let verify_out = String::from_utf8_lossy(&verify.stdout).into_owned();
+    assert!(
+        verify_out.contains("Completion allowed: false"),
+        "verify opened the gate: {verify_out}"
+    );
+
+    // T5a: evidence provenance is the unverified producer.
+    let evidence_list = docode()
+        .args(["--root", root_str, "evidence", "list", &mission_id])
+        .output()
+        .unwrap();
+    let list_out = String::from_utf8_lossy(&evidence_list.stdout).into_owned();
+    let patch_id = list_out
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split('\t');
+            let id = fields.next()?;
+            (fields.next() == Some("patch")).then(|| id.to_owned())
+        })
+        .unwrap_or_else(|| panic!("no patch evidence: {list_out}"));
+    let evidence_show = docode()
+        .args([
+            "--root",
+            root_str,
+            "evidence",
+            "show",
+            &mission_id,
+            &patch_id,
+        ])
+        .output()
+        .unwrap();
+    let show_out = String::from_utf8_lossy(&evidence_show.stdout).into_owned();
+    assert!(
+        show_out.contains("Producer: docode-agent-proposal-unverified"),
+        "wrong evidence producer: {show_out}"
+    );
+
+    // T5b: audit carries the dedicated event, and process.run stayed denied.
+    let audit = docode()
+        .args(["--root", root_str, "audit", "--tail", "50"])
+        .output()
+        .unwrap();
+    let audit_out = String::from_utf8_lossy(&audit.stdout).into_owned();
+    assert!(
+        audit_out.contains("agent.patch_proposed_unverified"),
+        "missing unverified audit event: {audit_out}"
+    );
+    assert!(
+        audit_out.contains("agent.tool_denied") && audit_out.contains("process.run"),
+        "process.run must stay denied: {audit_out}"
+    );
+
+    // T5c: the implement step carries the failure code.
+    let mission_show = docode()
+        .args(["--root", root_str, "mission", "show", &mission_id])
+        .output()
+        .unwrap();
+    let mission_out = String::from_utf8_lossy(&mission_show.stdout).into_owned();
+    assert!(
+        mission_out.contains("\"failure_code\": \"UNVERIFIED_NO_TEST_EXECUTION\""),
+        "missing implement failure code: {mission_out}"
+    );
+    // `resume` prints the same code in `failure=` form.
+    let resume = docode()
+        .args(["--root", root_str, "resume", &mission_id])
+        .output()
+        .unwrap();
+    let resume_out = String::from_utf8_lossy(&resume.stdout).into_owned();
+    assert!(
+        resume_out.contains("failure=UNVERIFIED_NO_TEST_EXECUTION"),
+        "missing resume failure code: {resume_out}"
+    );
+
+    // Companion guard: no approval memory from an unverified mission.
+    let remember = docode()
+        .args([
+            "--root",
+            root_str,
+            "apply",
+            &mission_id,
+            "--approve",
+            "--remember",
+        ])
+        .output()
+        .unwrap();
+    assert!(!remember.status.success(), "remember must be refused");
+    let remember_err = String::from_utf8_lossy(&remember.stderr).into_owned();
+    assert!(
+        remember_err.contains("Refusing --remember"),
+        "unexpected remember error: {remember_err}"
+    );
+    let approvals = root.path().join(".docode").join("approvals.json");
+    if approvals.exists() {
+        let stored = fs::read_to_string(&approvals).unwrap();
+        assert!(
+            !stored.contains("patch.apply"),
+            "approval memory was created: {stored}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(root.path().join("add.py")).unwrap(),
+        original
     );
 }

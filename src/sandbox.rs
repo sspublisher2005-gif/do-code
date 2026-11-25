@@ -315,7 +315,6 @@ mod windows_impl {
         };
         let (proc_handle, thread_handle, _pid, workspace, stdout_pipe) =
             spawn_suspended(&exe, &argv[1..], limits, &job, &workspace_parent, &access)?;
-        eprintln!("diag: spawned");
         let wait = wait_for_completion(proc_handle, thread_handle, timeout_ms, &job, stdout_pipe);
         let _ = std::fs::remove_dir_all(&workspace);
         let (exit_code, timed_out, output) = wait?;
