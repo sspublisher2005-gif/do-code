@@ -40,7 +40,7 @@ See docs/research/ for: EXECUTIVE_SUMMARY.md, SOURCES.md, wishlist-and-painpoint
 1. Beta target: Windows developers who use AI coding tools daily and are frustrated by agents that claim success without running tests, no audit trail, and macOS/Linux-first tools.
 2. Primary differentiator: Tamper-evident evidence chain (hash-chained, offline-verifiable proof of what the agent did).
 3. Supporting strengths: Windows-native sandbox, single Rust binary.
-4. Beta scope: 11 P0 items, 8 P1 items, 22 P2 items, 8 P3 items (explicitly out of scope).
+4. Beta scope (counted from the product brief bullets, 2026-11-25): 10 P0 items, 8 P1 items, 13 P2 items, 9 P3 items (explicitly out of scope).
 5. Rejected: "best general-purpose agent," "fastest agent," "cheapest agent," "non-coder agent" (deferred), "verification layer only" (rejected as primary).
 6. Build order: tool loop -> streaming -> incremental edits -> completion unblock -> docs -> release.
 7. Release gates: 9 criteria, 4 numerical thresholds (to be set after baseline).

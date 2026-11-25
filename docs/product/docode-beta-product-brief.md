@@ -60,7 +60,7 @@ The chosen wedge (auditable + Windows + single binary) is the intersection of: (
 ### P1 — Beta differentiators
 - Verification bundle (doc verify <repo> --diff <patch>) — signed, offline-verifiable
 - Plain-language explain (doc explain <bundle> --level human|nontechnical)
-- Cost tracking + hard spend cap
+- Cost tracking from provider-reported usage (no hard spend cap: frozen rule — no cost stops)
 - Context compaction (summarize old turns)
 - Headless/CI mode (doc exec -p "..." --output-format json)
 - AGENTS.md / project instructions support

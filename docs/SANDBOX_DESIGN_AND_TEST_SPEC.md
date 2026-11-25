@@ -2,12 +2,12 @@
 
 **Date:** 2026-10-26  
 **Product:** Do Code (`docode`)  
-**Status:** Design/acceptance specification only — **not implemented and not a security certification**.  
+**Status:** Design/acceptance specification. The Windows driver is **implemented but NOT qualified** (2026-11-25); this document is not a security certification.  
 **Scope:** Safe execution of compiler, test, lint, and explicitly approved project commands initiated by the AI coding workflow.
 
 ## 1. Current truth and release gate
 
-The Rust release candidate has no native command-execution sandbox. `docode sandbox status` reports that the sandbox is not implemented, and `docode sandbox self-test` fails closed before running a command. This behavior is correct and must remain until a native driver has been implemented, independently reviewed, and passed the negative test suite in this document.
+The Windows driver exists: `docode sandbox status` reports the AppContainer + Job Object + DACL + sanitized environment primitives as implemented but **not qualified**, and `docode sandbox self-test` launches a fixed `cmd /c echo` inside the sandbox and reports PASS with a receipt (2026-11-25). Arbitrary project execution stays disabled until a CI-produced qualification record bound to the exact binary is present. That gap is deliberate: the adversarial suite in this document is the release requirement, and a passing self-test is not a qualification.
 
 The TypeScript reference contains an experimental Linux namespace prototype and documents why it is **not production-ready**: no Landlock enforcement, no seccomp-BPF enforcement, incomplete aggregate resource control, `/proc` limitations, snapshot-copy race risk, and no independent penetration test. It must not be wired into arbitrary mission execution merely because it has tests.
 

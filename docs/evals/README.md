@@ -32,7 +32,7 @@ task success %; test pass %; regression rate; retries; median/p95 latency; token
 | Task success | UNMEASURED | — | 30 tasks | unknown |
 | False-success | UNMEASURED (target 0) | Claude #104504: 80/357 unbacked (2026-10-23) | receipt audit | likely winning if gate holds |
 | Startup | old CLI ~1–4 ms (Linux 2026-10-26, not agent loop) | jcode 19.1 ms first input (vendor) | bench script needed | unknown |
-| Windows sandbox | 10/10 subset (2026-11-08) | Codex WindowsRestrictedToken (source 2026-11-21) | 26-case matrix | not yet qualified |
+| Windows sandbox | 20/20 local matrix (2026-11-22); self-test PASS (2026-11-25); NOT qualified | Codex WindowsRestrictedToken (source 2026-11-21) | 26-case matrix | not yet qualified |
 
 No score may be published without method + date + limitations. Vendor speed claims are UNVERIFIED until reproduced.
 
