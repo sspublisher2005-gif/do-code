@@ -38,5 +38,11 @@
 - **Launch strategy:** GitHub + Reddit + HN + X + Discord. Demo GIF + benchmark report + honest limitations.
 - **Unproven:** tool loop feasibility, niche demand, Windows-only sufficiency, evidence ledger value, daily shipping, for-all achievability, NLnet success, external user acquisition.
 
+
+## 2026-11-25
+- **Reliability review of 64d70c9 (native tool calling): PARTIAL, finding accepted and fixed.** Finding 1 (Medium): text was suppressed whenever tool_calls key existed, including empty arrays, discarding JSON-text fallback answers. Fixed by extract_openai_text() suppressing text only for non-empty tool_calls; added regression test empty_tool_calls_preserves_text_content. Tests 145 pass, clippy clean.
+- **Finding 2 (Low) deferred:** agent_loop uses .first() so only first native tool call per turn executes; multi-call models unreliable. Reason deferred: no security impact, no live-model evidence of multi-call responses, and no new dependency; revisit when a live provider demonstrates multi-call output. Recorded, not silently suppressed.
+- **Review dissent preserved:** reviewer could not run tests or reproduce Finding 1 at runtime (task constraint); code defect is FACT, provider prevalence is HYPOTHESIS. No live permission/execution verification was claimed.
+
 ## Update procedure
 Append a line here with: `YYYY-MM-DD | decision | reason | evidence (commit/file:line) | approver`. Never edit history. If a decision is reversed, append a new line that supersedes it by ID/date.

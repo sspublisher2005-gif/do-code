@@ -315,6 +315,30 @@ pub async fn generate_text(
     .await
 }
 
+/// Extract text from an OpenAI-compatible response message. Text is suppressed
+/// only when there is at least one native tool call; an empty `tool_calls` array
+/// must not discard textual content (the JSON-text fallback).
+fn extract_openai_text(payload: &Value) -> Option<String> {
+    payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(|item| item.get("message"))
+        .and_then(|msg| {
+            let has_native = msg
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .is_some_and(|arr| !arr.is_empty());
+            if has_native {
+                Some(String::new())
+            } else {
+                msg.get("content")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }
+        })
+}
+
 /// Parse OpenAI-compatible `tool_calls` from a provider payload into typed calls.
 /// Returns an empty vector for other providers or when no tool_calls are present.
 fn parse_native_tool_calls(payload: &Value, provider: &str) -> Vec<ToolCall> {
@@ -621,22 +645,7 @@ async fn generate_text_with_key(
                     .collect::<Vec<_>>()
                     .join("")
             }),
-        _ => payload
-            .get("choices")
-            .and_then(Value::as_array)
-            .and_then(|items| items.first())
-            .and_then(|item| item.get("message"))
-            .and_then(|msg| {
-                // Check for tool_calls first
-                if let Some(_tc) = msg.get("tool_calls").and_then(Value::as_array) {
-                    // Return empty text, tool_calls will be parsed separately
-                    Some(String::new())
-                } else {
-                    msg.get("content")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                }
-            }),
+        _ => extract_openai_text(&payload),
     }
     .ok_or_else(|| {
         DocodeError::Provider("provider response did not contain a supported text field.".into())
@@ -806,6 +815,24 @@ mod tests {
         assert_eq!(calls[0].name, "workspace.read");
         assert!(calls[0].arguments.contains("src/main.rs"));
         assert_eq!(calls[1].name, "workspace.list");
+    }
+
+    #[test]
+    fn empty_tool_calls_preserves_text_content() {
+        // Regression: a provider emitting textual JSON with an empty tool_calls
+        // array must NOT lose its answer (the JSON-text fallback path).
+        let payload = json!({
+            "choices": [{"message": {
+                "role":"assistant",
+                "content":"{\"final\":{\"summary\":\"x\",\"files\":[]}}",
+                "tool_calls":[]
+            }}]
+        });
+        assert_eq!(
+            extract_openai_text(&payload).as_deref(),
+            Some("{\"final\":{\"summary\":\"x\",\"files\":[]}}")
+        );
+        assert!(parse_native_tool_calls(&payload, "openai-compatible").is_empty());
     }
 
     #[test]
