@@ -48,5 +48,8 @@
 - **Immutable Test Lock: REJECTED for beta (2026-11-25).** Reason: MissionContract has no mode/kind field (contract.rs:15-17); a blanket block on tests/* edits would prevent legitimate test-writing tasks (eval E-005/E-006). Needs a task-mode signal first. Reopen trigger: a contract mode field exists AND a repro shows the agent cheating by editing tests.
 - **P0 runtime blocker recorded (2026-11-25, NOT silently bypassed):** without a shipped qualification record next to the binary, is_qualified() is false (qualification.rs:131-133), process.run is denied (tools.rs:68), so tests_run never becomes true and the false-success gate always rejects Final - the agent cannot complete a mission in a normal build. Fix path: ship binary + qualification record together (release), not weaken the gate. No code change made.
 
+
+- **Streaming (SSE) parser: FOUNDATION ONLY (2026-11-25).** parse_sse_chunks() + 3 tests added (98ebf84); user ACCEPTED keeping it unwired. Live path keeps stream:false. Streaming UX NOT delivered. Reopen when a UX output-channel + provider behavior change is authorized and independently reviewed.
+
 ## Update procedure
 Append a line here with: `YYYY-MM-DD | decision | reason | evidence (commit/file:line) | approver`. Never edit history. If a decision is reversed, append a new line that supersedes it by ID/date.
