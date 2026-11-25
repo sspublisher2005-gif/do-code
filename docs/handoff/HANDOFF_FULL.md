@@ -18,15 +18,15 @@ D:\projects\do code\do code_OpenCode_Windows_Compatible\01_CURRENT_RUST_CODEBASE
 
 **Current git state (verified 2026-11-25):**
 - Branch: `fix/sandbox-cross-verification`
-- HEAD: `1fae80f provider: allow slashed model IDs; add live-setup docs/config guard`
-- **9 commits ahead of `origin/fix/sandbox-cross-verification`, never pushed.**
+- HEAD: `4cf2b2a docs: remove stale 'sandbox not implemented' claims; reconcile counts`
+- **11 commits ahead of `origin/fix/sandbox-cross-verification`, never pushed.**
 - Remote `main` is stale at `e4c5e4b` (2026-11-08) — the remote does not contain the current work.
 - Tag: `v0.7.0-docode`
 - Uncommitted at handoff time: `docs/backlog/DECISION_LOG.md` (Lead's acceptance + review entries), `docs/backlog/FEATURE_LEDGER.md`, `src/agent_loop.rs`, `src/main.rs`, `tests/agent_loop.rs`, `tests/cli_smoke.rs`, plus the new `docs/handoff/` folder.
 
 **Current gate state (verified 2026-11-25):**
 - `.\check.ps1` → **ALL GATES PASS** (three consecutive runs across the session).
-- 151 unit tests (`--bins`), 2 tests in `tests/agent_loop.rs`, 10 tests in `tests/cli_smoke.rs`.
+- 151 unit tests (`--bins`), 2 tests in `tests/agent_loop.rs`, 11 tests in `tests/cli_smoke.rs`.
 - `cargo clippy --all-targets --locked -- -D warnings` → clean.
 - Independent adversarial review of the newest change (`REVIEW-UNVERIFIED-001`): **VERIFIED**, one Medium finding (F1) fixed the same day; see §10.5.
 
@@ -197,7 +197,7 @@ If you are Claude Code: you do not have to use this structure, but the evidence 
 | 125 | `teams.rs` | Sequential role descriptions ("perspectives", not agents) |
 | 28 | `error.rs` | Error type |
 
-**Tests:** `tests/agent_loop.rs` (445 lines, 2 tests), `tests/cli_smoke.rs` (541 lines, 10 tests), plus 151 unit tests executed by `cargo test --bins` (`src/` contains 158 `#[test]` attributes; the 7-test difference on Windows is unexplained — UNVERIFIED, do not quote either number without re-running).
+**Tests:** `tests/agent_loop.rs` (445 lines, 2 tests), `tests/cli_smoke.rs` (541+ lines, 11 tests), plus 151 unit tests executed by `cargo test --bins` (`src/` contains 158 `#[test]` attributes; the 7-test difference on Windows is unexplained — UNVERIFIED, do not quote either number without re-running).
 
 **Dependencies** (`Cargo.toml`): clap, fs2, libc, regex, reqwest (json, rustls, stream), serde, serde_json, sha2, thiserror, time, tokio (macros, rt, time, net, io-util), toml, url, uuid; Windows-only `windows-sys` (Security, Isolation, JobObjects, Pipes). Dev: tempfile. **15 runtime crates total** — deliberately small.
 
@@ -636,8 +636,8 @@ Defined 2026-11-24 in `docs/product/docode-beta-product-brief.md:46-94`.
 
 ```
 branch : fix/sandbox-cross-verification
-HEAD   : 1fae80f  provider: allow slashed model IDs; add live-setup docs/config guard
-ahead  : 9 commits vs origin/fix/sandbox-cross-verification
+HEAD   : 4cf2b2a  docs: remove stale 'sandbox not implemented' claims; reconcile counts
+ahead  : 11 commits vs origin/fix/sandbox-cross-verification
 remote : https://github.com/sspublisher2005-gif/do-code.git
 tag    : v0.7.0-docode
 ```
@@ -645,6 +645,8 @@ tag    : v0.7.0-docode
 **Recent commits, newest first:**
 
 ```
+4cf2b2a 2026-11-25 docs: remove stale 'sandbox not implemented' claims; reconcile counts
+2137cfe 2026-11-25 agent: ADR-001 unverified proposal mode (default off); sandbox: real self-test
 1fae80f 2026-11-25 provider: allow slashed model IDs; add live-setup docs/config guard
 6f0f671 2026-11-25 test+ci: fix stale agent_loop fixture and close local/CI gate gap
 f6716ac 2026-11-25 docs: record SSE parser foundation-only decision (user accepted)

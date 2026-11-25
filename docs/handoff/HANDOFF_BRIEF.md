@@ -32,7 +32,7 @@ Both are real. The beta narrowing wins until the beta ships.
 |---|---|
 | Branch | `fix/sandbox-cross-verification`, HEAD `1fae80f` |
 | Pushed? | **No. 9 commits ahead, never pushed.** |
-| `.\check.ps1` | **ALL GATES PASS** (fmt, check, clippy, 151 unit, 2 agent_loop, 10 cli_smoke) |
+| `.\check.ps1` | **ALL GATES PASS** (fmt, check, clippy, 151 unit, 2 agent_loop, 11 cli_smoke) |
 | Independent review of newest change | **VERIFIED**, one Medium finding fixed (§ below) |
 | Live model call | **Never succeeded.** Provider key returned 401. |
 | Real agent mission end-to-end | **Never run.** |
