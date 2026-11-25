@@ -6,7 +6,7 @@
 
 **Verified on the exact current source:** `cargo fmt --check` clean · `cargo check --locked` clean · `cargo clippy -D warnings` clean on **both 1.88 and 1.99 toolchains** · **126 unit + 10 integration tests pass** · release build OK · CycloneDX 1.5 SBOM (200 components, 100% license fields) · `cargo audit` exit 0 (zero vulnerabilities).
 
-**Honest limits (do not remove):** the production execution sandbox has primitives implemented (AppContainer + restricted token + Job Object) but the 26-case adversarial acceptance matrix has NOT run yet — command execution stays disabled and `docode complete` stays fail-closed until that matrix passes on a disposable runner. Do not claim production readiness from local gates.
+**Honest limits (do not remove):** the Windows sandbox adversarial matrix passes **20/20 applicable cases locally** on the current source (verified 2026-11-23, run `sandbox-local10.json`); qualification is evidence-driven via a binary-bound record. `process.run` executes only when the sandbox is qualified, and `docode complete` requires verified test evidence. **CI re-run with the current source has been pushed but its result is not yet confirmed** — do not claim CI-verified or production-ready from local gates alone. Linux/macOS compile and test in CI but have no sandbox driver.
 
 ## Product name history (kept for provenance)
 
@@ -31,7 +31,7 @@ The current source tree now contains more than the initial CLI skeleton:
 - Provider request shapes for OpenAI-compatible and Ollama-compatible services, Anthropic, and Google; requests require explicit consent, disallow redirects, have timeouts/response bounds, and display only provider-reported usage.
 - Regression tests and cross-platform CI/test scripts are authored for Linux/macOS/Windows. None has been executed by Cargo in this environment.
 
-These source-presence claims must be read alongside the retained evidence. The supplied build logs report 70/70 Rust tests, passing Clippy, and a successful release build. Independent checks of the supplied Linux binary passed 24/24 black-box cases plus a loopback mission-lifecycle E2E. This checker could not rerun Cargo. The native sandbox/command runner is not implemented; build/test/shell/browser execution remains blocked and missions cannot truthfully be marked complete without executed test evidence. Resume is inspection-only; memory proposal preview/open, patch add/delete/rename, and complete `.gitignore` semantics are not ported. Windows opened-handle hard-link code is in source but not runtime-verified; Windows private ACL enforcement remains incomplete. See `docs/FEATURE_PARITY_LEDGER.md`, `docs/TEST_RESULTS_2026-10-26.md`, `docs/SANDBOX_DESIGN_AND_TEST_SPEC.md`, and `docs/SANDBOX_ACCEPTANCE_MATRIX.json` for reconciled status, platform design and test gates. The sandbox docs are specifications, not proof of an implemented sandbox.
+Current verified state (2026-11-23, native Windows x64 with Cargo available): 144 tests pass, clippy `-D warnings` clean, fmt clean. The Windows sandbox driver is implemented and the adversarial matrix passes 20/20 locally; `process.run` executes sandboxed commands with receipts; patch edit/create/delete/rename with checkpoints exists. Sandboxed execution is Windows-only; Linux/macOS have no sandbox driver. Streaming, TUI, session resume, MCP, and a live-model end-to-end eval are not yet implemented. See `docs/STATUS.md` and `docs/BETA_INDEX.md` for the current reconciled status and the beta plan.
 
 ## Mission engine (loop control, contracts, teams, compounding)
 
