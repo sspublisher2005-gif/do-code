@@ -110,6 +110,8 @@ Before publishing any benchmark, measure current behavior on all 20 tasks with t
 
 ### Launch sequence
 1. **Week 1: Ship binary.** GitHub Release with Windows (x86_64), Linux (x86_64), macOS (aarch64) binaries. Checksums + SBOM. One-line installer.
+
+   **Windows qualification record (required for `process.run`):** the sandbox gate is fail-closed — `is_qualified()` reads `docode-qualification.json` next to the binary (qualification.rs). A local build cannot self-qualify; the matrix runner's safety contract forbids `--execute-matrix` on an everyday machine. The release package MUST include the `sandbox-qualification.json` artifact produced by the CI matrix job (windows-2022 or windows-2025) from the **exact release commit**, placed next to `docode.exe` as `docode-qualification.json`. The record is binary-hash-bound, so a stale or wrong-build record fails closed. Never generate this record locally or weaken the gate to make a mission complete.
 2. **Week 2: Demo.** 30-second GIF showing: install → run task → see diff → see test output → see receipt → PASS. Post on X, Reddit (r/rust, r/programming), Hacker News.
 3. **Week 3: Evidence.** Publish benchmark report (even if low). Include transcripts and failures. "Here's what works and what doesn't." Honesty is the differentiator.
 4. **Week 4: Feedback.** Open GitHub Discussions. Create issue templates. Respond to every issue within 24 hours. Fix the top 3 reported problems.
