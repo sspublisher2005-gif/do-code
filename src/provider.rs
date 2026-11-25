@@ -374,6 +374,77 @@ fn parse_native_tool_calls(payload: &Value, provider: &str) -> Vec<ToolCall> {
         .unwrap_or_default()
 }
 
+/// Pure parser for OpenAI-compatible SSE frames. Assembles text and tool-call
+/// fragments from raw bytes; the live path still requests `stream: false`.
+#[allow(dead_code)]
+fn parse_sse_chunks(raw: &[u8]) -> (String, Vec<ToolCall>) {
+    let mut text = String::new();
+    let mut calls: BTreeMap<usize, ToolCall> = BTreeMap::new();
+    for line in String::from_utf8_lossy(raw).lines() {
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
+        if data == "[DONE]" {
+            break;
+        }
+        if data.is_empty() {
+            continue;
+        }
+        let Ok(payload) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
+        let Some(delta) = payload
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("delta"))
+        else {
+            continue;
+        };
+        if let Some(content) = delta.get("content").and_then(Value::as_str) {
+            text.push_str(content);
+        }
+        if let Some(fragments) = delta.get("tool_calls").and_then(Value::as_array) {
+            for (position, fragment) in fragments.iter().enumerate() {
+                let index = fragment
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or(position);
+                let call = calls.entry(index).or_insert_with(|| ToolCall {
+                    id: String::new(),
+                    name: String::new(),
+                    arguments: String::new(),
+                });
+                if let Some(id) = fragment
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                {
+                    call.id = id.to_owned();
+                }
+                if let Some(function) = fragment.get("function") {
+                    if let Some(name) = function
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|name| !name.is_empty())
+                    {
+                        call.name = name.to_owned();
+                    }
+                    if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
+                        call.arguments.push_str(arguments);
+                    }
+                }
+            }
+        }
+    }
+    let calls = calls
+        .into_values()
+        .filter(|call| !call.id.is_empty() || !call.name.is_empty() || !call.arguments.is_empty())
+        .collect();
+    (text, calls)
+}
+
 /// Internal core makes provider adapters testable against loopback fixtures without
 /// changing process environment variables or requiring a real credential.
 // Internal provider-dispatch core; each argument is a distinct required call parameter.
@@ -840,6 +911,71 @@ mod tests {
         let payload = json!({"choices": [{"message": {"tool_calls": [{"id":"x","function":{"name":"f","arguments":"{}"}}]}}]});
         assert!(parse_native_tool_calls(&payload, "anthropic").is_empty());
         assert!(parse_native_tool_calls(&payload, "google").is_empty());
+    }
+
+    fn sse_frame(delta: Value) -> String {
+        format!("data: {{\"choices\":[{{\"delta\":{delta}}}]}}\n\n")
+    }
+
+    #[test]
+    fn sse_text_deltas_assemble_in_order() {
+        let raw = [
+            sse_frame(json!({"content": "Hé"})),
+            sse_frame(json!({"content": "llo, "})),
+            "data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\r\n\r\n".to_owned(),
+            "data: [DONE]\n\n".to_owned(),
+            sse_frame(json!({"content": "after done"})),
+        ]
+        .concat();
+        let (text, calls) = parse_sse_chunks(raw.as_bytes());
+        assert_eq!(text, "Héllo, world");
+        assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn sse_tool_call_fragments_assemble_across_chunks() {
+        let raw = [
+            sse_frame(json!({"tool_calls": [{
+                "index": 0, "id": "call_1", "type": "function",
+                "function": {"name": "workspace.read", "arguments": ""}
+            }]})),
+            sse_frame(json!({"tool_calls": [{
+                "index": 1, "id": "call_2", "type": "function",
+                "function": {"name": "workspace.list", "arguments": "{}"}
+            }]})),
+            sse_frame(json!({"tool_calls": [{"index": 0,
+                "function": {"arguments": "{\"path\":"}}]})),
+            sse_frame(json!({"tool_calls": [{"index": 0,
+                "function": {"arguments": "\"src/main.rs\"}"}}]})),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat();
+        let (text, calls) = parse_sse_chunks(raw.as_bytes());
+        assert_eq!(text, "");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].name, "workspace.read");
+        assert_eq!(calls[0].arguments, "{\"path\":\"src/main.rs\"}");
+        assert_eq!(calls[1].id, "call_2");
+        assert_eq!(calls[1].name, "workspace.list");
+        assert_eq!(calls[1].arguments, "{}");
+    }
+
+    #[test]
+    fn sse_tool_calls_without_index_keep_array_order() {
+        let raw = [
+            ": keepalive\n\n".to_owned(),
+            "data: not-json\n\n".to_owned(),
+            sse_frame(json!({"tool_calls": [
+                {"id": "a", "function": {"name": "one", "arguments": "{"}},
+                {"id": "b", "function": {"name": "two", "arguments": "}"}}
+            ]})),
+        ]
+        .concat();
+        let (_, calls) = parse_sse_chunks(raw.as_bytes());
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "one");
+        assert_eq!(calls[1].name, "two");
     }
 
     #[test]
