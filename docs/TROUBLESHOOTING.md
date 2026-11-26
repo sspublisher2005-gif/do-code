@@ -44,6 +44,12 @@ diff preview.
 The agent tried to replace, delete or rename a file it never read. Correct behaviour. It must read
 first; then the same call succeeds.
 
+## `'tests/x.rs' is a test file. Tests are locked for this run` (code `tests_locked`)
+
+The agent tried to change a test. That is refused by default so a passing test means something.
+Re-run with `--unlock-tests "<why>"` on `agent`, `session` or `apply` if the test genuinely needs to
+change; the reason is printed and written to the audit log for every test file touched.
+
 ## `UNVERIFIED` on every patch, and `complete` exits non-zero
 
 Expected on any binary you built yourself. `process.run` requires a qualification record next to the

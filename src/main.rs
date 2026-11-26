@@ -29,6 +29,7 @@ mod session;
 mod storage;
 mod taskboard;
 mod teams;
+mod testlock;
 mod tools;
 mod workflow;
 mod workspace;
@@ -120,6 +121,9 @@ enum Command {
         /// project (reversible via checkpoint undo; never covers dangerous actions).
         #[arg(long)]
         remember: bool,
+        /// Unlock test files for this apply and record why.
+        #[arg(long, value_name = "REASON")]
+        unlock_tests: Option<String>,
     },
     /// Verify mission evidence. This reports missing checks and never invents test results.
     Verify { mission_id: String },
@@ -313,6 +317,10 @@ struct AgentArgs {
     /// change files without a diff preview, so the run must ask for them.
     #[arg(long)]
     allow_writes: bool,
+    /// Unlock test files for this run and record why. Without it, tool writes
+    /// and patch apply refuse any test path.
+    #[arg(long, value_name = "REASON")]
+    unlock_tests: Option<String>,
     /// Accepted for CLI compatibility; the single-agent loop does not use
     /// best-of-N. Kept so existing scripts do not break.
     #[arg(long, hide = true)]
@@ -339,6 +347,10 @@ struct SessionArgs {
     /// Offer workspace.write/delete/rename to the model. Off by default.
     #[arg(long)]
     allow_writes: bool,
+    /// Unlock test files for this run and record why. Without it, tool writes
+    /// and patch apply refuse any test path.
+    #[arg(long, value_name = "REASON")]
+    unlock_tests: Option<String>,
 }
 #[derive(Debug, Subcommand)]
 enum AgentsCommand {
@@ -789,6 +801,10 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Command::Session(args) => {
+            let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            if let Some(reason) = &unlock_tests {
+                println!("Tests are unlocked for this session. Reason: {reason}");
+            }
             session::run(
                 &root,
                 args.live,
@@ -796,10 +812,15 @@ async fn run(cli: Cli) -> Result<()> {
                 args.allow_unverified_proposal,
                 args.parallel,
                 args.allow_writes,
+                unlock_tests.as_deref(),
             )
             .await?;
         }
         Command::Agent(args) => {
+            let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            if let Some(reason) = &unlock_tests {
+                println!("Tests are unlocked for this run. Reason: {reason}");
+            }
             let outcome = agent_loop::agent_with(
                 &root,
                 &args.task,
@@ -808,6 +829,7 @@ async fn run(cli: Cli) -> Result<()> {
                 args.allow_unverified_proposal,
                 args.parallel,
                 args.allow_writes,
+                unlock_tests.as_deref(),
             )
             .await?;
             if json {
@@ -864,7 +886,12 @@ async fn run(cli: Cli) -> Result<()> {
             mission_id,
             approve,
             remember,
+            unlock_tests,
         } => {
+            let unlock_tests = testlock::checked_reason(unlock_tests.as_deref())?;
+            if let Some(reason) = &unlock_tests {
+                println!("Tests are unlocked for this apply. Reason: {reason}");
+            }
             // Approval memory: an explicit --approve may be remembered for
             // this project (--remember), after which plain `docode apply`
             // applies reviewable patches without asking again. The decision
@@ -932,7 +959,8 @@ async fn run(cli: Cli) -> Result<()> {
                     }
                 }
             }
-            let (checkpoint_id, paths) = patches::apply(&root, &mission_id, should_apply)?;
+            let (checkpoint_id, paths) =
+                patches::apply(&root, &mission_id, should_apply, unlock_tests.as_deref())?;
             if let Some(checkpoint) = checkpoint_id {
                 if remember && approve {
                     let home = storage::ensure_project_home(&root)?;

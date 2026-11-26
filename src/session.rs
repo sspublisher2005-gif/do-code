@@ -24,6 +24,7 @@ pub async fn run(
     allow_unverified_proposal: bool,
     parallel: usize,
     allow_writes: bool,
+    unlock_tests: Option<&str>,
 ) -> Result<()> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety(
@@ -67,6 +68,7 @@ pub async fn run(
             allow_unverified_proposal,
             parallel,
             allow_writes,
+            unlock_tests,
         )
         .await
         {
@@ -126,7 +128,7 @@ pub async fn run(
             );
             continue;
         }
-        match patches::apply(&root, &outcome.mission_id, true) {
+        match patches::apply(&root, &outcome.mission_id, true, unlock_tests) {
             Ok((Some(checkpoint), paths)) => {
                 println!("Applied {} file(s). Checkpoint: {checkpoint}", paths.len());
                 println!(

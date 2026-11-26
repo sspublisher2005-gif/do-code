@@ -23,6 +23,7 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Microsoft Visual
 - `src/sandbox.rs` — Windows AppContainer + Job Object driver, `run_in_project`, receipts
 - `src/session.rs` — line-mode interactive session (`docode session`), apply with an explicit y
 - `src/qualification.rs` — evidence-driven `is_qualified()`
+- `src/testlock.rs` — test files refused unless `--unlock-tests <reason>`
 - `src/tools.rs` — tool policy + validation + execution
 - `src/evidence.rs` / `audit.rs` / `message_store.rs` — hash-chained evidence, audit, transcript
 - `src/risk.rs` — 0-5 risk engine, approval memory

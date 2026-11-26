@@ -375,6 +375,7 @@ pub fn apply(
     root: &Path,
     mission_id: &str,
     approved: bool,
+    unlock_tests: Option<&str>,
 ) -> Result<(Option<String>, Vec<String>)> {
     if !approved {
         let patch = load_patch(root, mission_id)?;
@@ -559,6 +560,21 @@ pub fn apply(
                 return Err(DocodeError::Safety(format!(
                     "unsupported patch operation '{other}'; no files were changed."
                 )));
+            }
+        }
+    }
+    // Locked tests: decided before the checkpoint exists, so a refused patch
+    // leaves zero files and zero checkpoints behind.
+    for (_, planned) in &prepared {
+        match planned {
+            PlannedOp::Edit { absolute, .. }
+            | PlannedOp::Create { absolute, .. }
+            | PlannedOp::Delete { absolute, .. } => {
+                crate::testlock::require_mutable(&canonical_root, absolute, unlock_tests)?;
+            }
+            PlannedOp::Rename { from, to, .. } => {
+                crate::testlock::require_mutable(&canonical_root, from, unlock_tests)?;
+                crate::testlock::require_mutable(&canonical_root, to, unlock_tests)?;
             }
         }
     }
@@ -1140,13 +1156,13 @@ mod tests {
             fs::read_to_string(root.path().join("src/example.rs")).unwrap(),
             "fn old() {}\n"
         );
-        let (no_checkpoint, _) = apply(root.path(), &mission_id, false).unwrap();
+        let (no_checkpoint, _) = apply(root.path(), &mission_id, false, None).unwrap();
         assert!(no_checkpoint.is_none());
         assert_eq!(
             fs::read_to_string(root.path().join("src/example.rs")).unwrap(),
             "fn old() {}\n"
         );
-        let (checkpoint, paths) = apply(root.path(), &mission_id, true).unwrap();
+        let (checkpoint, paths) = apply(root.path(), &mission_id, true, None).unwrap();
         assert_eq!(paths, vec!["src/example.rs"]);
         assert_eq!(
             fs::read_to_string(root.path().join("src/example.rs")).unwrap(),
@@ -1180,7 +1196,7 @@ mod tests {
         )
         .unwrap();
         fs::write(root.path().join("b.txt"), "a human edit\n").unwrap();
-        assert!(apply(root.path(), &mission_id, true).is_err());
+        assert!(apply(root.path(), &mission_id, true, None).is_err());
         assert_eq!(
             fs::read_to_string(root.path().join("a.txt")).unwrap(),
             "original a\n"
@@ -1240,7 +1256,7 @@ mod tests {
         .unwrap();
         assert_eq!(patch.files[0].op, "create");
         assert!(fs::read_to_string(root.path().join("src/new_mod.rs")).is_err());
-        let (checkpoint, paths) = apply(root.path(), &mission_id, true).unwrap();
+        let (checkpoint, paths) = apply(root.path(), &mission_id, true, None).unwrap();
         assert_eq!(paths, vec!["src/new_mod.rs"]);
         assert_eq!(
             fs::read_to_string(root.path().join("src/new_mod.rs")).unwrap(),
@@ -1269,7 +1285,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(patch.files[0].op, "delete");
-        let (checkpoint, _) = apply(root.path(), &mission_id, true).unwrap();
+        let (checkpoint, _) = apply(root.path(), &mission_id, true, None).unwrap();
         assert!(fs::read_to_string(root.path().join("legacy.rs")).is_err());
         let checkpoint = checkpoint.unwrap();
         let restored = undo(root.path(), &mission_id, Some(&checkpoint), true).unwrap();
@@ -1301,7 +1317,7 @@ mod tests {
         .unwrap();
         assert_eq!(patch.files[0].op, "rename");
         assert_eq!(patch.files[0].new_path.as_deref(), Some("new_name.rs"));
-        let (checkpoint, paths) = apply(root.path(), &mission_id, true).unwrap();
+        let (checkpoint, paths) = apply(root.path(), &mission_id, true, None).unwrap();
         assert_eq!(paths, vec!["new_name.rs"]);
         assert!(fs::read_to_string(root.path().join("old_name.rs")).is_err());
         assert_eq!(
@@ -1402,7 +1418,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(patch.files.len(), 3);
-        let (checkpoint, _) = apply(root.path(), &mission_id, true).unwrap();
+        let (checkpoint, _) = apply(root.path(), &mission_id, true, None).unwrap();
         assert_eq!(
             fs::read_to_string(root.path().join("keep.txt")).unwrap(),
             "edited\n"
@@ -1421,6 +1437,49 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.path().join("keep.txt.bak")).unwrap(),
             "backup\n"
+        );
+    }
+
+    #[test]
+    fn patch_that_touches_tests_needs_an_unlock_and_writes_nothing_before_it() {
+        let root = tempdir().unwrap();
+        storage::ensure_project_home(root.path()).unwrap();
+        fs::create_dir_all(root.path().join("tests")).unwrap();
+        let mission_id = Uuid::new_v4().to_string();
+        let patch = create_proposal(
+            root.path(),
+            &mission_id,
+            "Weaken a failing test",
+            vec![PatchOpInput::create(
+                "tests/new_case.rs",
+                "fn loose() {}\n",
+                "test edit",
+            )],
+        )
+        .unwrap();
+        assert_eq!(patch.files.len(), 1);
+
+        let error = apply(root.path(), &mission_id, true, None).unwrap_err();
+        assert!(error.to_string().contains("Tests are locked"), "{error}");
+        assert!(
+            fs::read_to_string(root.path().join("tests/new_case.rs")).is_err(),
+            "a locked patch must create no file"
+        );
+        assert!(
+            !root
+                .path()
+                .join(".docode/checkpoints")
+                .join(&mission_id)
+                .exists(),
+            "a locked patch must create no checkpoint"
+        );
+
+        let (_checkpoint, paths) =
+            apply(root.path(), &mission_id, true, Some("approved in review")).unwrap();
+        assert_eq!(paths, vec!["tests/new_case.rs"]);
+        assert_eq!(
+            fs::read_to_string(root.path().join("tests/new_case.rs")).unwrap(),
+            "fn loose() {}\n"
         );
     }
 }

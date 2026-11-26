@@ -32,16 +32,21 @@ Each line is checkable.
 10. **Hardlinks inside the repo are not detected on Windows.** A repo containing a hardlink to a file
     outside it could be written through. The write still requires that the file was read first.
 11. **`workspace.delete` is file-only.** Directories are refused rather than recursed.
+12. **The test lock is a product rule, not an OS lock.** Every test-path mutation through
+    `workspace.write/delete/rename` or `patch apply` is refused unless the run passed
+    `--unlock-tests <reason>`. It cannot stop a human, another program, a hardlink to a test outside
+    the repo, or a future qualified `process.run` - a shell can rewrite any file. `docode run` has no
+    unlock flag, so it can never apply a patch that touches tests.
 
 ## What was never tested here
 
-12. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
+13. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
     scripted and the scripts were run, but not on a fresh host.
-13. Any OS other than Windows for the sandbox path.
-14. A repository larger than a few hundred files, or a task that needs more than one file changed.
-15. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
+14. Any OS other than Windows for the sandbox path.
+15. A repository larger than a few hundred files, or a task that needs more than one file changed.
+16. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
     `.docode/` open.
-16. Real users. There are none yet.
+17. Real users. There are none yet.
 
 ## The one sentence this build can defend
 

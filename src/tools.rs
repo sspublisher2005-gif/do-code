@@ -8,7 +8,7 @@
 
 use crate::{
     error::{DocodeError, Result},
-    files, redaction,
+    files, redaction, testlock,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -209,12 +209,15 @@ pub fn execute_batch(
     parallel: usize,
     max_read_bytes: u64,
     allow_writes: bool,
+    unlock_tests: Option<&str>,
 ) -> Vec<ToolResult> {
     let read_only = is_read_only_tool;
     if parallel <= 1 || calls.len() < 2 || !calls.iter().all(|(name, _)| read_only(name)) {
         return calls
             .iter()
-            .map(|(name, args)| execute(root, name, args, max_read_bytes, allow_writes))
+            .map(|(name, args)| {
+                execute_with(root, name, args, max_read_bytes, allow_writes, unlock_tests)
+            })
             .collect();
     }
     let mut out = Vec::with_capacity(calls.len());
@@ -224,7 +227,16 @@ pub fn execute_batch(
                 .iter()
                 .map(|(name, args)| {
                     let (name, args) = (name.clone(), args.clone());
-                    scope.spawn(move || execute(root, &name, &args, max_read_bytes, allow_writes))
+                    scope.spawn(move || {
+                        execute_with(
+                            root,
+                            &name,
+                            &args,
+                            max_read_bytes,
+                            allow_writes,
+                            unlock_tests,
+                        )
+                    })
                 })
                 .collect();
             handles
@@ -257,12 +269,25 @@ pub fn is_read_only_tool(name: &str) -> bool {
 }
 
 /// Execute a validated, policy-granted tool call. Denied tools never reach here.
+/// Test-only locked convenience wrapper; the product calls `execute_with`.
+#[cfg(test)]
 pub fn execute(
     root: &Path,
     name: &str,
     args: &Value,
     _max_read_bytes: u64,
     allow_writes: bool,
+) -> ToolResult {
+    execute_with(root, name, args, _max_read_bytes, allow_writes, None)
+}
+
+pub fn execute_with(
+    root: &Path,
+    name: &str,
+    args: &Value,
+    _max_read_bytes: u64,
+    allow_writes: bool,
+    unlock_tests: Option<&str>,
 ) -> ToolResult {
     let started = std::time::Instant::now();
     if tool_policy(name) != ToolPolicy::Execute {
@@ -327,12 +352,16 @@ pub fn execute(
                     root,
                     args["path"].as_str().unwrap_or(""),
                     args["content"].as_str().unwrap_or(""),
+                    unlock_tests,
                 ),
-                "workspace.delete" => delete_tool(root, args["path"].as_str().unwrap_or("")),
+                "workspace.delete" => {
+                    delete_tool(root, args["path"].as_str().unwrap_or(""), unlock_tests)
+                }
                 _ => rename_tool(
                     root,
                     args["path"].as_str().unwrap_or(""),
                     args["new_path"].as_str().unwrap_or(""),
+                    unlock_tests,
                 ),
             }
         }
@@ -410,6 +439,7 @@ pub fn execute(
                 DocodeError::Safety(text) if text.contains("was not read in this session") => {
                     "approval_required"
                 }
+                DocodeError::Safety(text) if text.contains("Tests are locked") => "tests_locked",
                 DocodeError::Safety(_) => "safety_denied",
                 DocodeError::Io { .. } | DocodeError::Message(_) => "tool_error",
                 _ => "tool_error",
@@ -421,7 +451,12 @@ pub fn execute(
 
 /// Create or replace one file. Replacing requires that the file was read in
 /// this session, so the agent cannot destroy content it never looked at.
-fn write_tool(root: &Path, requested: &str, content: &str) -> Result<String> {
+fn write_tool(
+    root: &Path,
+    requested: &str,
+    content: &str,
+    unlock_tests: Option<&str>,
+) -> Result<String> {
     if content.len() > MAX_WRITE_BYTES {
         return Err(DocodeError::Safety(format!(
             "workspace.write body exceeds the {MAX_WRITE_BYTES}-byte limit."
@@ -441,6 +476,7 @@ fn write_tool(root: &Path, requested: &str, content: &str) -> Result<String> {
     };
     match existing {
         Some(path) => {
+            testlock::require_mutable(root, &path, unlock_tests)?;
             if !was_seen(&path) {
                 return Err(DocodeError::Safety(format!(
                     "write refused: '{requested}' was not read in this session; read it first, or change it through a patch proposal."
@@ -463,6 +499,7 @@ fn write_tool(root: &Path, requested: &str, content: &str) -> Result<String> {
         }
         None => {
             let path = files::resolve_new_workspace_file(root, requested)?;
+            testlock::require_mutable(root, &path, unlock_tests)?;
             fs::write(&path, content).map_err(|e| crate::error::io_error(&path, e))?;
             // Record the canonical path that read/delete/rename will look up, so
             // the agent can clean up a file it just created even if it spells
@@ -478,8 +515,9 @@ fn write_tool(root: &Path, requested: &str, content: &str) -> Result<String> {
     }
 }
 
-fn delete_tool(root: &Path, requested: &str) -> Result<String> {
+fn delete_tool(root: &Path, requested: &str, unlock_tests: Option<&str>) -> Result<String> {
     let path = files::resolve_workspace_file(root, requested)?;
+    testlock::require_mutable(root, &path, unlock_tests)?;
     let meta = fs::symlink_metadata(&path).map_err(|e| crate::error::io_error(&path, e))?;
     if !meta.is_file() {
         return Err(DocodeError::Safety(
@@ -497,7 +535,12 @@ fn delete_tool(root: &Path, requested: &str) -> Result<String> {
     Ok(format!("deleted {requested} sha256_before={before}"))
 }
 
-fn rename_tool(root: &Path, requested: &str, new_requested: &str) -> Result<String> {
+fn rename_tool(
+    root: &Path,
+    requested: &str,
+    new_requested: &str,
+    unlock_tests: Option<&str>,
+) -> Result<String> {
     let from = files::resolve_workspace_file(root, requested)?;
     let meta = fs::symlink_metadata(&from).map_err(|e| crate::error::io_error(&from, e))?;
     if !meta.is_file() {
@@ -511,6 +554,10 @@ fn rename_tool(root: &Path, requested: &str, new_requested: &str) -> Result<Stri
         )));
     }
     let to = files::resolve_new_workspace_file(root, new_requested)?;
+    // Both sides: moving a source file into tests/ or a test out of it changes
+    // what a later test run proves.
+    testlock::require_mutable(root, &from, unlock_tests)?;
+    testlock::require_mutable(root, &to, unlock_tests)?;
     let before = sha256_hex(&fs::read(&from).map_err(|e| crate::error::io_error(&from, e))?);
     fs::rename(&from, &to).map_err(|e| crate::error::io_error(&from, e))?;
     forget_seen(&from);
@@ -711,7 +758,7 @@ mod tests {
             .iter()
             .map(|(name, args)| execute(dir.path(), name, args, 4096, false))
             .collect();
-        let batched = execute_batch(dir.path(), &calls, 3, 4096, false);
+        let batched = execute_batch(dir.path(), &calls, 3, 4096, false, None);
         assert_eq!(batched.len(), 3);
         for (index, (parallel, serial)) in batched.iter().zip(serial.iter()).enumerate() {
             assert_eq!(parallel.tool, serial.tool, "call {index} was reordered");
@@ -739,7 +786,7 @@ mod tests {
                 serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]}),
             ),
         ];
-        let results = execute_batch(dir.path(), &calls, 4, 1024, false);
+        let results = execute_batch(dir.path(), &calls, 4, 1024, false, None);
         assert_eq!(results.len(), 2);
         assert!(results[0].ok);
         assert!(!results[1].ok);
@@ -908,6 +955,105 @@ mod tests {
             replaced.output.contains("sha256_before="),
             "{}",
             replaced.output
+        );
+    }
+
+    #[test]
+    fn test_files_are_locked_until_the_run_is_unlocked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tests")).unwrap();
+        std::fs::write(dir.path().join("tests/x.rs"), "fn old() {}\n").unwrap();
+        let args = write_args("tests/x.rs", "fn weakened() {}\n");
+
+        let read = execute(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": "tests/x.rs"}),
+            4096,
+            true,
+        );
+        assert!(read.ok);
+
+        let refused = execute(dir.path(), "workspace.write", &args, 4096, true);
+        assert_eq!(
+            refused.error_code.as_deref(),
+            Some("tests_locked"),
+            "{refused:?}"
+        );
+        assert!(refused.output.contains("Tests are locked"), "{refused:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("tests/x.rs")).unwrap(),
+            "fn old() {}\n",
+            "a refused write must change nothing"
+        );
+
+        let allowed = execute_with(
+            dir.path(),
+            "workspace.write",
+            &args,
+            4096,
+            true,
+            Some("the fixture names the wrong symbol"),
+        );
+        assert!(allowed.ok, "{allowed:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("tests/x.rs")).unwrap(),
+            "fn weakened() {}\n"
+        );
+    }
+
+    #[test]
+    fn moving_a_file_into_tests_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tests")).unwrap();
+        std::fs::write(dir.path().join("a.txt"), "alpha").unwrap();
+        let read = execute(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": "a.txt"}),
+            4096,
+            true,
+        );
+        assert!(read.ok);
+
+        let args = serde_json::json!({"path": "a.txt", "new_path": "tests/a.txt"});
+        let refused = execute(dir.path(), "workspace.rename", &args, 4096, true);
+        assert_eq!(
+            refused.error_code.as_deref(),
+            Some("tests_locked"),
+            "{refused:?}"
+        );
+        assert!(
+            dir.path().join("a.txt").exists(),
+            "a refused rename keeps the source"
+        );
+        assert!(!dir.path().join("tests/a.txt").exists());
+    }
+
+    #[test]
+    fn deleting_a_test_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tests")).unwrap();
+        std::fs::write(dir.path().join("tests/x.rs"), "fn old() {}\n").unwrap();
+        let read = execute(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": "tests/x.rs"}),
+            4096,
+            true,
+        );
+        assert!(read.ok);
+
+        let args = serde_json::json!({"path": "tests/x.rs"});
+        let refused = execute(dir.path(), "workspace.delete", &args, 4096, true);
+        assert_eq!(
+            refused.error_code.as_deref(),
+            Some("tests_locked"),
+            "{refused:?}"
+        );
+        assert!(
+            dir.path().join("tests/x.rs").exists(),
+            "a refused delete must keep the file"
         );
     }
 }
