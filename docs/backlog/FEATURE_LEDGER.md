@@ -130,7 +130,7 @@ If any fails → do not publish. This is the honest version of "full".
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
 | G-001 | CLI command surface (~29 commands) | HAVE | — | `src/main.rs` |
-| G-002 | JSON / non-interactive CI mode | PARTIAL | V1.0 | `--json` needed for eval + CI |
+| G-002 | JSON / non-interactive CI mode | PARTIAL | V1.0 | `--json` on `agent` and `apply` (global flag); `verify` still prints text; other commands unchanged |
 | G-003 | Guided mode for non-coders (3–5 clarify questions, plain English) | PLANNED | V1.1 | HN 47650080; setup simplicity is the switch condition |
 | G-004 | Expert power mode | FOUNDATION | V1.0 | CLI flags; progressive disclosure |
 | G-005 | Team/enterprise policy mode | FUTURE | — | SOC2/SSO 12–18 months |
@@ -145,11 +145,11 @@ If any fails → do not publish. This is the honest version of "full".
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
 | H-001 | One-command signed install + uninstall/rollback | PLANNED | V1.0 gate | switch analysis: setup <60s |
-| H-002 | 30-task eval + published number (false-success=0) | PLANNED | V1.0 gate | `docs/evals/README.md` |
+| H-002 | 30-task eval + published number (false-success=0) | PARTIAL | V1.0 gate | `evals/run_eval.py` + `results-2026-11-26.json`: 28/30 proposals, instrument self-tested. False-success is **structural** (no qualified sandbox) and is labelled as such; not yet earned |
 | H-003 | Terminal-Bench as optional eval harness | FUTURE | — | real repo; vendor scores UNVERIFIED |
 | H-004 | Reproducible build + SBOM | PARTIAL | V1.0 | SBOM exists; reproduction not proven |
 | H-005 | Docs: 60-second quick start + honest limits | PARTIAL | V1.0 | README exists; needs rewrite |
-| H-006 | Published comparison table with method/date/limitations | PLANNED | V1.0 gate | truth rule |
+| H-006 | Published comparison table with method/date/limitations | HAVE | — | `docs/BETA_STATE_2026-11-26.md` §3; labels [R]/[D]/[C], dated, no head-to-head benchmark claimed |
 | H-007 | First-user feedback loop | PLANNED | after V1.0 | feedback before features |
 | H-008 | Cross-platform CI (8 legs) | HAVE | — | Rust 1.88/1.99 × 4 OS legs |
 | H-009 | Linux sandbox (bwrap + Landlock + seccomp) | FUTURE | — | only after Windows qualifies |

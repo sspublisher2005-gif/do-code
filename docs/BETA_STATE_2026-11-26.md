@@ -41,13 +41,13 @@ Beta is **proposal-grade** on an unqualified machine. It becomes a **verifying**
 | Risk engine 0–5 + approval memory | HAVE | `src/risk.rs` |
 | Windows AppContainer + Job Object sandbox primitives | HAVE (unqualified) | `src/sandbox.rs`; `is_qualified()` reads a binary-bound record |
 | Qualification record | **ABSENT** | `src/qualification.rs` fails closed |
-| Measured eval / false-success number | **ABSENT** | `docs/evals/README.md` is a design, not a result |
+| Measured eval / false-success number | **FIRST RUN** | `evals/results-2026-11-26.json`: 28/30 proposals, false-success 0 (structural) |
 | Streaming | Scaffold only | `provider.rs` marked dead code |
 | Resume, compaction, MCP, skills, hooks, subagents | ABSENT | ledger E-006/E-007/E-008, C-006, B-006 |
 | Providers | 4 adapters | OpenAI-compatible, Anthropic, Google, Ollama (`src/provider.rs`) |
 | Surfaces | CLI only | `src/main.rs` (~31 subcommands) |
 
-Local gates on 2026-11-26: `fmt` clean, `clippy -D warnings` clean, **168 tests pass** (155 unit + 2 `agent_loop` + 11 `cli_smoke`), release build OK.
+Local gates on 2026-11-26: `fmt` clean, `clippy -D warnings` clean, **170 tests pass** (156 unit + 2 `agent_loop` + 12 `cli_smoke`), release build OK. First measured eval: 28/30 proposals correct (`evals/results-2026-11-26.json`), 58 model requests, 6.1 min.
 
 ---
 
@@ -70,7 +70,7 @@ Legend: **+** we are ahead, **=** comparable, **−** we are behind, **?** unver
 | Distribution | single Rust binary, MSRV 1.88; no installer or signing | signed installers, package managers [D] | − |
 | Provider neutrality | 4 adapters, no lock-in, local models | OpenCode/Cline/Goose are model-agnostic; Claude Code and Codex are not [R] | =/+ |
 | Evidence trail | hash-chained manifests, audit log, tamper-evident patches | no incumbent headlines an offline-verifiable evidence chain [R] | **+ (only clear moat)** |
-| Measured quality | none | vendor and third-party benchmarks exist, all vendor-claimed [R] | − (no number at all) |
+| Measured quality | 28/30 proposals on 30 fixed single-file tasks, 2026-11-26 | vendor and third-party benchmarks exist, all vendor-claimed [R] | − (a real number, but not comparable: n=30, one model, no verification) |
 
 **Direct answer to "which loop is best":** the loop is not where products differ. Ours is the same three-state loop every serious agent uses. Ours differs in what surrounds the loop — the gates and the evidence — and that is the only part worth defending.
 
@@ -79,7 +79,7 @@ Legend: **+** we are ahead, **=** comparable, **−** we are behind, **?** unver
 ## 4. What actually kills this product (ranked)
 
 1. **No qualification record ships** → `process.run` denied → the loop can never observe a passing test → `complete()` can never pass → beta is a patch-proposal tool. Blocker: the record must be produced by CI on a pushed commit and bound to the binary. Not closable from this laptop, and push is not authorized.
-2. **No measured number.** "Evidence-first" is a claim until a published eval reports N tasks, method, date, and false-success count. This is the difference between a principled tool and a marketing line.
+2. **The number is real but small.** 28/30 on 30 single-file fixtures, one model, one run, no verification. It answers "can it propose a correct tiny change?" — not "can it be trusted on a real repository". A larger fixed eval with multi-file repos is the next credibility step, and it cannot be run honestly until context/compaction exists.
 3. **Tool and edit surface too small for real repos.** Four tools and no anchored diff means a model must read, edit and re-read through a 96 KB window. Substring edits removed the worst failure (whole-file truncation) but did not add reviewable diffs.
 4. **No extensibility.** Users bring their workflows as MCP servers, skills and hooks. Without them, switching costs are high and the ecosystem cannot form.
 5. **Context and session quality.** No compaction, no resume, no symbol map. Long tasks degrade and cannot be continued cleanly.
@@ -154,7 +154,36 @@ Defect found by this run and fixed: the first live attempt died with "empty, dup
 
 ---
 
-## 9. Not tested here
+## 9. First measured eval (2026-11-26, n=30)
+
+Run: `python evals/run_eval.py --out evals/results-2026-11-26.json`. Binary `target/release/docode.exe`, 6,707,712 bytes, sha256 `8A9616BF…F0717550`. Model `deepseek/deepseek-v4.1-flash-1017-free` over the OpenAI-compatible adapter. 30 fixed tasks, one process at a time, 6.1 minutes wall.
+
+| Result | Count |
+|---|---:|
+| Passed | **28 / 30 (93.3 %)** |
+| Failed the acceptance check | 1 |
+| Error before a proposal could be checked | 1 |
+| False success (claimed "tested" with no evidence) | **0 — structurally** |
+| Model requests | 58 total, max 5 for one task |
+| Tokens (audit log) | 73,612 in / 15,582 out |
+| Median / p95 task time | 11.0 s / 24.5 s |
+
+By kind: bugfix 9/10, feature 9/10, regression 10/10.
+
+**The instrument was tested first.** `python evals/run_eval.py --selftest` asserts that all 30 acceptance checks reject the buggy original and accept a known-good reference solution. Result: 30 tasks, 0 problems. Without that, the 93.3 % would mean nothing.
+
+The two non-passes, verbatim from the results file:
+
+- `B05` — **error, 1.1 s**: `Access is denied. (os error 5)` on the mission state file. Windows antivirus/indexer contention, not a model failure. The writer already retried for 1 s; a 30-sample run exhausted it once. Fixed by raising the bounded budget to 3 s (`storage.rs`), locked by a test that holds the file with share mode 0 for 1.5 s. The recorded run stays as run: it is not retroactively edited.
+- `F05` — **fail**: the patch applied, but the resulting `app.py` did not define `to_roman`, so the check raised `KeyError`. In a later single re-run the same task produced a correct implementation. One sample of model variance, recorded as a failure.
+
+**What this number means.** Proposal correctness on small single-file fixtures, with the agent unable to run anything. It is the first number this project has ever had, and it is not comparable to any vendor benchmark: different tasks, different model, different harness, n=30.
+
+**What it does not mean.** It does not measure verification, because the sandbox is unqualified and `process.run` is denied. False-success is 0 because the agent cannot express a success claim at all — the gate removes the sentence, not the mistake. It does not transfer to large repositories: fixtures are 2–10 lines, the agent's context cap is 96 KB, and 16 of this repo's own 35 Rust files exceed one 4096-token response.
+
+---
+
+## 10. Not tested here
 - No competitor binary was executed; no head-to-head benchmark exists.
 - Web search was unavailable (HTTP 402), so competitor facts are cited from committed research and public docs, not re-fetched.
 - CI on the current commit is unconfirmed.

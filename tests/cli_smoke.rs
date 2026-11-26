@@ -136,6 +136,32 @@ fn live_request_requires_context_sharing_approval() {
 }
 
 #[test]
+fn json_output_flag_is_accepted_and_apply_json_requires_approve() {
+    // `--json` is global so the eval harness can parse one object. It must
+    // reach the handler (not a clap error) and must never emit a dry-run
+    // preview that is not JSON.
+    let root = tempdir().unwrap();
+    let init = docode()
+        .args(["--root", root.path().to_str().unwrap(), "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let apply = docode()
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "--json",
+            "apply",
+            "00000000-0000-0000-0000-000000000000",
+        ])
+        .output()
+        .unwrap();
+    assert!(!apply.status.success());
+    let stderr = String::from_utf8_lossy(&apply.stderr);
+    assert!(stderr.contains("requires --approve"), "{stderr}");
+}
+
+#[test]
 fn cost_prediction_and_cost_budget_flags_are_not_exposed() {
     let help = docode().arg("--help").output().unwrap();
     let text = String::from_utf8_lossy(&help.stdout);

@@ -277,7 +277,9 @@ fn atomic_replace(from: &Path, to: &Path) -> Result<()> {
         // exactly like this. Mission updates are already mutex-serialized,
         // so this is external contention, not a data race: a bounded retry
         // is correct. It is not a mask for lost updates.
-        const MAX_ATTEMPTS: u32 = 20;
+        // 60 x 50 ms = 3 s. A 1 s budget was observed exhausted by a scanner
+        // on a 30-task eval run (one mission died with os error 5).
+        const MAX_ATTEMPTS: u32 = 60;
         for attempt in 0..MAX_ATTEMPTS {
             // SAFETY: both paths are valid NUL-terminated UTF-16 strings alive for the duration of the call.
             let ok = unsafe {
@@ -441,5 +443,48 @@ mod windows_hardlink_tests {
         fs::write(&source, b"same file record").unwrap();
         fs::hard_link(&source, &alias).unwrap();
         assert!(read_bounded_regular(&alias, 64).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_survives_a_short_external_lock_on_windows() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_GENERIC_READ, OPEN_EXISTING,
+        };
+
+        let root = tempdir().unwrap();
+        let home = ensure_project_home(root.path()).unwrap();
+        let target = home.join("locked.json");
+        write_atomic(&target, b"before", false).unwrap();
+
+        let wide: Vec<u16> = target
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // Share mode 0 = the destination cannot be replaced while open, which
+        // is how scanners and indexers hold freshly written state files.
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                FILE_GENERIC_READ,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(handle, INVALID_HANDLE_VALUE, "could not hold the lock");
+
+        let path = target.clone();
+        let writer = std::thread::spawn(move || write_atomic(&path, b"after", true));
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        unsafe { CloseHandle(handle) };
+
+        writer.join().unwrap().unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"after");
     }
 }

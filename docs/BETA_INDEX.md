@@ -61,6 +61,7 @@ See docs/research/ for: EXECUTIVE_SUMMARY.md, SOURCES.md, wishlist-and-painpoint
 
 ## Next action (2026-11-26)
 
-1. Run `.\check.ps1` on the current tree. Current measured result: 155 unit + 2 `agent_loop` + 11 `cli_smoke` pass, fmt/clippy clean, release build OK. See `docs/BETA_STATE_2026-11-26.md`.
-2. The only beta blocker that cannot be closed on this laptop: a release step that takes the CI-emitted `sandbox-qualification.json`, binds it to the exact binary, renames it to `docode-qualification.json`, and ships it. Until that ships, `process.run` stays denied, the agent is told so, and beta is proposal-grade — not a verifying coding agent.
-3. After that: a measured eval with a published false-success number. Do not call the product "stable" before that number exists.
+1. Run `.\check.ps1` on the current tree. Current measured result: 156 unit + 2 `agent_loop` + 12 `cli_smoke` pass, fmt/clippy clean, release build OK.
+2. First measured eval is in: `evals/results-2026-11-26.json` — 28/30 proposals on 30 fixed single-file tasks, instrument self-tested. Read its limits before quoting it: it measures proposal correctness, not verification.
+3. Still missing for the ledger's V1.0 gate: an unsigned installer (H-001) and a larger multi-file eval (H-002 is PARTIAL). See `docs/BETA_STATE_2026-11-26.md`.
+4. The only beta blocker that cannot be closed on this laptop: a release step that takes the CI-emitted `sandbox-qualification.json`, binds it to the exact binary, renames it to `docode-qualification.json`, and ships it. Until that ships, `process.run` stays denied, false-success stays structural, and beta is proposal-grade — not a verifying coding agent.

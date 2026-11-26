@@ -37,7 +37,7 @@ task success %; test pass %; regression rate; retries; median/p95 latency; token
 No score may be published without method + date + limitations. Vendor speed claims are UNVERIFIED until reproduced.
 
 ## Implementation
-`bench/agent_loop.rs` (planned): time-to-first-token, RSS, round trips. `evals/` runner: replay 30 tasks, write `evals/latest.json` with receipts and a `false_success` list. CI gates on the hard gates above.
+The runner exists: `evals/run_eval.py` (30 frozen tasks, harness-executed acceptance checks) and `evals/reference.py` (known-good solutions used by `--selftest` to prove the checks are not vacuous). Results are written to `evals/results-<date>.json` with per-task exit codes, model requests, tools, audit-log tokens and wall seconds. `bench/agent_loop.rs` (time-to-first-token, RSS) is still planned.
 
 ## Status
-No results yet. This file defines the test we must pass before calling M1 complete.
+First measured run: `evals/results-2026-11-26.json`. It measures **proposal correctness**, not verification: the sandbox is unqualified, so `process.run` is denied and false-success is structurally 0 rather than earned. The 30 tasks are single-file fixtures; large-repo behaviour is unmeasured.

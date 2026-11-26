@@ -46,6 +46,10 @@ struct Cli {
     /// Project root. Defaults to the current directory.
     #[arg(long, global = true, default_value = ".")]
     root: PathBuf,
+    /// Print one machine-readable JSON object instead of human text.
+    /// Supported by `agent` and `apply`.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -523,6 +527,7 @@ async fn run(cli: Cli) -> Result<()> {
         } => cli.root.clone(),
         _ => std::fs::canonicalize(&cli.root).map_err(|e| error::io_error(&cli.root, e))?,
     };
+    let json = cli.json;
     match cli.command {
         Command::Init => {
             let (config_created, memory_created) = config::initialize(&root)?;
@@ -749,6 +754,21 @@ async fn run(cli: Cli) -> Result<()> {
                 args.allow_unverified_proposal,
             )
             .await?;
+            if json {
+                println!(
+                    "{}",
+                    json!({
+                        "mission": outcome.mission_id,
+                        "status": format!("{:?}", outcome.status),
+                        "model_requests": outcome.model_requests,
+                        "tools": outcome.tools_called,
+                        "patch_proposed": outcome.patch_preview.is_some(),
+                        "unverified": outcome.unverified,
+                        "tests_executed": false,
+                    })
+                );
+                return Ok(());
+            }
             println!(
                 "Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}",
                 outcome.mission_id,
@@ -814,6 +834,12 @@ async fn run(cli: Cli) -> Result<()> {
                 .iter()
                 .any(|item| item.kind == "test_log" && item.verified);
             let requires_explicit_approval = unverified_proposal && !verified_test;
+            if json && !approve {
+                return Err(DocodeError::Message(
+                    "apply --json requires --approve; the dry-run preview is human text only."
+                        .into(),
+                ));
+            }
             if remember && approve && requires_explicit_approval {
                 return Err(DocodeError::Safety(format!(
                     "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with trusted test evidence first."
@@ -884,15 +910,29 @@ async fn run(cli: Cli) -> Result<()> {
                         ),
                     ]),
                 )?;
-                println!(
-                    "Patch applied to {} file(s). Checkpoint: {}",
-                    paths.len(),
-                    checkpoint
-                );
-                println!("Changed files: {}", paths.join(", "));
-                println!(
-                    "Tests/build/lint were NOT run; mission remains unverified. Undo with: docode undo {mission_id} {checkpoint} --approve"
-                );
+                if json {
+                    println!(
+                        "{}",
+                        json!({
+                            "mission": mission_id,
+                            "applied": true,
+                            "checkpoint": checkpoint,
+                            "files": paths,
+                            "unverified": requires_explicit_approval,
+                            "tests_executed": false,
+                        })
+                    );
+                } else {
+                    println!(
+                        "Patch applied to {} file(s). Checkpoint: {}",
+                        paths.len(),
+                        checkpoint
+                    );
+                    println!("Changed files: {}", paths.join(", "));
+                    println!(
+                        "Tests/build/lint were NOT run; mission remains unverified. Undo with: docode undo {mission_id} {checkpoint} --approve"
+                    );
+                }
                 // Shared task board: mark tasks whose locked files were all
                 // applied as done, so the board reflects reality.
                 let board_path = storage::ensure_project_home(&root)?
@@ -919,7 +959,7 @@ async fn run(cli: Cli) -> Result<()> {
                         }
                     }
                     storage::write_atomic(&board_path, &board.to_json()?, true)?;
-                    if completed > 0 {
+                    if completed > 0 && !json {
                         println!("Task board: {completed} task(s) marked done.");
                     }
                 }

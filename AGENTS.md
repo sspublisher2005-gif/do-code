@@ -28,6 +28,8 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Microsoft Visual
 - `src/patches.rs` — patch proposal + apply + undo
 - `src/router.rs` — per-role model routing + cost tiers
 - `src/outline.rs` — compact repo outline
+- `evals/run_eval.py` — 30 fixed proposal tasks, harness-executed acceptance checks
+- `evals/reference.py` — known-good solutions; `--selftest` proves the checks are not vacuous
 
 ## Never do
 
