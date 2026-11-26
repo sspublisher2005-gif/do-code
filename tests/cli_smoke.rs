@@ -162,6 +162,57 @@ fn json_output_flag_is_accepted_and_apply_json_requires_approve() {
 }
 
 #[test]
+fn session_requires_consent_and_exits_on_quit() {
+    // The session is the interactive surface: without it the product is a
+    // batch script. It must still refuse to send anything without the two
+    // consent flags, and must be drivable over a pipe (that is what makes it
+    // testable at all).
+    let root = tempdir().unwrap();
+    let init = docode()
+        .args(["--root", root.path().to_str().unwrap(), "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+
+    let refused = docode()
+        .args(["--root", root.path().to_str().unwrap(), "session"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("--approve-context-sharing"), "{stderr}");
+
+    let mut child = docode()
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "session",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"/help\n/quit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("docode>"), "{stdout}");
+    assert!(stdout.contains("/quit"), "{stdout}");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn cost_prediction_and_cost_budget_flags_are_not_exposed() {
     let help = docode().arg("--help").output().unwrap();
     let text = String::from_utf8_lossy(&help.stdout);

@@ -25,6 +25,7 @@ mod redaction;
 mod risk;
 mod router;
 mod sandbox;
+mod session;
 mod storage;
 mod taskboard;
 mod teams;
@@ -103,6 +104,8 @@ enum Command {
     Run(WorkflowArgs),
     /// Run the single-agent tool loop: the model decides its own tool calls; changes remain a patch until explicitly applied.
     Agent(AgentArgs),
+    /// Interactive line-mode session: one task per line, read the diff, apply with an explicit y.
+    Session(SessionArgs),
     /// Inspect saved missions.
     Mission {
         #[command(subcommand)]
@@ -301,11 +304,34 @@ struct AgentArgs {
     /// without trusted test evidence. Never overrides a failing test run.
     #[arg(long)]
     allow_unverified_proposal: bool,
+    /// Run independent read-only tool calls returned in one model turn
+    /// concurrently. 1 = serial (default), max 4. Process execution and writes
+    /// always stay serial.
+    #[arg(long, default_value_t = 1)]
+    parallel: usize,
     /// Accepted for CLI compatibility; the single-agent loop does not use
     /// best-of-N. Kept so existing scripts do not break.
     #[arg(long, hide = true)]
     #[allow(dead_code)]
     best_of_n: Option<u8>,
+}
+#[derive(Debug, Args)]
+struct SessionArgs {
+    /// Explicitly allow live model requests for every task in the session.
+    #[arg(long)]
+    live: bool,
+    /// Explicitly allow task text and selected repository context to be shared with the configured provider.
+    #[arg(long)]
+    approve_context_sharing: bool,
+    /// Accept a final proposal when no test was executed. The proposal stays
+    /// stamped UNVERIFIED and the mission still cannot complete without
+    /// trusted test evidence.
+    #[arg(long)]
+    allow_unverified_proposal: bool,
+    /// Run independent read-only tool calls returned in one model turn
+    /// concurrently. 1 = serial (default), max 4.
+    #[arg(long, default_value_t = 1)]
+    parallel: usize,
 }
 #[derive(Debug, Subcommand)]
 enum AgentsCommand {
@@ -745,13 +771,24 @@ async fn run(cli: Cli) -> Result<()> {
                 "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
             );
         }
+        Command::Session(args) => {
+            session::run(
+                &root,
+                args.live,
+                args.approve_context_sharing,
+                args.allow_unverified_proposal,
+                args.parallel,
+            )
+            .await?;
+        }
         Command::Agent(args) => {
-            let outcome = agent_loop::agent(
+            let outcome = agent_loop::agent_with(
                 &root,
                 &args.task,
                 args.live,
                 args.approve_context_sharing,
                 args.allow_unverified_proposal,
+                args.parallel,
             )
             .await?;
             if json {

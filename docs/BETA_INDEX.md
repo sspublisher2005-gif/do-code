@@ -61,8 +61,8 @@ See docs/research/ for: EXECUTIVE_SUMMARY.md, SOURCES.md, wishlist-and-painpoint
 
 ## Next action (2026-11-26)
 
-1. **P0a — interactive session.** `docode agent "<task>"` is one-shot (`AgentArgs.task` is a required positional, `src/main.rs:292`) and `src/` has no stdin/`is_terminal` use at all, so the product is a batch script. Build a line-mode session (prompt loop, inline diff, apply/undo) before packaging. Recorded in `docs/STRATEGY_2026-11-26.md` §7.
-2. Run `.\check.ps1` on the current tree. Current measured result: 156 unit + 2 `agent_loop` + 12 `cli_smoke` pass, fmt/clippy clean, release build OK.
+1. **P0a shipped (2026-11-26).** `docode session` is the interactive surface: one task per line, inline diff, explicit `y` to apply, `/help` `/quit`; verified live (2 model requests, correct patch, undo command printed, UNVERIFIED label intact) and by `session_requires_consent_and_exits_on_quit`. `--parallel N` (1..=4) is in: read-only calls from one turn run concurrently, and a turn returning several calls no longer drops all but the first. Next: **P0b** - unsigned `install.ps1` + zip with a published checksum.
+2. Run `.\check.ps1` on the current tree. Current measured result: 158 unit + 2 `agent_loop` + 13 `cli_smoke` pass, fmt/clippy clean, release build OK.
 3. First measured eval is in: `evals/results-2026-11-26.json` — 28/30 proposals on 30 fixed single-file tasks, instrument self-tested. Read its limits before quoting it: it measures proposal correctness, not verification.
 4. Still missing for the ledger's V1.0 gate: an unsigned installer (H-001) and a larger multi-file eval (H-002 is PARTIAL). See `docs/BETA_STATE_2026-11-26.md`.
 5. The only beta blocker that cannot be closed on this laptop: a release step that takes the CI-emitted `sandbox-qualification.json`, binds it to the exact binary, renames it to `docode-qualification.json`, and ships it. Until that ships, `process.run` stays denied, false-success stays structural, and beta is proposal-grade — not a verifying coding agent.

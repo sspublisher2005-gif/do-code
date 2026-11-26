@@ -134,7 +134,9 @@ If any fails → do not publish. This is the honest version of "full".
 | G-003 | Guided mode for non-coders (3–5 clarify questions, plain English) | PLANNED | V1.1 | HN 47650080; setup simplicity is the switch condition |
 | G-004 | Expert power mode | FOUNDATION | V1.0 | CLI flags; progressive disclosure |
 | G-005 | Team/enterprise policy mode | FUTURE | — | SOC2/SSO 12–18 months |
-| G-006 | TUI | DEFERRED | — | P3; CLI proven first |
+| G-006 | TUI | PARTIAL | V1.0 | `docode session` line-mode REPL (2026-11-26): one task per line, inline diff, explicit y to apply, `/help` `/quit`. Full-screen TUI still deferred |
+| G-010 | Adaptive communication layers 1/2/3 (plain  plan  full diff/logs) | PLANNED | V1.1 | `docs/PDR.md` user requirement |
+| G-011 | `--parallel N` (1..=4) for independent read-only tool calls | HAVE | V1.0 | Founder-approved 2026-11-26, supersedes the earlier freeze. `tools::execute_batch`; process runs and writes stay serial; a turn may now return several tool calls instead of silently using only the first |
 | G-007 | Desktop (Tauri / Iced) | FUTURE | — | after stable API |
 | G-008 | Autonomy slider (design rule + config) | PLANNED | V1.1 | Karpathy: HIGH confidence; not marketed as separate feature |
 | G-009 | Visual/GUI diff verification | PRINCIPLE ONLY | — | Karpathy needs it; CodeRabbit owns implementation — no custom build |

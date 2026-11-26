@@ -1,0 +1,133 @@
+//! Line-mode session: the interactive surface a coding agent needs.
+//!
+//! One task per line, the same single-agent loop as `docode agent`, a diff the
+//! user can read, and an explicit `y` before anything is written. No new
+//! dependency and no full-screen terminal state: this works over a pipe, so it
+//! is testable and usable on a low-end machine.
+
+use crate::{
+    agent_loop,
+    error::{DocodeError, Result},
+    patches,
+};
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+const HELP: &str = "/help  show this help
+/quit  leave the session (also /exit)
+anything else is a task";
+
+pub async fn run(
+    root: &Path,
+    live: bool,
+    approve_context_sharing: bool,
+    allow_unverified_proposal: bool,
+    parallel: usize,
+) -> Result<()> {
+    if !live || !approve_context_sharing {
+        return Err(DocodeError::Safety(
+            "session requires --live and --approve-context-sharing: each task sends its text and the selected repository files to the configured provider. No prompt was sent.".into(),
+        ));
+    }
+    let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
+    println!("Do Code session. One task per line. /help for commands, /quit to exit.");
+    println!(
+        "No test can run in this build (process.run is denied until the sandbox is qualified), so every patch is UNVERIFIED.\n"
+    );
+
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    loop {
+        print!("docode> ");
+        flush_stdout()?;
+        let line = match lines.next() {
+            Some(Ok(line)) => line,
+            Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
+            None => {
+                println!();
+                break;
+            }
+        };
+        let task = line.trim();
+        match task {
+            "" => continue,
+            "/quit" | "/exit" => break,
+            "/help" => {
+                println!("{HELP}");
+                continue;
+            }
+            _ => {}
+        }
+        let outcome = match agent_loop::agent_with(
+            &root,
+            task,
+            live,
+            approve_context_sharing,
+            allow_unverified_proposal,
+            parallel,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // A failed task must not end the session: the user can retry
+                // or ask something narrower without losing the process.
+                println!("error: {error}\n");
+                continue;
+            }
+        };
+        println!(
+            "Mission {} · status {:?} · {} model request(s) · tools: {}",
+            outcome.mission_id,
+            outcome.status,
+            outcome.model_requests,
+            if outcome.tools_called.is_empty() {
+                "(none)".to_owned()
+            } else {
+                outcome.tools_called.join(", ")
+            }
+        );
+        let Some(preview) = &outcome.patch_preview else {
+            println!("No patch proposed. Nothing was written.\n");
+            continue;
+        };
+        if outcome.unverified {
+            println!("\nPATCH PROPOSAL (UNVERIFIED - no test was executed)\n{preview}");
+        } else {
+            println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
+        }
+        print!("apply this patch? [y/N] ");
+        flush_stdout()?;
+        let answer = match lines.next() {
+            Some(Ok(answer)) => answer,
+            Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
+            None => break,
+        };
+        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            println!(
+                "Not applied. Preview again: docode apply {}\n",
+                outcome.mission_id
+            );
+            continue;
+        }
+        match patches::apply(&root, &outcome.mission_id, true) {
+            Ok((Some(checkpoint), paths)) => {
+                println!("Applied {} file(s). Checkpoint: {checkpoint}", paths.len());
+                println!(
+                    "Undo: docode undo {} {checkpoint} --approve",
+                    outcome.mission_id
+                );
+                println!("No test was run, so this change remains unverified.\n");
+            }
+            Ok((None, _)) => println!("Nothing was applied.\n"),
+            Err(error) => println!("apply failed: {error}\n"),
+        }
+    }
+    Ok(())
+}
+
+fn flush_stdout() -> Result<()> {
+    std::io::stdout()
+        .flush()
+        .map_err(|e| DocodeError::Message(format!("could not write to stdout: {e}")))
+}

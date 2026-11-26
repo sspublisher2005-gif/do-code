@@ -183,9 +183,30 @@ The two non-passes, verbatim from the results file:
 
 ---
 
-## 10. Not tested here
+## 10. Interactive session and bounded parallelism (2026-11-26, observed)
+
+Before this change the product had no interactive surface: `agent` took a required positional task (`src/main.rs:292`) and nothing in `src/` read stdin or checked `is_terminal`, so one shell command was one task. `docode session` now runs the same loop per line, prints the proposed diff, and writes only after an explicit `y`.
+
+Live run, temp repo, real provider, 2 model requests, output verbatim:
+
+```
+docode> Mission f71ef7ca… · status NeedsReview · 2 model request(s) · tools: workspace.read
+PATCH PROPOSAL (UNVERIFIED - no test was executed)
+... def add(a, b): return a + b
+apply this patch? [y/N] Applied 1 file(s). Checkpoint: 4519d047…
+Undo: docode undo f71ef7ca… 4519d047… --approve
+No test was run, so this change remains unverified.
+```
+
+The resulting file was correct, the undo command was printed, and the UNVERIFIED label stayed on. The session runs over a pipe, so `tests/cli_smoke.rs::session_requires_consent_and_exits_on_quit` tests it without a model, and it still refuses to send anything without `--live --approve-context-sharing`.
+
+`--parallel N` (1..=4, founder-approved) runs independent read-only tool calls from one model turn concurrently. It also fixes a real defect: a turn that returned several tool calls used to execute only the first and silently drop the rest. Process execution and writes stay serial. **No speedup is claimed** - the flag only applies when a model emits more than one call in a turn, which has not been measured.
+
+---
+
+## 11. Not tested here
 - No competitor binary was executed; no head-to-head benchmark exists.
 - Web search was unavailable (HTTP 402), so competitor facts are cited from committed research and public docs, not re-fetched.
 - CI on the current commit is unconfirmed.
 - Linux/macOS runtime behaviour is unverified on this machine.
-- The 166-test result is from one Windows machine, run serially.
+- The 173-test result is from one Windows machine, run serially.

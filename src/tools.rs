@@ -142,6 +142,57 @@ pub fn validate_tool_call(name: &str, args: &Value) -> Result<Value> {
     Ok(value)
 }
 
+/// Execute validated, policy-granted calls and return results in the same
+/// order as the calls. Independent read-only calls may run on separate
+/// threads (bounded by `parallel`); anything that touches a process stays
+/// serial because ordering is part of its meaning.
+pub fn execute_batch(
+    root: &Path,
+    calls: &[(String, Value)],
+    parallel: usize,
+    max_read_bytes: u64,
+) -> Vec<ToolResult> {
+    let read_only = |name: &str| {
+        matches!(
+            name,
+            "workspace.list" | "workspace.read" | "workspace.search"
+        )
+    };
+    if parallel <= 1 || calls.len() < 2 || !calls.iter().all(|(name, _)| read_only(name)) {
+        return calls
+            .iter()
+            .map(|(name, args)| execute(root, name, args, max_read_bytes))
+            .collect();
+    }
+    let mut out = Vec::with_capacity(calls.len());
+    for chunk in calls.chunks(parallel) {
+        let results = std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|(name, args)| {
+                    let (name, args) = (name.clone(), args.clone());
+                    scope.spawn(move || execute(root, &name, &args, max_read_bytes))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle.join().unwrap_or_else(|_| {
+                        ToolResult::err(
+                            "unknown",
+                            "tool_thread_panicked",
+                            "a read-only tool thread panicked; the call was not executed.".into(),
+                            std::time::Instant::now(),
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        out.extend(results);
+    }
+    out
+}
+
 /// Execute a validated, policy-granted tool call. Denied tools never reach here.
 pub fn execute(root: &Path, name: &str, args: &Value, _max_read_bytes: u64) -> ToolResult {
     let started = std::time::Instant::now();
@@ -405,5 +456,60 @@ mod tests {
         assert!(validate_tool_call("workspace.list", &args).is_err());
         let args = serde_json::json!({"query": "needle", "max_matches": 999_999});
         assert!(validate_tool_call("workspace.search", &args).is_err());
+    }
+
+    #[test]
+    fn parallel_reads_keep_call_order_and_match_serial_results() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), b"alpha").unwrap();
+        std::fs::write(dir.path().join("b.txt"), b"beta").unwrap();
+        let calls = vec![
+            (
+                "workspace.read".to_owned(),
+                serde_json::json!({"path": "a.txt"}),
+            ),
+            ("workspace.list".to_owned(), serde_json::json!({})),
+            (
+                "workspace.read".to_owned(),
+                serde_json::json!({"path": "b.txt"}),
+            ),
+        ];
+        let serial: Vec<_> = calls
+            .iter()
+            .map(|(name, args)| execute(dir.path(), name, args, 4096))
+            .collect();
+        let batched = execute_batch(dir.path(), &calls, 3, 4096);
+        assert_eq!(batched.len(), 3);
+        for (index, (parallel, serial)) in batched.iter().zip(serial.iter()).enumerate() {
+            assert_eq!(parallel.tool, serial.tool, "call {index} was reordered");
+            assert_eq!(parallel.ok, serial.ok);
+            assert_eq!(parallel.output, serial.output);
+            assert_eq!(parallel.bytes, serial.bytes);
+        }
+        assert!(batched[0].output.contains("alpha"));
+        assert!(batched[2].output.contains("beta"));
+    }
+
+    #[test]
+    fn parallel_batch_does_not_run_process_calls_concurrently() {
+        // process.run is policy-denied on an unqualified build; the point of
+        // this test is that a mixed batch takes the serial path and never
+        // spawns a process on another thread.
+        let dir = tempfile::tempdir().unwrap();
+        let calls = vec![
+            (
+                "workspace.list".to_owned(),
+                serde_json::json!({"path": "."}),
+            ),
+            (
+                "process.run".to_owned(),
+                serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]}),
+            ),
+        ];
+        let results = execute_batch(dir.path(), &calls, 4, 1024);
+        assert_eq!(results.len(), 2);
+        assert!(results[0].ok);
+        assert!(!results[1].ok);
+        assert_eq!(results[1].error_code.as_deref(), Some("policy_denied"));
     }
 }

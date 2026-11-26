@@ -21,6 +21,7 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Microsoft Visual
 - `src/workflow.rs` — mission pipeline, `verify()`/`complete()` evidence gate
 - `src/context.rs` — context selection (substring ranking, 96KB cap)
 - `src/sandbox.rs` — Windows AppContainer + Job Object driver, `run_in_project`, receipts
+- `src/session.rs` — line-mode interactive session (`docode session`), apply with an explicit y
 - `src/qualification.rs` — evidence-driven `is_qualified()`
 - `src/tools.rs` — tool policy + validation + execution
 - `src/evidence.rs` / `audit.rs` / `message_store.rs` — hash-chained evidence, audit, transcript
@@ -49,5 +50,8 @@ A task is done when: the relevant tests pass, `.\check.ps1` is green, the diff i
 
 - Rule 1 (PDR): keep only what beats alternatives; delete the rest.
 - Windows first → Linux → macOS, one at a time.
-- No hard cost stops, no `--parallel` flag, no forced browser testing (frozen founder rules).
+- No hard cost stops, no forced browser testing (frozen founder rules).
+- `--parallel N` is **approved** as of 2026-11-26: bounded (1..=4), read-only
+  tool calls only, process execution and writes stay serial. The earlier
+  "no --parallel flag" freeze is superseded by that decision.
 - Publish when the core loop is proven by real tests with false-success = 0, not "full-only".
