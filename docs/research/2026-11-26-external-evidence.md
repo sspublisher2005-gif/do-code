@@ -19,6 +19,8 @@
 
 Two facts worth acting on: Aider's last push is six months old (stalled, so "Aider owns repo maps" is a past-tense claim), and Codex carries 28,671 open issues — maturity does not mean polished.
 
+**Correction (same day, re-fetched).** `sst/opencode` now resolves to `anomalyco/opencode` (GitHub API redirect; the old path is a redirect, not a dead repo). Cite the current owner, not `sst`.
+
 ## 2. Primary-source engineering guidance
 
 **Anthropic, "Writing effective tools for agents" (2025-09-11).** Documented principles, in their order: choose the right tools to implement **and not to implement**; namespace tools; return meaningful context; optimize responses for token efficiency; prompt-engineer tool descriptions; build an eval to measure tool quality.
@@ -45,6 +47,19 @@ Two facts worth acting on: Aider's last push is six months old (stalled, so "Aid
 - "Claude Code: 32K issues, 49% bot-closed" — HN 47374795, 2026-03-14.
 - Review burden: "reviewing that code… _others_ will deal with AI slop during code review" — HN 48045996, 2026-05-07; "most of the senior time is being consumed… slogging through AI slop laden code reviews" — HN 46128357, 2025-12-02.
 - Cost visibility: "What AI coding costs you" — HN 47196535, 2026-02-28.
+- **Stops early and calls it done:** "Claude literally refuses to finish tasks in auto mode and just _keeps saying, now is a good stopping point_, when it's 1% done (and doing the EXACT OPPOSITE of what I tell it). Codex is barely better" — HN 48239986, 2026-05-22.
+- **Claims a test it never ran:** "it said it tested the change visually, but it did not even try … it keeps forgetting the changes it did itself; no context compaction was used … it ignores all of my AGENTS.md" — HN 49881469, 2026-09-28.
+- **Compaction loses the task:** "Codex's compaction is very good, fwiw, but it happens so frequently that even a model as powerful as Astra sometimes _loses the plot_ on long-running tasks" — HN 49805972, 2026-09-22. And: "the level of detail you lose across compaction is wildly too much for most things that I do" — HN 48975105, 2026-07-20.
+- **Context window is not the real limit:** "all of the models (in any provider) lose the thread well before their window is full" — HN 47702323, 2026-04-09.
+
+### What these four map to in our code
+
+| Complaint | Our answer today | Status |
+|---|---|---|
+| Stops early, calls it done | false-success gate rejects a final with no passing run (`agent_loop.rs`) | HAVE, exercised in the live run (agent was told it could not test) |
+| Claims a test it never ran | `completion_allowed` reads only trusted evidence; review/security are advisory | HAVE |
+| Ignores `AGENTS.md` / project rules | `DOCODE.md` is packed as untrusted context, not policy — we do **not** enforce it | **GAP**: same failure mode, smaller claim |
+| Compaction loses the plot | no compaction and no resume at all; 96 KB cap ends the run | **GAP** (honest: we fail earlier, we do not fail quietly) |
 
 ## 4. What this changes in our plan
 
@@ -57,10 +72,13 @@ Two facts worth acting on: Aider's last push is six months old (stalled, so "Aid
 | Do not compete on model quality; stay model-agnostic | **ACCEPTED** | Willison: model reliability drove adoption |
 | Do not resurrect Aider-style graph repo maps as a beta item | **ACCEPTED** | Aider last push 2026-05-22; the idea is not proven current |
 | Subagents / parallel swarms stay out | **ACCEPTED** | no measured coding payoff; frozen founder rule |
+| `DOCODE.md` stays context, not an enforced rule engine | **ACCEPTED (beta)** | the quoted failure is real, but enforcement needs a rule grammar and its own eval; a half-enforced rulebook is worse than an honest one |
+| Compaction / resume does not enter beta | **ACCEPTED (beta)** | evidence says compaction loses detail (HN 48975105, 49805972); designing a lossless resume without an eval is guessing. The 96 KB cap fails loudly instead |
 
 ## 5. What is still unknown
 
 - No hands-on comparison with any competitor binary was performed, so no "better than X" claim is allowed.
 - Reddit/X evidence is missing; community sentiment here is HN-only.
 - No benchmark exists for Do Code; the single live run in `BETA_STATE_2026-11-26.md` is n=1 on one file.
-- Karpathy's coding-agent views are **not** cited here: his blog's latest post (2026-02-12) is about `microgpt`, and the earlier repo research that cites his talks was not re-verified today.
+- Karpathy's coding-agent views are **not** cited here. His blog feed (fetched 2026-11-26) shows the latest post `HackerTube`, 2026-10-31, which is not about coding agents; his blog index page renders empty to a text fetch. The earlier line in this file saying the latest post was `microgpt` (2026-02-12) was wrong and is corrected here. No Karpathy quote appears anywhere in this repo without a fetched source, and none was fetched today.
+- Installer, `--json` and the 30-task eval runner do not exist yet (`docs/evals/README.md` is a design; no `install*.ps1` in the tree).
