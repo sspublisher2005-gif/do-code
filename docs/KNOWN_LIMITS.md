@@ -1,0 +1,50 @@
+# Known limits (beta, 2026-11-26)
+
+This file exists so nobody - including the maintainer - can describe the build as more than it is.
+Each line is checkable.
+
+## What cannot work yet
+
+1. **The agent cannot run your tests on a build you compiled.** `process.run` requires
+   `docode-qualification.json` next to the binary, bound to that exact SHA-256. No such record exists
+   for any binary you build. Every patch is therefore `UNVERIFIED`, and `docode complete` refuses.
+   This is the difference between an honest patch tool and a verifying coding agent.
+2. **No sandbox qualification on any platform shipped.** The Windows driver (AppContainer + Job
+   Object) launches processes and passes its self-test, but the 26-case adversarial matrix has not
+   been run on a disposable machine. Linux and macOS have no sandbox driver at all.
+3. **Proposal quality is measured on 30 single-file fixtures, one free model, two runs.** 57/60.
+   It does not transfer: 16 of this repo's 35 Rust files exceed one 4096-token model reply, and the
+   eval never asks for a multi-file change.
+4. **No MCP client, no resume after compaction, no symbol outline, no full-screen TUI, no editor
+   protocol.** `docode session` is line mode by design, not a placeholder for a TUI that exists.
+5. **No cost cap in USD.** Deliberate: only provider-reported usage is shown, never a guessed price.
+   Adding `--max-usd` reverses a founder decision and must be recorded as one.
+6. **The binary is unsigned.** SmartScreen warns. There is no public release.
+7. **No telemetry, ever.** Nothing is uploaded except the request you explicitly approve.
+
+## What is approximate, not exact
+
+8. **`tools.rs` read ledger is per process, not per mission.** A file read in an earlier task of the
+   same session counts as seen in a later one. Writes are still jailed and still require
+   `--allow-writes`.
+9. **Rename checks the target then moves (TOCTOU).** A concurrent process could create the target
+   between the check and the move, and `fs::rename` replaces on Windows.
+10. **Hardlinks inside the repo are not detected on Windows.** A repo containing a hardlink to a file
+    outside it could be written through. The write still requires that the file was read first.
+11. **`workspace.delete` is file-only.** Directories are refused rather than recursed.
+
+## What was never tested here
+
+12. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
+    scripted and the scripts were run, but not on a fresh host.
+13. Any OS other than Windows for the sandbox path.
+14. A repository larger than a few hundred files, or a task that needs more than one file changed.
+15. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
+    `.docode/` open.
+16. Real users. There are none yet.
+
+## The one sentence this build can defend
+
+On this machine, the binary refuses to claim a change works unless a trusted command ran and the
+receipt checks out - and it proves that refusal with tests. Everything above is the distance between
+that and "a coding agent you can rely on".

@@ -244,7 +244,18 @@ pub fn resolve_new_workspace_file(root: &Path, requested: &str) -> Result<PathBu
             ));
         }
     }
-    let target = current.join(name);
+    // Canonicalize the resolved parent and prove it is still inside the root.
+    // The per-component `is_symlink` walk above is a filter, not a proof: a
+    // directory reparse point that std does not report as a symlink would
+    // otherwise let a create land outside the workspace. Reads already do this
+    // check; creates must not be the weaker path.
+    let parent = fs::canonicalize(&current).map_err(|e| io_error(&current, e))?;
+    if !parent.starts_with(&canonical_root) {
+        return Err(DocodeError::Safety(
+            "resolved path escapes the workspace root.".into(),
+        ));
+    }
+    let target = parent.join(name);
     if fs::symlink_metadata(&target).is_ok() {
         return Err(DocodeError::Safety(format!(
             "create refused: '{requested}' already exists."

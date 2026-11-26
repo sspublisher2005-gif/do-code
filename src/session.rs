@@ -1,9 +1,9 @@
 //! Line-mode session: the interactive surface a coding agent needs.
 //!
 //! One task per line, the same single-agent loop as `docode agent`, a diff the
-//! user can read, and an explicit `y` before anything is written. No new
-//! dependency and no full-screen terminal state: this works over a pipe, so it
-//! is testable and usable on a low-end machine.
+//! user can read, and an explicit `y` before a patch is written. Direct file
+//! tools (`workspace.write/delete/rename`) exist only when the session was
+//! started with `--allow-writes`; they have no diff preview and say so.
 
 use crate::{
     agent_loop,
@@ -23,6 +23,7 @@ pub async fn run(
     approve_context_sharing: bool,
     allow_unverified_proposal: bool,
     parallel: usize,
+    allow_writes: bool,
 ) -> Result<()> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety(
@@ -65,6 +66,7 @@ pub async fn run(
             approve_context_sharing,
             allow_unverified_proposal,
             parallel,
+            allow_writes,
         )
         .await
         {
@@ -88,7 +90,21 @@ pub async fn run(
             }
         );
         let Some(preview) = &outcome.patch_preview else {
-            println!("No patch proposed. Nothing was written.\n");
+            // A tool write is not a patch: say what actually happened instead of
+            // claiming nothing was written.
+            let mutated = outcome.tools_called.iter().any(|tool| {
+                tool.starts_with("workspace.")
+                    && tool != "workspace.read"
+                    && tool != "workspace.list"
+                    && tool != "workspace.search"
+            });
+            if mutated {
+                println!(
+                    "No patch proposed. File tools ran above and changed the workspace directly; there is no diff preview for that path.\n"
+                );
+            } else {
+                println!("No patch proposed. Nothing was written.\n");
+            }
             continue;
         };
         if outcome.unverified {

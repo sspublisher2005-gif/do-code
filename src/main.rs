@@ -309,6 +309,10 @@ struct AgentArgs {
     /// always stay serial.
     #[arg(long, default_value_t = 1)]
     parallel: usize,
+    /// Offer workspace.write/delete/rename to the model. Off by default: these
+    /// change files without a diff preview, so the run must ask for them.
+    #[arg(long)]
+    allow_writes: bool,
     /// Accepted for CLI compatibility; the single-agent loop does not use
     /// best-of-N. Kept so existing scripts do not break.
     #[arg(long, hide = true)]
@@ -332,6 +336,9 @@ struct SessionArgs {
     /// concurrently. 1 = serial (default), max 4.
     #[arg(long, default_value_t = 1)]
     parallel: usize,
+    /// Offer workspace.write/delete/rename to the model. Off by default.
+    #[arg(long)]
+    allow_writes: bool,
 }
 #[derive(Debug, Subcommand)]
 enum AgentsCommand {
@@ -788,6 +795,7 @@ async fn run(cli: Cli) -> Result<()> {
                 args.approve_context_sharing,
                 args.allow_unverified_proposal,
                 args.parallel,
+                args.allow_writes,
             )
             .await?;
         }
@@ -799,6 +807,7 @@ async fn run(cli: Cli) -> Result<()> {
                 args.approve_context_sharing,
                 args.allow_unverified_proposal,
                 args.parallel,
+                args.allow_writes,
             )
             .await?;
             if json {
@@ -1420,17 +1429,20 @@ fn doctor(root: &Path) -> Result<()> {
         redaction::safe_terminal(&redaction::redact(&loaded.config.model.provider)),
         redaction::safe_terminal(&redaction::redact(&loaded.config.model.model))
     );
+    let key_env = redaction::safe_terminal(&loaded.config.model.api_key_env);
+    let key_set = std::env::var(&loaded.config.model.api_key_env).is_ok();
     println!(
         "{}  Provider key: {}",
-        if std::env::var(&loaded.config.model.api_key_env).is_ok() {
-            "PASS"
+        if key_set { "PASS" } else { "WARN" },
+        if key_set {
+            format!("{} is set (value hidden)", key_env)
         } else {
-            "WARN"
-        },
-        if std::env::var(&loaded.config.model.api_key_env).is_ok() {
-            "named environment variable is set (value hidden)"
-        } else {
-            "not set; offline commands still work"
+            // A fresh user hits this first. Print the exact fix for the shell
+            // they are in, and name the variable rather than describe it.
+            format!(
+                "{} is not set; offline commands still work. Fix: $env:{} = \"<key>\"",
+                key_env, key_env
+            )
         }
     );
     let missions = mission_store::MissionStore::open(root)?.list()?;

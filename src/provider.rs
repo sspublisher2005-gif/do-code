@@ -37,7 +37,7 @@ pub struct ToolCall {
 /// model about a tool that policy denies makes it burn turns on guaranteed
 /// denials; hiding an executable tool makes the verification path unreachable.
 /// One flag keeps the advertisement equal to the policy.
-pub fn tool_schemas(process_run_qualified: bool) -> Vec<Value> {
+pub fn tool_schemas(process_run_qualified: bool, allow_writes: bool) -> Vec<Value> {
     let mut schemas = vec![
         json!({"type":"function","function":{
             "name":"workspace.list","description":"List files in the workspace. Use to discover the repo structure.",
@@ -63,6 +63,31 @@ pub fn tool_schemas(process_run_qualified: bool) -> Vec<Value> {
             },"required":["query"]}
         }}),
     ];
+    if allow_writes {
+        schemas.push(json!({"type":"function","function":{
+            "name":"workspace.write",
+            "description":"Create a file, or replace one you have already read. Returns before/after sha256. Prefer a final patch for large or multi-file changes.",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string","description":"workspace-relative file path"},
+                "content":{"type":"string","description":"complete file contents"}
+            },"required":["path","content"]}
+        }}));
+        schemas.push(json!({"type":"function","function":{
+            "name":"workspace.delete",
+            "description":"Delete one file you have already read. Directories are refused.",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string","description":"workspace-relative file path"}
+            },"required":["path"]}
+        }}));
+        schemas.push(json!({"type":"function","function":{
+            "name":"workspace.rename",
+            "description":"Move one file you have already read to a new workspace-relative path. The target must not exist.",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string","description":"current workspace-relative file path"},
+                "new_path":{"type":"string","description":"new workspace-relative file path"}
+            },"required":["path","new_path"]}
+        }}));
+    }
     if process_run_qualified {
         schemas.push(json!({"type":"function","function":{
             "name":"process.run",
@@ -1020,20 +1045,34 @@ mod tests {
     }
 
     #[test]
-    fn process_run_is_advertised_exactly_when_policy_allows_it() {
-        let unqualified = crate::provider::tool_schemas(false);
+    fn tool_schemas_match_policy_exactly() {
+        let unqualified = crate::provider::tool_schemas(false, false);
         assert_eq!(unqualified.len(), 3);
         assert_eq!(unqualified[0]["function"]["name"], "workspace.list");
         assert_eq!(unqualified[1]["function"]["name"], "workspace.read");
         assert_eq!(unqualified[2]["function"]["name"], "workspace.search");
 
-        let qualified = crate::provider::tool_schemas(true);
+        let writes = crate::provider::tool_schemas(false, true);
+        assert_eq!(writes.len(), 6);
+        assert_eq!(writes[3]["function"]["name"], "workspace.write");
+        assert_eq!(writes[4]["function"]["name"], "workspace.delete");
+        assert_eq!(writes[5]["function"]["name"], "workspace.rename");
+        assert_eq!(
+            writes[3]["function"]["parameters"]["required"][1],
+            "content"
+        );
+
+        let qualified = crate::provider::tool_schemas(true, false);
         assert_eq!(qualified.len(), 4);
         assert_eq!(qualified[3]["function"]["name"], "process.run");
         assert_eq!(
             qualified[3]["function"]["parameters"]["required"][0],
             "argv"
         );
+
+        let all = crate::provider::tool_schemas(true, true);
+        assert_eq!(all.len(), 7);
+        assert_eq!(all[6]["function"]["name"], "process.run");
     }
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
