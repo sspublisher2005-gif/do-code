@@ -177,6 +177,12 @@ The two non-passes, verbatim from the results file:
 - `B05` — **error, 1.1 s**: `Access is denied. (os error 5)` on the mission state file. Windows antivirus/indexer contention, not a model failure. The writer already retried for 1 s; a 30-sample run exhausted it once. Fixed by raising the bounded budget to 3 s (`storage.rs`), locked by a test that holds the file with share mode 0 for 1.5 s. The recorded run stays as run: it is not retroactively edited.
 - `F05` — **fail**: the patch applied, but the resulting `app.py` did not define `to_roman`, so the check raised `KeyError`. In a later single re-run the same task produced a correct implementation. One sample of model variance, recorded as a failure.
 
+**Second run, same day, after the session and `--parallel` change** (`evals/results-2026-11-26-session.json`): **29/30 (96.7 %), 0 errors**, 51 model requests, 6.9 minutes, binary 6,737,408 bytes sha256 `7F80FA59…3DBA0E93`. The one failure is `F10`: the patch applied, but the file did not define `valid_email`, so the check raised `KeyError` — the same failure mode as `F05` in the first run.
+
+Across both runs: **57/60 (95.0 %)**, two different tasks failing, both by the same mode. Report that spread, not the better run: the second run also shows the state-file error of `B05` gone, which is consistent with the 3 s retry fix, but one run is not proof that it never recurs.
+
+The recurring failure mode is specific: the model proposes a plausible file that does not contain the symbol the task names. A presence check before accepting a `Final` is the obvious next fix; it is not built, because inferring which identifier the user meant from prose is a guess that needs its own eval.
+
 **What this number means.** Proposal correctness on small single-file fixtures, with the agent unable to run anything. It is the first number this project has ever had, and it is not comparable to any vendor benchmark: different tasks, different model, different harness, n=30.
 
 **What it does not mean.** It does not measure verification, because the sandbox is unqualified and `process.run` is denied. False-success is 0 because the agent cannot express a success claim at all — the gate removes the sentence, not the mistake. It does not transfer to large repositories: fixtures are 2–10 lines, the agent's context cap is 96 KB, and 16 of this repo's own 35 Rust files exceed one 4096-token response.

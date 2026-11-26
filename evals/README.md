@@ -59,3 +59,12 @@ If this fails, every number produced here is meaningless. The selftest is the ga
 ## Results
 
 `results-*.json` holds the raw record for each run. Only a file produced by this script counts; no number is copied from a summary, a README, or a model.
+
+| Run | Date | Passed | Errors | Model requests | Wall |
+|---|---|---:|---:|---:|---:|
+| `results-2026-11-26.json` | 2026-11-26 | 28/30 | 1 | 58 | 6.1 min |
+| `results-2026-11-26-session.json` | 2026-11-26 | 29/30 | 0 | 51 | 6.9 min |
+
+Two runs of the same 30 tasks with the same model: **57/60**. The failures are `F05` (first run) and `F10` (second run), both the same mode — the patch applied but the file did not define the function the task named. `B05` errored in the first run on a Windows state-file lock and passed in the second.
+
+Neither run measures verification: `process.run` is denied on this build.

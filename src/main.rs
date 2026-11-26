@@ -52,7 +52,7 @@ struct Cli {
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -548,13 +548,23 @@ async fn run(cli: Cli) -> Result<()> {
     // of its inherited cwd on hardened images, which would hide the real
     // containment verdict behind a harness error.
     let root = match &cli.command {
-        Command::Sandbox {
+        Some(Command::Sandbox {
             command: SandboxCommand::Probe { .. },
-        } => cli.root.clone(),
+        }) => cli.root.clone(),
         _ => std::fs::canonicalize(&cli.root).map_err(|e| error::io_error(&cli.root, e))?,
     };
     let json = cli.json;
-    match cli.command {
+    // A first-run user types `docode` and needs to know how to actually use
+    // it. Printing the exact consent flags beats a clap "requires a
+    // subcommand" error.
+    let Some(command) = cli.command else {
+        println!("Do Code - the evidence-first AI coding agent");
+        println!("Start a session:  docode session --live --approve-context-sharing");
+        println!("One task:         docode agent \"<task>\" --live --approve-context-sharing");
+        println!("All commands:     docode --help");
+        return Ok(());
+    };
+    match command {
         Command::Init => {
             let (config_created, memory_created) = config::initialize(&root)?;
             let project_id = storage::project_id(&root)?;

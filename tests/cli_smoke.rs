@@ -213,6 +213,16 @@ fn session_requires_consent_and_exits_on_quit() {
 }
 
 #[test]
+fn bare_docode_points_at_the_session() {
+    // A user who types just `docode` must learn how to use it, not read a
+    // clap error about a missing subcommand.
+    let output = docode().output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("docode session"), "{stdout}");
+    assert!(output.status.success());
+}
+
+#[test]
 fn cost_prediction_and_cost_budget_flags_are_not_exposed() {
     let help = docode().arg("--help").output().unwrap();
     let text = String::from_utf8_lossy(&help.stdout);
