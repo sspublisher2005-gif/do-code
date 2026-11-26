@@ -4,9 +4,20 @@
 
 **Repo:** [github.com/sspublisher2005-gif/do-code](https://github.com/sspublisher2005-gif/do-code) (public) · **Status:** feature-rich prototype, developed and gate-verified on native Windows x64 (Rust 1.99.1 MSVC, MSRV 1.88).
 
-**Verified on the current source (2026-11-26, this machine):** `cargo fmt --check` clean · `cargo check --all-targets --locked` clean · `cargo clippy --all-targets -D warnings` clean · **170 tests pass** (156 unit + 2 `agent_loop` + 12 `cli_smoke`) · release build OK. SBOM and `cargo audit` results in older docs belong to earlier revisions and are **not** re-verified here.
+**Verified on the current source (2026-11-26, this machine):** `cargo fmt --check` clean · `cargo check --all-targets --locked` clean · `cargo clippy --all-targets -D warnings` clean · **174 tests pass** (158 unit + 2 `agent_loop` + 14 `cli_smoke`) · release build OK. SBOM and `cargo audit` results in older docs belong to earlier revisions and are **not** re-verified here.
 
 **Honest limits (do not remove):** the Windows sandbox matrix passes **20/20 applicable cases locally** on the current source (verified 2026-11-23, run `sandbox-local10.json`); qualification is evidence-driven via a binary-bound record. `process.run` is advertised to the model and executes only when the sandbox is qualified; on an unqualified build the agent is told it cannot test, and `docode complete` requires verified test evidence. **CI re-run with the current source is not confirmed** — do not claim CI-verified or production-ready from local gates alone. Linux/macOS compile and test in CI but have no sandbox driver.
+
+## Install (Windows x64, unsigned)
+
+There is **no published release yet**. Build the zip yourself, then install it:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Zip .\dist\docode-0.7.0-rs.1-windows-x64.zip -Sha256 <hash printed by package.ps1>
+```
+
+The build is **unsigned**: SmartScreen may warn. The installer refuses a hash mismatch, never edits your PATH, installs to `%LOCALAPPDATA%\Programs\docode`, and supports `-Uninstall`. Without a qualification record the build is proposal-only, and the agent says so instead of claiming a test passed.
 
 ## Product name history (kept for provenance)
 

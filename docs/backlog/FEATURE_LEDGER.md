@@ -146,7 +146,7 @@ If any fails → do not publish. This is the honest version of "full".
 
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
-| H-001 | One-command signed install + uninstall/rollback | PLANNED | V1.0 gate | switch analysis: setup <60s |
+| H-001 | One-command signed install + uninstall/rollback | PARTIAL | V1.0 gate | `scripts/package.ps1` + `scripts/install.ps1`: unsigned zip, SHA-256 checked (refuses a mismatch), installs to `%LOCALAPPDATA%`, `-Uninstall`, never edits PATH. Signing still missing |
 | H-002 | 30-task eval + published number (false-success=0) | PARTIAL | V1.0 gate | `evals/run_eval.py` + `results-2026-11-26.json`: 28/30 proposals, instrument self-tested. False-success is **structural** (no qualified sandbox) and is labelled as such; not yet earned |
 | H-003 | Terminal-Bench as optional eval harness | FUTURE | — | real repo; vendor scores UNVERIFIED |
 | H-004 | Reproducible build + SBOM | PARTIAL | V1.0 | SBOM exists; reproduction not proven |

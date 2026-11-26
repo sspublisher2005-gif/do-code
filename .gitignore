@@ -10,3 +10,6 @@ __pycache__/
 /test-results/
 # Local machine config (may name a provider endpoint; never commit per-machine config)
 /docode.config.toml
+
+# Release artifacts (built by scripts/package.ps1, never committed)
+/dist/
