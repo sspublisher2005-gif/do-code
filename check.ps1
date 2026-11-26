@@ -16,13 +16,9 @@ Write-Host "== clippy ==" -ForegroundColor Cyan
 cargo clippy --all-targets --locked -- -D warnings
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "CLIPPY FAILED" -ForegroundColor Red }
 
-Write-Host "== test bins ==" -ForegroundColor Cyan
-cargo test --bins --locked
-if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST BINS FAILED" -ForegroundColor Red }
-
-Write-Host "== test integration ==" -ForegroundColor Cyan
-cargo test --test cli_smoke --test agent_loop --locked
-if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST INTEGRATION FAILED" -ForegroundColor Red }
+Write-Host "== test (all targets; matches CI) ==" -ForegroundColor Cyan
+cargo test --all-targets --locked
+if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST FAILED" -ForegroundColor Red }
 
 if ($failed) {
     Write-Host "=== CHECK FAILED ===" -ForegroundColor Red

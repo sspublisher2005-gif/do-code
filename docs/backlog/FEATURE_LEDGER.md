@@ -28,13 +28,13 @@ If any fails → do not publish. This is the honest version of "full".
 
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
-| A-001 | Fail-closed completion gate (`complete()` refuses without verified test_log) | HAVE | — | `workflow.rs:1282-1391`; protected moat |
+| A-001 | Fail-closed completion gate (`complete()` refuses without verified test_log) | HAVE | — | `workflow.rs` `completion_allowed` + `verify()`/`complete()`; model review/security opinions are advisory, not gate inputs |
 | A-002 | SHA-256 content-addressed, project-bound evidence manifests | HAVE | — | `evidence.rs:39-112,191-212` |
 | A-003 | Mission state machine + illegal-transition rejection | HAVE | — | `workflow.rs:98-99,318-319,1033-1077` |
 | A-004 | Append-only audit log on every material event | HAVE | — | `audit::append` call sites; `docs/PDR.md:56` |
 | A-005 | Windows AppContainer + JobObject + DACL + env allowlist | HAVE (unqualified) | — | `sandbox.rs`; `sandbox self-test` PASS with receipt 2026-11-25; `is_qualified()=false` |
 | A-006 | 26-case matrix + evidence-driven `is_qualified()` | FOUNDATION | V1.0 | `sandbox.rs:613-615`; M1 gate |
-| A-007 | `process.run` inside qualified sandbox | PLANNED | V1.0 | `tools.rs:63-68,99-132` currently denied |
+| A-007 | `process.run` inside qualified sandbox | HAVE (gated) | — | `tools.rs` policy denies unless `is_qualified()`; advertised to the model only when qualified (`provider.rs` `tool_schemas(bool)`); receipt stored as verified `test_log` |
 | A-008 | Execution receipts {argv, cwd, exit, output hash, patch hash, timestamp} | PLANNED | V1.0 | `docs/evals/README.md`; Claude #104504 |
 | A-009 | Invocation-level `(command,args,cwd)` policy | PLANNED | V1.0 | Codex execpolicy spec; HN 44214926 |
 | A-010 | Glob-expanded deny-by-default path boundary (Windows) | PLANNED | V1.0 | Claude #111167 data loss; Pillar escapes |
@@ -54,7 +54,7 @@ If any fails → do not publish. This is the honest version of "full".
 | B-001 | Bounded agent loop (24 turns, 40 steps / 3 stalls / 30 min) | HAVE | — | `agent_loop.rs:20-21,166-170`; `loopctl.rs:16-33,66-105` |
 | B-002 | Typed tools: validate → policy → audit | HAVE | — | `tools.rs`; integration test in `tests/agent_loop.rs` |
 | B-003 | Parallel independent tool calls; sequential edit/verify | PLANNED | V1.0 | Bullet spec (16% fewer round trips — vendor, UNVERIFIED but cheap to test) |
-| B-004 | Bounded repair loop ≤2 with fail→fix→rerun | PLANNED | V1.0 | Module 1; acceptance test in `docode-implementation-checklist.md` |
+| B-004 | Bounded repair loop ≤2 with fail→fix→rerun | HAVE | — | `agent_loop.rs` `REPAIR_LIMIT=2`; policy denials, invalid arguments and failed tools all count; unit + integration tests |
 | B-005 | Freeform patch grammar (Codex `apply_patch.lark` spec) | PLANNED | V1.1 | Apache-2.0 spec; keep our preimage hashes |
 | B-006 | Compaction checkpoint separate from replacement history | PLANNED | V1.1 | Codex `compact.rs:75-102`; Claude #111493 |
 | B-007 | Frozen prompt prefix + tool output token limits | PLANNED | V1.1 | Claude `--system-prompt-snapshot`; jcode locked snapshot |
@@ -64,7 +64,8 @@ If any fails → do not publish. This is the honest version of "full".
 | B-011 | Mutation gate (cargo-mutants style) | FUTURE | — | Rule 1: eval first, delete if it doesn't catch fake tests |
 | B-012 | Self-host: Do Code builds another coding agent | FUTURE | — | keep only as proof of engine strength |
 | B-013 | 1000-micro-decision coherence | DELETED | — | METR: not possible as framed |
-| B-014 | `docode agent --allow-unverified-proposal` (default off): accepts a proposal with no executed test, stamped UNVERIFIED in stdout, evidence `produced_by`, audit event, and implement `failure_code`; `complete`/`verify` unchanged; `apply --remember` refused without a verified test_log | HAVE | beta | ADR-001; `agent_loop.rs:44,420,453,480`; `main.rs:286-300,640`; `tests/agent_loop.rs` (T1–T5 + guard) |
+| B-014 | `docode agent --allow-unverified-proposal` (default off): accepts a proposal with no executed test, stamped UNVERIFIED in stdout, evidence `produced_by`, audit event, and implement `failure_code`; `complete`/`verify` unchanged; `apply --remember` refused without a verified test_log | HAVE | beta | ADR-001; `agent_loop.rs:44,420,453,480`; `main.rs:816-827`; `tests/agent_loop.rs` (T1–T5 + guard) |
+| B-015 | Advertised tool list equals the policy (no wasted turns on denied tools, no hidden executable tool) | HAVE | — | `provider.rs` `tool_schemas(bool)`; `agent_loop.rs` `agent_system(bool)`; tests `process_run_is_advertised_exactly_when_policy_allows_it`, `prompt_advertises_process_run_only_when_qualified` |
 
 ## C. Context, memory, planning
 

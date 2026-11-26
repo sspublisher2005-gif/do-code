@@ -800,43 +800,54 @@ async fn run(cli: Cli) -> Result<()> {
             // missions keep the pre-existing behavior: requiring a verified
             // test_log here would disable --remember on every machine, because
             // no local build can mark evidence verified.
-            if remember && approve {
-                let manifests = evidence::list(&root, &mission_id)?;
-                let unverified_proposal = manifests
-                    .iter()
-                    .any(|item| item.produced_by == agent_loop::UNVERIFIED_PROPOSAL_PRODUCER);
-                let verified_test = manifests
-                    .iter()
-                    .any(|item| item.kind == "test_log" && item.verified);
-                if unverified_proposal && !verified_test {
-                    return Err(DocodeError::Safety(format!(
-                        "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with trusted test evidence first."
-                    )));
-                }
+            // Approval memory is not patch specific. A mission accepted by
+            // `--allow-unverified-proposal` holds a patch no test ever checked,
+            // so it must neither create remembered approval nor be applied
+            // through one. Compute this once and enforce it on both paths: the
+            // earlier guard covered only the arming path, which let a plain
+            // `docode apply` write an untested patch with no prompt.
+            let manifests = evidence::list(&root, &mission_id)?;
+            let unverified_proposal = manifests
+                .iter()
+                .any(|item| item.produced_by == agent_loop::UNVERIFIED_PROPOSAL_PRODUCER);
+            let verified_test = manifests
+                .iter()
+                .any(|item| item.kind == "test_log" && item.verified);
+            let requires_explicit_approval = unverified_proposal && !verified_test;
+            if remember && approve && requires_explicit_approval {
+                return Err(DocodeError::Safety(format!(
+                    "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with trusted test evidence first."
+                )));
             }
             let mut applied_with_memory = false;
             let mut should_apply = approve;
             if !should_apply {
-                let home = storage::ensure_project_home(&root)?;
-                let path = home.join("approvals.json");
-                let memory = if path.exists() {
-                    risk::ApprovalMemory::from_json(&storage::read_bounded_regular(
-                        &path,
-                        1024 * 1024,
-                    )?)?
+                if requires_explicit_approval {
+                    println!(
+                        "Remembered project approval ignored: mission '{mission_id}' holds an unverified proposal. Re-run with --approve after reviewing the patch."
+                    );
                 } else {
-                    risk::ApprovalMemory::default()
-                };
-                let assessment = risk::RiskAssessment {
-                    risk: risk::Risk::Reviewable,
-                    reason: "applies a reviewed patch; reversible via checkpoint undo".into(),
-                };
-                if let risk::Decision::Allow(reason) =
-                    memory.evaluate(&assessment, "patch.apply", Some(&mission_id))
-                {
-                    should_apply = true;
-                    applied_with_memory = true;
-                    println!("Applying with remembered project approval ({reason}).");
+                    let home = storage::ensure_project_home(&root)?;
+                    let path = home.join("approvals.json");
+                    let memory = if path.exists() {
+                        risk::ApprovalMemory::from_json(&storage::read_bounded_regular(
+                            &path,
+                            1024 * 1024,
+                        )?)?
+                    } else {
+                        risk::ApprovalMemory::default()
+                    };
+                    let assessment = risk::RiskAssessment {
+                        risk: risk::Risk::Reviewable,
+                        reason: "applies a reviewed patch; reversible via checkpoint undo".into(),
+                    };
+                    if let risk::Decision::Allow(reason) =
+                        memory.evaluate(&assessment, "patch.apply", Some(&mission_id))
+                    {
+                        should_apply = true;
+                        applied_with_memory = true;
+                        println!("Applying with remembered project approval ({reason}).");
+                    }
                 }
             }
             let (checkpoint_id, paths) = patches::apply(&root, &mission_id, should_apply)?;

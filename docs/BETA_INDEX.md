@@ -1,6 +1,8 @@
 # DoCode Beta — Document Index
 
-**As-of date:** 2026-11-24
+**As-of date:** 2026-11-26
+
+> **Current entry point:** `docs/BETA_STATE_2026-11-26.md` — verified state, honest competitor position, what beta includes and excludes. This index is the map; that file is the truth.
 
 ## Planning documents (Phase A-J)
 
@@ -57,6 +59,8 @@ See docs/research/ for: EXECUTIVE_SUMMARY.md, SOURCES.md, wishlist-and-painpoint
 - Whether NLnet funding application will succeed (deadline Jan 3 2027)
 - Whether the repo will get any external users without distribution effort
 
-## Next action
+## Next action (2026-11-26)
 
-Build the tool-call loop in provider.rs (OpenAI-compatible first): define 4 tool schemas, parse tool_calls, execute via tools::execute(), feed results back, loop until done or budget exhausted. Write one test: loop_runs_three_turns. Wire into agent_loop.rs. This is the one change that converts "proposal generator" into "coding agent." Everything else depends on it.
+1. Run `.\check.ps1` on the current tree. Current measured result: 155 unit + 2 `agent_loop` + 11 `cli_smoke` pass, fmt/clippy clean, release build OK. See `docs/BETA_STATE_2026-11-26.md`.
+2. The only beta blocker that cannot be closed on this laptop: a release step that takes the CI-emitted `sandbox-qualification.json`, binds it to the exact binary, renames it to `docode-qualification.json`, and ships it. Until that ships, `process.run` stays denied, the agent is told so, and beta is proposal-grade — not a verifying coding agent.
+3. After that: a measured eval with a published false-success number. Do not call the product "stable" before that number exists.

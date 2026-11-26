@@ -135,7 +135,7 @@ pub fn validate_tool_call(name: &str, args: &Value) -> Result<Value> {
         }
         other => {
             return Err(DocodeError::Message(format!(
-                "unknown tool '{other}'; available tools: workspace.list, workspace.read, workspace.search."
+                "unknown tool '{other}'; available tools: workspace.list, workspace.read, workspace.search, and process.run only when the sandbox is qualified."
             )));
         }
     };

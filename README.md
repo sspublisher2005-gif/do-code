@@ -4,9 +4,9 @@
 
 **Repo:** [github.com/sspublisher2005-gif/do-code](https://github.com/sspublisher2005-gif/do-code) (public) · **Status:** feature-rich prototype, developed and gate-verified on native Windows x64 (Rust 1.99.1 MSVC, MSRV 1.88).
 
-**Verified on the exact current source:** `cargo fmt --check` clean · `cargo check --locked` clean · `cargo clippy -D warnings` clean on **both 1.88 and 1.99 toolchains** · **126 unit + 10 integration tests pass** · release build OK · CycloneDX 1.5 SBOM (200 components, 100% license fields) · `cargo audit` exit 0 (zero vulnerabilities).
+**Verified on the current source (2026-11-26, this machine):** `cargo fmt --check` clean · `cargo check --all-targets --locked` clean · `cargo clippy --all-targets -D warnings` clean · **168 tests pass** (155 unit + 2 `agent_loop` + 11 `cli_smoke`) · release build OK. SBOM and `cargo audit` results in older docs belong to earlier revisions and are **not** re-verified here.
 
-**Honest limits (do not remove):** the Windows sandbox adversarial matrix passes **20/20 applicable cases locally** on the current source (verified 2026-11-23, run `sandbox-local10.json`); qualification is evidence-driven via a binary-bound record. `process.run` executes only when the sandbox is qualified, and `docode complete` requires verified test evidence. **CI re-run with the current source has been pushed but its result is not yet confirmed** — do not claim CI-verified or production-ready from local gates alone. Linux/macOS compile and test in CI but have no sandbox driver.
+**Honest limits (do not remove):** the Windows sandbox matrix passes **20/20 applicable cases locally** on the current source (verified 2026-11-23, run `sandbox-local10.json`); qualification is evidence-driven via a binary-bound record. `process.run` is advertised to the model and executes only when the sandbox is qualified; on an unqualified build the agent is told it cannot test, and `docode complete` requires verified test evidence. **CI re-run with the current source is not confirmed** — do not claim CI-verified or production-ready from local gates alone. Linux/macOS compile and test in CI but have no sandbox driver.
 
 ## Product name history (kept for provenance)
 
@@ -16,11 +16,11 @@ The project began under a previous name that was taken elsewhere, so it was rena
 
 The Rust implementation is intentional: a compiled single CLI executable avoids a Python or Node.js runtime dependency. `clap` is used for the command parser, and the Tokio runtime is configured for a single thread because the current CLI only needs bounded async provider diagnostics. This is an architectural choice, not a comparative performance claim. The included Linux binary is about 8 MB and startup/command timings are measured only on one warm-cache Linux runner; no comparison to TypeScript or RSS benchmark is available. Official references: [Cargo installation](https://doc.rust-lang.org/stable/cargo/getting-started/installation.html), [Clap](https://docs.rs/clap/latest/clap/), [Reqwest](https://docs.rs/reqwest/latest/reqwest/).
 
-## Implemented in the supplied Rust source revision (feature parity incomplete; this environment could not rerun compilation)
+## Implemented in the supplied Rust source revision (feature parity incomplete)
 
 The current source tree now contains more than the initial CLI skeleton:
 
-- Native `docode` commands for `init`, `doctor`, `config`, `files`, `audit`, `index`, `context`, `agents`, `plan`, `run`, `mission`, `apply`, `verify`, `resume`, `undo`, `freeze`, `unfreeze`, `sandbox`, `memory`, `pilot`, `decisions`, `evidence`, `model test`, `tasks`, `contract`, `lessons`, `approvals`, and `risk`.
+- Native `docode` commands for `init`, `doctor`, `config`, `files`, `audit`, `index`, `context`, `agents`, `plan`, `run` (six sequential role calls), `agent` (the single tool-call loop), `mission`, `apply`, `verify`, `complete`, `resume`, `undo`, `freeze`, `unfreeze`, `sandbox`, `memory`, `pilot`, `decisions`, `evidence`, `model test`, `tasks`, `contract`, `lessons`, `approvals`, and `risk`.
 - Strict typed TOML configuration, local initialization without network use, privacy defaults, environment-variable-based keys, and URL/provider policy checks.
 - Bounded read-only file access, sensitive-path exclusion, redaction at terminal boundaries, local inter-process audit logging, project identity and private state directories.
 - Hash-bound mission state, typed steps/transitions, local evidence bytes/manifests, repository index and bounded context packs with a prioritized (but untrusted) project `DOCODE.md`.
@@ -29,9 +29,9 @@ The current source tree now contains more than the initial CLI skeleton:
 - Local, user-confirmed Learning Memory with project/global separation and list/search/show/edit/docodet/verify/reindex/export/import/reset operations.
 - Offline and consented live Decision Arena briefs with integrity-checked local records. No repository content or memory is attached to Decision Arena prompts.
 - Provider request shapes for OpenAI-compatible and Ollama-compatible services, Anthropic, and Google; requests require explicit consent, disallow redirects, have timeouts/response bounds, and display only provider-reported usage.
-- Regression tests and cross-platform CI/test scripts are authored for Linux/macOS/Windows. None has been executed by Cargo in this environment.
+- Regression tests and cross-platform CI/test scripts cover Linux/macOS/Windows and are executed locally on Windows and by CI on every platform leg.
 
-Current verified state (2026-11-25, native Windows x64 with Cargo available): 151 unit tests + 2 `agent_loop` + 11 `cli_smoke` pass, clippy `-D warnings` clean, fmt clean. The Windows sandbox driver is implemented and `sandbox self-test` launches a process with a receipt; the adversarial matrix passes 20/20 locally, but **no qualification record ships with this build, so `process.run` stays disabled**. Patch edit/create/delete/rename with checkpoints exists. Sandboxed execution is Windows-only; Linux/macOS have no sandbox driver. Streaming, TUI, session resume, MCP, and a live-model end-to-end eval are not yet implemented. See `docs/STATUS.md` and `docs/BETA_INDEX.md` for the current reconciled status and the beta plan.
+Current verified state (2026-11-26, native Windows x64 with Cargo available): 155 unit tests + 2 `agent_loop` + 11 `cli_smoke` pass, clippy `-D warnings` clean, fmt clean. The Windows sandbox driver is implemented and `sandbox self-test` launches a process with a receipt; the adversarial matrix passes 20/20 locally, but **no qualification record ships with this build, so `process.run` stays disabled**. The agent is told this explicitly and refuses to claim a change was tested. Patch edit/create/delete/rename with checkpoints exists. Sandboxed execution is Windows-only; Linux/macOS have no sandbox driver. Streaming, TUI, session resume, MCP, and a live-model end-to-end eval are not yet implemented. See `docs/BETA_STATE_2026-11-26.md` for the current honest state and `docs/STATUS.md` for history.
 
 ## Mission engine (loop control, contracts, teams, compounding)
 

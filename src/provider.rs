@@ -32,8 +32,13 @@ pub struct ToolCall {
 
 /// OpenAI-compatible function-calling tool definitions. Kept minimal and
 /// aligned with `tools::validate_tool_call` schemas.
-pub fn tool_schemas() -> Vec<Value> {
-    vec![
+///
+/// `process.run` is only advertised when the OS sandbox is qualified. Telling a
+/// model about a tool that policy denies makes it burn turns on guaranteed
+/// denials; hiding an executable tool makes the verification path unreachable.
+/// One flag keeps the advertisement equal to the policy.
+pub fn tool_schemas(process_run_qualified: bool) -> Vec<Value> {
+    let mut schemas = vec![
         json!({"type":"function","function":{
             "name":"workspace.list","description":"List files in the workspace. Use to discover the repo structure.",
             "parameters":{"type":"object","properties":{
@@ -57,7 +62,17 @@ pub fn tool_schemas() -> Vec<Value> {
                 "max_matches":{"type":"integer"}
             },"required":["query"]}
         }}),
-    ]
+    ];
+    if process_run_qualified {
+        schemas.push(json!({"type":"function","function":{
+            "name":"process.run",
+            "description":"Run a command in the sandboxed project workspace. Returns bounded output and a JSON receipt with the exit code. Use it to run the project's tests.",
+            "parameters":{"type":"object","properties":{
+                "argv":{"type":"array","items":{"type":"string"},"description":"command and arguments, e.g. [\"cargo\",\"test\"]"}
+            },"required":["argv"]}
+        }}));
+    }
+    schemas
 }
 
 #[derive(Clone, Debug)]
@@ -1005,12 +1020,20 @@ mod tests {
     }
 
     #[test]
-    fn tool_schemas_have_three_tools() {
-        let schemas = crate::provider::tool_schemas();
-        assert_eq!(schemas.len(), 3);
-        assert_eq!(schemas[0]["function"]["name"], "workspace.list");
-        assert_eq!(schemas[1]["function"]["name"], "workspace.read");
-        assert_eq!(schemas[2]["function"]["name"], "workspace.search");
+    fn process_run_is_advertised_exactly_when_policy_allows_it() {
+        let unqualified = crate::provider::tool_schemas(false);
+        assert_eq!(unqualified.len(), 3);
+        assert_eq!(unqualified[0]["function"]["name"], "workspace.list");
+        assert_eq!(unqualified[1]["function"]["name"], "workspace.read");
+        assert_eq!(unqualified[2]["function"]["name"], "workspace.search");
+
+        let qualified = crate::provider::tool_schemas(true);
+        assert_eq!(qualified.len(), 4);
+        assert_eq!(qualified[3]["function"]["name"], "process.run");
+        assert_eq!(
+            qualified[3]["function"]["parameters"]["required"][0],
+            "argv"
+        );
     }
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
