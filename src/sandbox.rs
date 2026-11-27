@@ -291,7 +291,20 @@ mod windows_impl {
         let job = JobObject::create(limits)?;
         let home = crate::storage::ensure_project_home(root)?;
         let workspace_parent = home.join("sandbox");
-        let read_roots = vec![root.to_path_buf()];
+        let mut read_roots = vec![root.to_path_buf()];
+        // The toolchain is outside the project: without it `rustc`/`cargo`
+        // cannot even start (rustup exits 183 when it cannot see its home),
+        // which makes "run your test" impossible. Rustup holds toolchains and
+        // no credentials, so it is read-only granted.
+        if let Some(rustup) = std::env::var_os("RUSTUP_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join(".rustup"))
+            })
+            .filter(|path| path.is_dir())
+        {
+            read_roots.push(rustup);
+        }
         let mut write_roots = vec![root.join("target"), root.join(".docode").join("scratch")];
         if let Some(cargo_home) = std::env::var_os("CARGO_HOME")
             .map(std::path::PathBuf::from)
@@ -425,9 +438,11 @@ mod windows_impl {
                 path.display()
             )));
         }
-        // Idempotent: if the container SID already has an ACE on this path,
-        // do nothing. Without this, every run appends another ACE to the same
-        // directory and the DACL (and every later grant) grows without bound.
+        // Idempotent: skip only when an EXPLICIT allow ACE already grants at
+        // least `mask`. An inherited ACE is not enough: the read grant on the
+        // project root is recursive, so `target/` inherits read-only, and a
+        // SID-only check then refused to widen it to write. That silently left
+        // `cargo test` unable to write build output.
         let mut already = false;
         if !current_dacl.is_null() {
             let mut size_info: windows_sys::Win32::Security::ACL_SIZE_INFORMATION =
@@ -459,8 +474,17 @@ mod windows_impl {
                                 windows_sys::Win32::Security::EqualSid(sid, container_sid) != 0
                             }
                         {
-                            already = true;
-                            break;
+                            // ACCESS_ALLOWED_ACE_TYPE = 0.
+                            let allowed = unsafe { (*ace).Header.AceType == 0 };
+                            let explicit = unsafe {
+                                (*ace).Header.AceFlags
+                                    & windows_sys::Win32::Security::INHERITED_ACE as u8
+                                    == 0
+                            };
+                            if allowed && explicit && unsafe { (*ace).Mask & mask } == mask {
+                                already = true;
+                                break;
+                            }
                         }
                     }
                 }

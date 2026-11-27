@@ -43,6 +43,29 @@ Each line is checkable.
     holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
     matches the raw request and would be the weak point on an 8.3-enabled volume.
 
+## Sandbox: measured 2026-11-27 (fixture spot check, not a qualification)
+
+- **A write grant could be silently dropped.** `target/` inherits the recursive read-only ACE granted
+  to the project root, and `grant_container_access` used to skip any path where the container SID
+  already appeared — so `target/` never became writable and every sandboxed build failed with
+  `Access is denied`. Fixed: the skip now requires an **explicit** allow ACE covering the requested
+  mask. Evidence: `scripts/sandbox_spotcheck.ps1` check S3 failed before, passes after.
+- **`cargo test` without `--locked` fails inside the sandbox.** Cargo rewrites `Cargo.lock` in the
+  project root, which is read-only by design (observed: `failed to write ...\Cargo.lock, os error 5`).
+  The supported form is `cargo test --locked --offline` with a committed `Cargo.lock`; `--locked`
+  turns the conflict into a loud error instead of a source mutation.
+- **A sandboxed build still cannot link on this machine.** With toolchain reads granted for
+  `~/.rustup`, `rustc --version` works and `cargo` compiles, but `link.exe` cannot open
+  `kernel32.lib` (LNK1181) because the MSVC and Windows SDK library directories are not granted.
+  Consequence: compile yes, link/test-binary no.
+- **Network is deny-all with no allowlist**, so `cargo fetch` cannot work; only vendored or offline
+  builds are possible in the sandbox today.
+- **The project's own `.env` is readable inside the sandbox** (observed with a fake secret). The
+  sensitive-path denial applies to the agent's file tools, not to a shell inside the sandbox: the
+  project root is granted read, and a test that reads `.env` succeeds.
+- **`~/.cargo` is not granted read**; only `registry` and `git` are writable. A private cargo
+  `config.toml` in that directory is therefore invisible to a sandboxed build.
+
 ## What was never tested here
 
 14. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is

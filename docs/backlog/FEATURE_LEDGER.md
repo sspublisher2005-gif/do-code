@@ -47,6 +47,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-017 | Cryptographic/SCITT action receipts | DELETED | — | no demand signal; our SHA-256 manifests suffice |
 | A-018 | "Crypto audit trail" as a marketed feature | DELETED | — | no primary source users want it |
 | A-019 | Evidence tier on every record and report (`SANDBOX_QUALIFIED` / `LOCAL_UNSANDBOXED` / `NONE`); only `SANDBOX_QUALIFIED` satisfies `completion_allowed` | PARTIAL | beta | Shipped 2026-11-27: `evidence::EvidenceTier`, stamped as `metadata.evidenceTier`, printed by `agent`, `session`, `verify`; `workflow.rs` `a_local_unsandboxed_test_can_never_complete_a_mission`. Local unsandboxed execution does not exist yet, by decision |
+| A-020 | Fixture sandbox spot check + single fail-closed qualification writer | HAVE | beta | 2026-11-27: `scripts/sandbox_spotcheck.ps1` (7/7: source read-only, outside read denied, network denied, source hash unchanged, writes only where granted, rustc reachable); `sandbox_adversarial_windows.py --self-test` 12/12 (19/20 and failing/duplicate/unknown reports refuse, 20/20 writes a binary-bound record); `scripts/qualify.ps1` deleted. Found and fixed: inherited read ACE silently blocked the `target/` write grant; toolchain unreadable. Still not a qualification |
 
 ## B. Core loop & execution
 

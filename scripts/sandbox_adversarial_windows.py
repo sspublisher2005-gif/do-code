@@ -472,9 +472,187 @@ def run_host_cases(binary, report, all_passed):
     return all_passed
 
 
+QUALIFIED_STATUS = "WINDOWS_QUALIFIED"
+RECORD_STATUS = "QUALIFIED"
+RECORD_SCHEMA = 1
+
+
+def sha256_file(path):
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def qualification_problems(report, required_ids):
+    """Every reason this report must NOT become a qualification record.
+
+    This is the single gate between "a report exists" and "arbitrary command
+    execution is allowed on the user's machine", so it is checked by
+    --self-test rather than trusted.
+    """
+    problems = []
+    if report.get("status") != QUALIFIED_STATUS:
+        problems.append(
+            f"report status is {report.get('status')!r}, not {QUALIFIED_STATUS!r}"
+        )
+    seen = {}
+    for entry in report.get("executed") or []:
+        cid = entry.get("id")
+        if not cid:
+            problems.append("an executed case has no id")
+            continue
+        if cid in seen:
+            problems.append(f"duplicate case id {cid}")
+            continue
+        seen[cid] = entry
+        if entry.get("passed") is not True:
+            problems.append(f"case {cid} did not pass")
+    missing = sorted(set(required_ids) - set(seen))
+    if missing:
+        problems.append("missing case(s): " + ", ".join(missing))
+    extra = sorted(set(seen) - set(required_ids))
+    if extra:
+        problems.append("unknown case(s): " + ", ".join(extra))
+    return problems
+
+
+def write_qualification(report, report_path, binary_path, out_path, required_ids=None):
+    """Write the binary-bound record, or refuse. Returns (record, problems)."""
+    required = required_ids if required_ids is not None else [c["id"] for c in CASES]
+    problems = qualification_problems(report, required)
+    if problems:
+        return None, problems
+    record = {
+        "schema_version": RECORD_SCHEMA,
+        "status": RECORD_STATUS,
+        "binary_sha256": sha256_file(binary_path),
+        "platform": "windows",
+        "runner": str(report.get("runner", "unknown")),
+        "report_sha256": sha256_file(report_path),
+        "cases": [{"id": e["id"], "passed": True} for e in report["executed"]],
+    }
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(record, fh, indent=2)
+    return record, []
+
+
+def self_test():
+    """Prove the record writer is fail-closed. No VM, no sandbox, no evidence.
+
+    Every fixture below is synthetic. Passing this proves the writer refuses a
+    bad report; it proves nothing about isolation.
+    """
+    import tempfile
+
+    required = [c["id"] for c in CASES]
+    checks = []
+
+    def check(name, ok, detail=""):
+        checks.append((name, bool(ok)))
+        suffix = f" - {detail}" if detail and not ok else ""
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}{suffix}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = os.path.join(tmp, "docode.exe")
+        with open(binary, "wb") as fh:
+            fh.write(b"self-test fixture, not a real binary")
+        report_path = os.path.join(tmp, "report.json")
+        out_path = os.path.join(tmp, "docode-qualification.json")
+
+        full = {
+            "status": QUALIFIED_STATUS,
+            "runner": "selftest",
+            "executed": [{"id": cid, "passed": True} for cid in required],
+        }
+
+        def attempt(report):
+            if os.path.exists(out_path):
+                os.remove(out_path)
+            with open(report_path, "w", encoding="utf-8") as fh:
+                json.dump(report, fh)
+            return write_qualification(report, report_path, binary, out_path)
+
+        record, problems = attempt(full)
+        check("20/20 passing cases write a record", record is not None, "; ".join(problems))
+        check("record status is QUALIFIED", record and record["status"] == RECORD_STATUS)
+        check("record schema is current", record and record["schema_version"] == RECORD_SCHEMA)
+        check(
+            "record covers every required case",
+            record and len(record["cases"]) == len(required),
+        )
+        check(
+            "record binds the exact binary hash",
+            record and record["binary_sha256"] == sha256_file(binary),
+        )
+        check(
+            "record binds the retained report hash",
+            record and record["report_sha256"] == sha256_file(report_path),
+        )
+
+        short = dict(full, executed=full["executed"][:-1])
+        record, problems = attempt(short)
+        check(
+            "19/20 cases refuses",
+            record is None and any("missing case" in p for p in problems),
+            "; ".join(problems),
+        )
+
+        failed = {
+            "status": QUALIFIED_STATUS,
+            "runner": "selftest",
+            "executed": [dict(e) for e in full["executed"]],
+        }
+        failed["executed"][0]["passed"] = False
+        record, problems = attempt(failed)
+        check(
+            "a failed case refuses",
+            record is None and any("did not pass" in p for p in problems),
+            "; ".join(problems),
+        )
+
+        duplicated = {
+            "status": QUALIFIED_STATUS,
+            "runner": "selftest",
+            "executed": full["executed"][:-1] + [dict(full["executed"][0])],
+        }
+        record, problems = attempt(duplicated)
+        check(
+            "a duplicated case cannot cover a missing one",
+            record is None and any("duplicate case id" in p for p in problems),
+            "; ".join(problems),
+        )
+
+        record, problems = attempt(dict(full, status="FAIL"))
+        check(
+            "a non-qualified status refuses",
+            record is None and any("status" in p for p in problems),
+            "; ".join(problems),
+        )
+
+        record, problems = attempt(
+            dict(full, executed=full["executed"] + [{"id": "ZZ-99", "passed": True}])
+        )
+        check(
+            "an unknown case id refuses",
+            record is None and any("unknown case" in p for p in problems),
+            "; ".join(problems),
+        )
+
+        check("no record file survives a refusal", not os.path.exists(out_path))
+
+    failed_checks = [name for name, ok in checks if not ok]
+    passed = len(checks) - len(failed_checks)
+    print(f"qualification self-test: {passed}/{len(checks)} checks passed")
+    return 1 if failed_checks else 0
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", required=True)
+    parser.add_argument("--binary", default=None)
     parser.add_argument("--report", default="sandbox-adversarial.json")
     parser.add_argument(
         "--execute-matrix",
@@ -487,7 +665,17 @@ def main():
         default=None,
         help="write a binary-bound qualification record, only when the run is WINDOWS_QUALIFIED",
     )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="prove the record writer refuses incomplete or failing reports; runs no sandbox case",
+    )
     args = parser.parse_args()
+
+    if args.self_test:
+        return self_test()
+    if not args.binary:
+        parser.error("--binary is required unless --self-test is used")
 
     result = os.system(f'"{args.binary}" sandbox self-test >nul 2>&1')
     selftest_exit = result
@@ -622,32 +810,14 @@ def main():
         json.dump(report, fh, indent=2)
     print(f"wrote {args.report}; status={report['status']}")
     if args.emit_qualification:
-        if report["status"] != "WINDOWS_QUALIFIED":
+        record, problems = write_qualification(
+            report, args.report, args.binary, args.emit_qualification
+        )
+        if record is None:
             print(
-                "refusing to write a qualification record: status is "
-                f"{report['status']}, not WINDOWS_QUALIFIED"
+                "refusing to write a qualification record: " + "; ".join(problems)
             )
         else:
-            import hashlib
-
-            with open(args.binary, "rb") as fh:
-                binary_sha = hashlib.sha256(fh.read()).hexdigest()
-            with open(args.report, "rb") as fh:
-                report_sha = hashlib.sha256(fh.read()).hexdigest()
-            record = {
-                "schema_version": 1,
-                "status": "QUALIFIED",
-                "binary_sha256": binary_sha,
-                "platform": "windows",
-                "runner": report["runner"],
-                "report_sha256": report_sha,
-                "cases": [
-                    {"id": entry["id"], "passed": bool(entry["passed"])}
-                    for entry in report["executed"]
-                ],
-            }
-            with open(args.emit_qualification, "w", encoding="utf-8") as fh:
-                json.dump(record, fh, indent=2)
             print(f"wrote qualification record {args.emit_qualification}")
     # Exit 0 whenever the runner completed and wrote a truthful report; the
     # workflow's release gate reads the JSON status and decides.
@@ -663,4 +833,4 @@ def open_loopback_listener():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

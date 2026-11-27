@@ -12,7 +12,7 @@ Everything else (MCP, TUI, OAuth, hooks, skills) builds on top of these. Do not 
 ## 2. Phase 1: Close Critical Risks (P0)
 
 ### T-001: Fix lying docs
-- **Problem:** README says "sandbox matrix has NOT run" (now 20/20 PASS). STATUS.md was updated but README and parity ledger still contradict code.
+- **Problem:** README says "sandbox matrix has NOT run" (now 20/20 PASS). **[2026-11-27: the 20/20 claim has no retained artifact; corrected.]** STATUS.md was updated but README and parity ledger still contradict code.
 - **Current state:** docs/STATUS.md updated. docs/README.md and docs/FEATURE_PARITY_LEDGER.md still stale.
 - **Proposed change:** Update README.md sandbox section, update parity ledger statuses (A-007, A-008, B-004, C-005, D-003, E-002 → DONE), remove contradictory claims.
 - **Dependencies:** None.

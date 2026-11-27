@@ -4,11 +4,13 @@
 **Repository:** sspublisher2005-gif/do-code, branch fix/sandbox-cross-verification, HEAD 5ff129a
 **Sources:** Full repo audit (27 modules, ~13,761 lines Rust, 141 tests), 10 research documents in docs/research/, docs/backlog/FEATURE_LEDGER.md (90 features), docs/PDR.md, docs/STATUS.md, docs/technology-decisions.md, docs/evals/README.md, and external research from Nov 22-23 2026.
 
+> **Correction 2026-11-27:** every claim below that the sandbox matrix passed 20/20, or that `process.run` is enabled, is contradicted by the retained artifacts: `artifacts-sandbox/sandbox-adversarial.json` is `BLOCKED` with 1 of the 20 applicable cases executed, no `docode-qualification.json` exists, and `process.run` is denied on every binary built in this tree. The body is left as written for history; do not repeat those lines as current state. The fixture spot check that does pass (7/7) is in `artifacts-sandbox/sandbox-spotcheck.json` and is **not** a qualification.
+
 ## 1. Repository Audit Summary
 
 ### What exists and works (verified by build/test/clippy)
 - Rust codebase: ~13,761 lines, 27 modules, 141 tests passing, clippy -D warnings clean, fmt clean
-- Windows sandbox: AppContainer (zero capabilities = OS network deny) + Job Object (kill-on-close) + private disposable workspace DACL + sanitized env. 20/20 adversarial matrix cases PASS locally. is_qualified() is evidence-driven (reads binary-bound qualification record).
+- Windows sandbox: AppContainer (zero capabilities = OS network deny) + Job Object (kill-on-close) + private disposable workspace DACL + sanitized env. 20/20 adversarial matrix cases PASS locally. is_qualified() is evidence-driven (reads binary-bound qualification record). **[2026-11-27: UNVERIFIED — no report retained; the only committed report is BLOCKED with 1 of 20 executed.]**
 - process.run: enabled behind qualified sandbox. Grants project root read+execute, target/ + cargo cache + temp read+write. Network denied. Every run produces a receipt: {argv, cwd, exit_code, timed_out, output_sha256, output_bytes, patch_hash, writable_roots, sandbox, timestamp}. Receipts appended to audit log.
 - Bounded repair loop: agent_loop.rs tracks consecutive tool failures; stops after 2. Final rejected unless qualified test passed (up to 2 retries).
 - evidence::mark_verified: implemented, succeeds when sandbox qualified. process.run success creates verified test_log evidence.
@@ -33,7 +35,7 @@
 - No non-coder UX.
 
 ### Critical contradictions (docs vs code)
-- README says "sandbox matrix has NOT run" — now 20/20 PASS.
+- README says "sandbox matrix has NOT run" - now 20/20 PASS. **[Claim unverified 2026-11-27; see correction at the top.]**
 - STATUS.md said "partially proven" — now fully qualified (fixed this session).
 - Parity ledger says "create/delete/rename missing" — patches.rs has them.
 - SANDBOX_DESIGN says "not implemented" — driver exists and runs.
@@ -182,7 +184,7 @@
 
 ### What works (build/test/clippy verified)
 - Rust, ~13,761 lines, 27 modules, 141 tests passing, clippy clean, fmt clean
-- Windows sandbox: 20/20 adversarial matrix PASS. is_qualified() evidence-driven.
+- Windows sandbox: 20/20 adversarial matrix PASS. is_qualified() evidence-driven. **[Claim unverified 2026-11-27; see correction at the top.]**
 - process.run: enabled behind qualified sandbox with receipts (argv, cwd, exit_code, timed_out, output_sha256, patch_hash, timestamp)
 - Bounded repair loop (<=2) in agent_loop.rs
 - False-success gate (Final rejected unless qualified test passed)
@@ -392,7 +394,7 @@ Day 14: README rewrite + demo GIF
 
 ## 14. Release Gates (from PDR + research)
 
-- Windows sandbox matrix 20/20 PASS (DONE)
+- Windows sandbox matrix 20/20 PASS (DONE) **[unverified; corrected 2026-11-27]**
 - process.run with receipts (DONE)
 - Bounded repair loop ≤2 (DONE)
 - False-success gate (DONE)
@@ -455,7 +457,7 @@ All decisions recorded in docs/backlog/DECISION_LOG.md (append-only). Key decisi
 2. docs/backlog/FEATURE_LEDGER.md — 90 features A-H + V1.0 release gate
 3. docs/backlog/DECISION_LOG.md — append-only decision history
 4. docs/backlog/FUTURE_PARKING.md — parked/deleted ideas with unpark conditions
-5. docs/STATUS.md — updated with 20/20 matrix + qualified status
+5. docs/STATUS.md - updated with 20/20 matrix + qualified status **[later corrected 2026-11-27: no artifact retained]**
 6. src/qualification.rs — evidence-driven sandbox qualification
 7. src/outline.rs — compact repo outline
 8. docs/research/docode-beta-research.md — this document

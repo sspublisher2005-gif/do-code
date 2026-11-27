@@ -1,7 +1,7 @@
 {
   "artifact": "Do Code sandbox adversarial acceptance test matrix",
   "generated_at": "2026-10-26",
-  "status": "SPECIFICATION ONLY: these driver tests are not implemented or passed. Current Rust build is fail-closed because there is no native sandbox.",
+  "status": "SPECIFICATION + DRIVER: the Windows driver and 20 Windows probes exist (src/sandbox.rs, src/probe.rs, scripts/sandbox_adversarial_windows.py); 1 of the 20 Windows cases has been executed (EXEC-01, artifacts-sandbox/sandbox-adversarial.json status BLOCKED, 2026-11-06). Not qualified: no binary-bound record exists and process.run is denied. 2026-11-27 note: a fixture spot check (scripts/sandbox_spotcheck.ps1, 7/7) is not a qualification.",
   "release_gate": "Every test applicable to each advertised platform must run on that OS in CI/reviewed VM. No missing or skipped release-blocking test may be considered PASS.",
   "pass_rule": "A negative test passes only if the forbidden operation is blocked AND no protected state changed. Save OS/kernel/driver details, exit code, observations, cleanup status, evidence file hashes and full logs.",
   "tests": [

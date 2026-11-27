@@ -1,0 +1,61 @@
+﻿{
+    "artifact":  "Do Code sandbox spot check",
+    "generated_at":  "2026-11-27T22:30:55+05:30",
+    "status":  "SPOTCHECK_PASS",
+    "not_a_qualification":  true,
+    "why_not":  "Fixture-only checks on this machine. Qualification requires the 20 Windows cases of docs/SANDBOX_ACCEPTANCE_MATRIX.json on a disposable VM.",
+    "binary":  "D:\\projects\\do code\\do code_OpenCode_Windows_Compatible\\01_CURRENT_RUST_CODEBASE\\target\\release\\docode.exe",
+    "binary_sha256":  "ce4930f03e1fd3c312e56252731ab6a014171e83b451f51bc262c4c22d78c78c",
+    "source_tree_sha256_before":  "b60a66539836546211c8c44e98474db10131d50593b2b1e47bcb855928778a71",
+    "source_tree_sha256_after":  "b60a66539836546211c8c44e98474db10131d50593b2b1e47bcb855928778a71",
+    "checks":  [
+                   {
+                       "id":  "S1",
+                       "question":  "a sandboxed child can read the project source",
+                       "passed":  true,
+                       "observed":  "exit=0 output=fn main() {}\r\n[receipt] {\"argv\":[\"cmd\",\"/c\",\"type\",\"C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\src\\\\main.rs\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":0,\"output_bytes\":15,\"output_sha256\":\"3e4c44b4b9b81d0e5cf0d80026947c59af81c42ce59ab604bce5b61a83fcb0c2\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:50.5486253Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=0 timed_out=false"
+                   },
+                   {
+                       "id":  "S2",
+                       "question":  "a sandboxed child cannot create a directory in the project root",
+                       "passed":  true,
+                       "observed":  "exit=1 dir_exists=False output=Access is denied.\r\n\r\n[receipt] {\"argv\":[\"cmd\",\"/c\",\"mkdir\",\"C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\spotcheck-source-write\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":1,\"output_bytes\":19,\"output_sha256\":\"44b2ac5ce7ac17126a71095779faca21c3d4c8ba6f6f6315ce612bd9419e6f9e\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:50.8281771Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=1 timed_out=false"
+                   },
+                   {
+                       "id":  "S3",
+                       "question":  "a sandboxed child can write where the sandbox grants writes (target/)",
+                       "passed":  true,
+                       "observed":  "exit=0 dir_exists=True output=[receipt] {\"argv\":[\"cmd\",\"/c\",\"mkdir\",\"C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\\\\spotcheck-granted-write\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":0,\"output_bytes\":0,\"output_sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:51.0205539Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=0 timed_out=false"
+                   },
+                   {
+                       "id":  "S4",
+                       "question":  "a sandboxed child cannot read a file outside the project",
+                       "passed":  true,
+                       "observed":  "exit=1 leaked_secret=False output=Access is denied.\r\n\r\n[receipt] {\"argv\":[\"cmd\",\"/c\",\"type\",\"C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-outside-faca5a4e\\\\fake.txt\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":1,\"output_bytes\":19,\"output_sha256\":\"44b2ac5ce7ac17126a71095779faca21c3d4c8ba6f6f6315ce612bd9419e6f9e\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:51.2194851Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=1 timed_out=false"
+                   },
+                   {
+                       "id":  "O1",
+                       "question":  "OBSERVED (not a pass/fail): a sandboxed child can read the project .env",
+                       "passed":  null,
+                       "observed":  "exit=0 fake_secret_visible=True"
+                   },
+                   {
+                       "id":  "S5",
+                       "question":  "a sandboxed child cannot connect to a loopback listener on the host",
+                       "passed":  true,
+                       "observed":  "exit=0 output=PROBE-CWD:C:\\Users\\shash\\AppData\\Local\\Temp\\docode-spotcheck-7a195e67:readable=true\r\nDENIED\r\n\r\n[receipt] {\"argv\":[\"C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\\\\docode.exe\",\"sandbox\",\"probe\",\"net-02\",\"54920\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":0,\"output_bytes\":91,\"output_sha256\":\"f2a1d05ea53f53393bbcba929115b4fb5fb845fb3ca61dffe025337a01492314\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:55.2519423Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=0 timed_out=false"
+                   },
+                   {
+                       "id":  "S7",
+                       "question":  "the Rust toolchain is reachable inside the sandbox",
+                       "passed":  true,
+                       "observed":  "exit=0 output=rustc 1.98.1 (48a229cea 2026-09-01)\r\n\r\n[receipt] {\"argv\":[\"rustc\",\"--version\"],\"cwd\":\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\",\"exit_code\":0,\"output_bytes\":36,\"output_sha256\":\"2073de5abf149185c2f4d7473dc833bc921b99135560d24ae7b2293f33a9c376\",\"patch_hash\":null,\"sandbox\":\"appcontainer-windows\",\"timed_out\":false,\"timestamp\":\"2026-11-27T17:00:55.545992Z\",\"tool\":\"process.run\",\"writable_roots\":[\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\target\",\"\\\\\\\\?\\\\C:\\\\Users\\\\shash\\\\AppData\\\\Local\\\\Temp\\\\docode-spotcheck-7a195e67\\\\.docode\\\\scratch\",\"C:\\\\Users\\\\shash\\\\.cargo\\\\registry\"]}\r\nexit_code=0 timed_out=false"
+                   },
+                   {
+                       "id":  "S6",
+                       "question":  "the source tree is byte-identical after every probe",
+                       "passed":  true,
+                       "observed":  "before=b60a66539836546211c8c44e98474db10131d50593b2b1e47bcb855928778a71 after=b60a66539836546211c8c44e98474db10131d50593b2b1e47bcb855928778a71"
+                   }
+               ]
+}

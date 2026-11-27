@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-11-27T12:13:18.369418+00:00",
+  "generated_at_utc": "2026-11-27T17:01:30.909204+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 144,
+  "inventory_count": 145,
   "inventory": [
     {
       "path": ".claude/agents/critic.md",
@@ -87,13 +87,18 @@
     },
     {
       "path": "README.md",
-      "bytes": 14131,
-      "sha256": "4e2fcebc76acbd299a30899497c4e0010025cb6c5d42636eca9214c31b5cd83f"
+      "bytes": 14602,
+      "sha256": "1d577cc7a856d7826c3de07187ca589ad0be7d7513ab964c64f1350b71fe97b9"
     },
     {
       "path": "artifacts-sandbox/sandbox-adversarial.json",
       "bytes": 1367,
       "sha256": "a441777176f0665f343899b3b3f8a9cc6b5046fa37d5264b825cccea0ac2d557"
+    },
+    {
+      "path": "artifacts-sandbox/sandbox-spotcheck.json",
+      "bytes": 8376,
+      "sha256": "e84c6b11ff422a8e85ba9cd21f120af803568dd3b9208e66850b8e7d36c0cfef"
     },
     {
       "path": "benchmarks/tasks.json",
@@ -107,8 +112,8 @@
     },
     {
       "path": "check.ps1",
-      "bytes": 1432,
-      "sha256": "8e158e382c182d1ca690db9fc4af8e575cc5340f6b6370f9cc2bf8cc4fa1bcf6"
+      "bytes": 1716,
+      "sha256": "85e013fac5e618ca41f8284af56a8324d1f0da169f9c137cbd6695182645cbea"
     },
     {
       "path": "dist/SHA256SUMS.txt",
@@ -187,8 +192,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 4024,
-      "sha256": "0a6ea7e8785344c2d15f0788561f6abd53c1fbc8d928e380f414b19bdfba1851"
+      "bytes": 5862,
+      "sha256": "6f26b40c63117ced8e2ac934ba500d0af57f26a44cbc2e4c4ae3113ade34ecb5"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -222,8 +227,8 @@
     },
     {
       "path": "docs/SANDBOX_ACCEPTANCE_MATRIX.json",
-      "bytes": 12426,
-      "sha256": "9de8b35e428aec1652417b668b33496fc13130851ecb8fdca80cb9a8f2972c83"
+      "bytes": 12726,
+      "sha256": "243a13eb64e6801e5fd357bdb317a443401a66b5c7176f44eac8388bb38cc5a2"
     },
     {
       "path": "docs/SANDBOX_DESIGN_AND_TEST_SPEC.md",
@@ -232,8 +237,8 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 31954,
-      "sha256": "5996bdec0f540ad2849b974cc57dcd6c5e63807ea3f9d9bd2147ed2efab656c8"
+      "bytes": 32553,
+      "sha256": "5ef72f446dff3d5c5ff01e5fa156da37c2613369b932c4113884a7430f4eaf2e"
     },
     {
       "path": "docs/STRATEGY_2026-11-26.md",
@@ -277,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 17211,
-      "sha256": "4249186a1709f1454f49671314c6c75be04bf649cc6e7476c0d3fd98c4986581"
+      "bytes": 19411,
+      "sha256": "f22781202ac02c430395b4e3d363b4040f3f7a68df0dda05b2d15b0442dea93c"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 15435,
-      "sha256": "a6e6614e1732dbf882203decff6a1a51139db027703e12f0959a430f6bcba012"
+      "bytes": 16005,
+      "sha256": "70c3d1c829cd65d7be4005d03773366f4acab87615a031fd12545c912aff8081"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -312,8 +317,8 @@
     },
     {
       "path": "docs/plans/docode-beta-implementation-plan.md",
-      "bytes": 12860,
-      "sha256": "e19d3acb9ab89988825ee39661f911c49757dec4b28e7a0095050126776ef573"
+      "bytes": 12931,
+      "sha256": "b9559cf0e08c4b7c500de3e49695ff0442c360940e796afe1409a05ca34620b7"
     },
     {
       "path": "docs/product/docode-beta-product-brief.md",
@@ -322,8 +327,8 @@
     },
     {
       "path": "docs/release/docode-beta-evaluation-and-launch.md",
-      "bytes": 10653,
-      "sha256": "980eaf85be061e6cc0f802c7ded03bde538889ea3d6db447297b73b8459e578d"
+      "bytes": 10724,
+      "sha256": "b67a5bfc5a84f44646137cec7b021f8b479c37a748cc2fde3d5db0a7fd97c9fe"
     },
     {
       "path": "docs/research/2026-11-26-external-evidence.md",
@@ -357,8 +362,8 @@
     },
     {
       "path": "docs/research/docode-beta-research.md",
-      "bytes": 29282,
-      "sha256": "9c2d9379e3595d673f0628e8e560d2550b18bed404f90a642b618491479f305d"
+      "bytes": 30187,
+      "sha256": "dc48d54a7f949f93e0529f713aa21eda685e2dd481d498ff10e049b7fdbd2c7a"
     },
     {
       "path": "docs/research/docode-implementation-checklist.md",
@@ -491,14 +496,14 @@
       "sha256": "cfeae35da2b99c61fd763babf15a263c39d854ec573611665e967a75f02cc5f0"
     },
     {
-      "path": "scripts/qualify.ps1",
-      "bytes": 7495,
-      "sha256": "82f49903c6736a9c87127fc1acd87395ab6f13463c3ea29cd109bfa31145ebfb"
+      "path": "scripts/sandbox_adversarial_windows.py",
+      "bytes": 32622,
+      "sha256": "bced96f472e6ca30b0940c929b8e90ad61431ca8b97af1c972a133da79c6b98b"
     },
     {
-      "path": "scripts/sandbox_adversarial_windows.py",
-      "bytes": 26701,
-      "sha256": "7771373e2fb71c8f13ddc020d956a631b2fdb435ee633255d4a554c376c1d1c1"
+      "path": "scripts/sandbox_spotcheck.ps1",
+      "bytes": 8733,
+      "sha256": "286a88121e31e51f2917293441cfd5ae04e6efa3546b0daf7ff65cb25512eb12"
     },
     {
       "path": "scripts/static_preflight.py",
@@ -672,8 +677,8 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 37057,
-      "sha256": "79019cc9fe9998a34273cf3a6fe18a3313f59e1eb42656909f0909941641c655"
+      "bytes": 38367,
+      "sha256": "1561428ddac46a1b1d94fb3a6a9bcf4cd5d153528662d6ad7969f4f3a6416d01"
     },
     {
       "path": "src/session.rs",

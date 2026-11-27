@@ -88,7 +88,7 @@ Before publishing any benchmark, measure current behavior on all 20 tasks with t
 
 ### Windows (Phase 1)
 - Tested: windows-2022, windows-2025 (CI, 6 jobs)
-- Sandbox: 20/20 matrix PASS (verified locally, pending CI run with new code)
+- Sandbox: matrix NOT completed — 1 of 20 Windows cases executed, report `BLOCKED`; 7/7 fixture spot check (not a qualification) passes 2026-11-27
 - Status: TESTED (locally), CI pending
 
 ### Linux (Phase 2)
