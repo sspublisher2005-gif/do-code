@@ -1309,9 +1309,11 @@ pub fn usage_summary(root: &Path, mission_id: &str) -> Result<String> {
 fn completion_allowed(
     trusted_test_evidence: usize,
     test_satisfied: bool,
+    tier: evidence::EvidenceTier,
     status: &MissionStatus,
 ) -> bool {
-    trusted_test_evidence > 0
+    tier.is_trusted()
+        && trusted_test_evidence > 0
         && test_satisfied
         && (*status == MissionStatus::NeedsReview || *status == MissionStatus::Verifying)
 }
@@ -1320,6 +1322,8 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;
+    // The tier gates completion: only a qualified sandbox may satisfy it.
+    let tier = evidence::EvidenceTier::current();
     // Integrity: list() already validates manifest checksums and identity binding.
     // Check for trusted test evidence: must be kind=test_log AND verified=true.
     // verified is only set by a qualified sandbox driver (currently none exist),
@@ -1370,12 +1374,15 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     let allowed = completion_allowed(
         trusted_test_evidence,
         required_steps_passed,
+        tier,
         &mission.status,
     );
     Ok(format!(
-        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nEvidence records: {}\nTrusted test evidence (sandbox-verified): {}\nUntrusted/docoded test evidence: {}\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code has not executed project tests unless a qualified sandbox produced verified evidence. Model test plans and reviews are not execution evidence. No success claim is made.",
+        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nEvidence tier: {} ({})\nEvidence records: {}\nTrusted test evidence (sandbox-verified): {}\nUntrusted/docoded test evidence: {}\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code has not executed project tests unless a qualified sandbox produced verified evidence. Model test plans and reviews are not execution evidence. No success claim is made.",
         mission.id,
         mission.status,
+        tier.as_str(),
+        tier.meaning(),
         evidence.len(),
         trusted_test_evidence,
         docoded_or_untrusted,
@@ -1393,6 +1400,8 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;
+    // The tier gates completion: only a qualified sandbox may satisfy it.
+    let tier = evidence::EvidenceTier::current();
     let trusted_test_evidence = evidence
         .iter()
         .filter(|e| e.kind == "test_log")
@@ -1417,6 +1426,7 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
     let allowed = completion_allowed(
         trusted_test_evidence,
         required_steps_passed,
+        tier,
         &mission.status,
     );
     if !allowed {
@@ -1661,11 +1671,59 @@ mod tests {
     fn completion_requires_verified_test_not_model_review_steps() {
         // The defect this locks: agent missions never set review/security, so
         // requiring them made completion unreachable even with a verified test.
-        assert!(completion_allowed(1, true, &MissionStatus::NeedsReview));
-        assert!(completion_allowed(1, true, &MissionStatus::Verifying));
-        assert!(!completion_allowed(0, true, &MissionStatus::NeedsReview));
-        assert!(!completion_allowed(1, false, &MissionStatus::NeedsReview));
-        assert!(!completion_allowed(1, true, &MissionStatus::Completed));
+        assert!(completion_allowed(
+            1,
+            true,
+            evidence::EvidenceTier::SandboxQualified,
+            &MissionStatus::NeedsReview
+        ));
+        assert!(completion_allowed(
+            1,
+            true,
+            evidence::EvidenceTier::SandboxQualified,
+            &MissionStatus::Verifying
+        ));
+        assert!(!completion_allowed(
+            0,
+            true,
+            evidence::EvidenceTier::SandboxQualified,
+            &MissionStatus::NeedsReview
+        ));
+        assert!(!completion_allowed(
+            1,
+            false,
+            evidence::EvidenceTier::SandboxQualified,
+            &MissionStatus::NeedsReview
+        ));
+        assert!(!completion_allowed(
+            1,
+            true,
+            evidence::EvidenceTier::SandboxQualified,
+            &MissionStatus::Completed
+        ));
+    }
+
+    #[test]
+    fn a_local_unsandboxed_test_can_never_complete_a_mission() {
+        // Tier B, if it ships, records the run and labels it. It must never
+        // satisfy the gate, even with a passing test and the right status.
+        for tier in [
+            evidence::EvidenceTier::LocalUnsandboxed,
+            evidence::EvidenceTier::None,
+        ] {
+            assert!(!completion_allowed(
+                1,
+                true,
+                tier,
+                &MissionStatus::NeedsReview
+            ));
+            assert!(!completion_allowed(
+                1,
+                true,
+                tier,
+                &MissionStatus::Verifying
+            ));
+        }
     }
 
     #[test]

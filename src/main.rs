@@ -832,6 +832,7 @@ async fn run(cli: Cli) -> Result<()> {
                 unlock_tests.as_deref(),
             )
             .await?;
+            let tier = crate::evidence::EvidenceTier::current();
             if json {
                 println!(
                     "{}",
@@ -843,6 +844,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "patch_proposed": outcome.patch_preview.is_some(),
                         "unverified": outcome.unverified,
                         "tests_executed": false,
+                        "evidence_tier": tier.as_str(),
                     })
                 );
                 return Ok(());
@@ -858,6 +860,7 @@ async fn run(cli: Cli) -> Result<()> {
                     outcome.tools_called.join(", ")
                 }
             );
+            println!("Evidence tier: {} ({})", tier.as_str(), tier.meaning());
             if let Some(preview) = &outcome.patch_preview {
                 if outcome.unverified {
                     println!("\nPATCH PROPOSAL (UNVERIFIED - no test was executed)\n{preview}");

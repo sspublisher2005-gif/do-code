@@ -84,6 +84,13 @@ pub fn put(
         &stored_content,
         false,
     )?;
+    // Provenance travels with the record: a reader must be able to tell which
+    // tier produced it without trusting the current binary's state.
+    let mut metadata = metadata;
+    metadata.insert(
+        "evidenceTier".into(),
+        Value::String(EvidenceTier::current().as_str().into()),
+    );
     let manifest = EvidenceManifest {
         schema_version: EVIDENCE_VERSION,
         id: id.clone(),
@@ -267,10 +274,72 @@ fn hash(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// How much a result is worth, printed on every report and stored with every
+/// record. Only a qualified sandbox satisfies the completion gate; a local run
+/// is recorded and labelled, never counted as trusted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceTier {
+    SandboxQualified,
+    /// Local execution with no sandbox. Not implemented: the variant exists so
+    /// the label is fixed before the capability, and cannot be invented later.
+    #[allow(dead_code)]
+    LocalUnsandboxed,
+    None,
+}
+
+impl EvidenceTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SandboxQualified => "SANDBOX_QUALIFIED",
+            Self::LocalUnsandboxed => "LOCAL_UNSANDBOXED",
+            Self::None => "NONE",
+        }
+    }
+
+    /// One clause a user can read without documentation.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Self::SandboxQualified => "a qualified sandbox produced this evidence",
+            Self::LocalUnsandboxed => {
+                "ran locally with no sandbox, so it proves nothing about isolation"
+            }
+            Self::None => "no trusted test evidence exists",
+        }
+    }
+
+    /// The strongest tier this build can produce. An unqualified binary has no
+    /// sandbox evidence, so it reports NONE rather than a friendlier guess.
+    pub fn current() -> Self {
+        if crate::sandbox::is_qualified() {
+            Self::SandboxQualified
+        } else {
+            Self::None
+        }
+    }
+
+    pub fn is_trusted(self) -> bool {
+        matches!(self, Self::SandboxQualified)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn only_sandbox_qualified_evidence_is_trusted() {
+        assert!(EvidenceTier::SandboxQualified.is_trusted());
+        assert!(!EvidenceTier::LocalUnsandboxed.is_trusted());
+        assert!(!EvidenceTier::None.is_trusted());
+        assert_eq!(EvidenceTier::LocalUnsandboxed.as_str(), "LOCAL_UNSANDBOXED");
+        // The build's tier must follow the qualification record, never a wish.
+        assert_eq!(
+            EvidenceTier::current() == EvidenceTier::SandboxQualified,
+            crate::sandbox::is_qualified()
+        );
+    }
+
     #[test]
     fn evidence_is_project_bound_and_detects_content_tampering() {
         let root = tempdir().unwrap();
@@ -287,6 +356,11 @@ mod tests {
         .unwrap();
         let (loaded, content) = read(root.path(), &mission, &entry.id).unwrap();
         assert_eq!(loaded.sha256, entry.sha256);
+        assert_eq!(
+            entry.metadata.get("evidenceTier").and_then(|v| v.as_str()),
+            Some(EvidenceTier::current().as_str()),
+            "every record must carry the tier that produced it"
+        );
         assert_eq!(content, b"safe evidence");
         let binary = put(
             root.path(),

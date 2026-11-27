@@ -514,6 +514,13 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     let verify_out = String::from_utf8_lossy(&verify.stdout).to_string();
     assert!(verify_out.contains("Completion allowed: false"));
     assert!(verify_out.contains("has not executed project tests"));
+    // The tier must be visible on the real command, not only in unit tests.
+    // Presence is asserted, not the value: a qualified build legitimately prints
+    // a different tier, and that is a fact about the binary, not the code path.
+    assert!(
+        verify_out.contains("Evidence tier: "),
+        "verify must print the evidence tier: {verify_out}"
+    );
 
     let undo_preview = docode()
         .args(["--root", root_str, "undo", &mission_id, &checkpoint_id])

@@ -46,6 +46,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-016 | Approval gates + checkpoints + tamper-evident audit | HAVE | — | `patches.rs` checkpoints; `evidence.rs` |
 | A-017 | Cryptographic/SCITT action receipts | DELETED | — | no demand signal; our SHA-256 manifests suffice |
 | A-018 | "Crypto audit trail" as a marketed feature | DELETED | — | no primary source users want it |
+| A-019 | Evidence tier on every record and report (`SANDBOX_QUALIFIED` / `LOCAL_UNSANDBOXED` / `NONE`); only `SANDBOX_QUALIFIED` satisfies `completion_allowed` | PARTIAL | beta | Shipped 2026-11-27: `evidence::EvidenceTier`, stamped as `metadata.evidenceTier`, printed by `agent`, `session`, `verify`; `workflow.rs` `a_local_unsandboxed_test_can_never_complete_a_mission`. Local unsandboxed execution does not exist yet, by decision |
 
 ## B. Core loop & execution
 

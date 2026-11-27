@@ -33,8 +33,11 @@ pub async fn run(
     }
     let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
     println!("Do Code session. One task per line. /help for commands, /quit to exit.");
+    let tier = crate::evidence::EvidenceTier::current();
     println!(
-        "No test can run in this build (process.run is denied until the sandbox is qualified), so every patch is UNVERIFIED.\n"
+        "Evidence tier: {} ({}).\nNo test can run in this build (process.run is denied until the sandbox is qualified), so every patch is UNVERIFIED.\n",
+        tier.as_str(),
+        tier.meaning()
     );
 
     let stdin = std::io::stdin();

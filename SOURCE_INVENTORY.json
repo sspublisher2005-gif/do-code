@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-11-27T11:25:39.738423+00:00",
+  "generated_at_utc": "2026-11-27T12:13:18.369418+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 144,
@@ -277,13 +277,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 16050,
-      "sha256": "ac1cf5545880c477bf6d638d1ab994cb8599c0ce7d5c3fe52ac4175fcdac2cd9"
+      "bytes": 17211,
+      "sha256": "4249186a1709f1454f49671314c6c75be04bf649cc6e7476c0d3fd98c4986581"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 14999,
-      "sha256": "c8f5c633b420788ee4e48214f12ea8dcd56d85edce2427db52478bc419fd6b28"
+      "bytes": 15435,
+      "sha256": "a6e6614e1732dbf882203decff6a1a51139db027703e12f0959a430f6bcba012"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -582,8 +582,8 @@
     },
     {
       "path": "src/evidence.rs",
-      "bytes": 11420,
-      "sha256": "c2923f7baf670a3e3d4e7f34655afb8e0f76221ad644a3ef2a032c0c9874440c"
+      "bytes": 14117,
+      "sha256": "dae058af9c2699c8145de52f4981a65d760806f4a6db10d943d5bd3ed240de23"
     },
     {
       "path": "src/files.rs",
@@ -607,8 +607,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 84161,
-      "sha256": "6fab5fe89a1cace61c455b34b8f60448aa0d2043bf63365f31c740af94b80314"
+      "bytes": 84361,
+      "sha256": "6df0f6abd099362c039bb9cf6d684d088e8103d40d6d63f473c7718832858277"
     },
     {
       "path": "src/memory.rs",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 5437,
-      "sha256": "119ccb85d09220d2f58edcaf7454eecb9c8e5c8d16dc3afec118a0838709fb64"
+      "bytes": 5566,
+      "sha256": "6b8f3455e9bba067c003cd27e021ff320df1f34c2f3f7f7b5e8d0e7b4e46f1c2"
     },
     {
       "path": "src/storage.rs",
@@ -707,8 +707,8 @@
     },
     {
       "path": "src/workflow.rs",
-      "bytes": 64669,
-      "sha256": "84982bbc441a4eb86e9d41f8418a39f21e7697f63649cb7ff806a05673c3366c"
+      "bytes": 66284,
+      "sha256": "07b0f2afec544224c22ae0d168d3223e7b623bbbefa1e178f688e2fcc29e209c"
     },
     {
       "path": "src/workspace.rs",
@@ -722,8 +722,8 @@
     },
     {
       "path": "tests/cli_smoke.rs",
-      "bytes": 21873,
-      "sha256": "a115536f7b869b6fea71a94f965393b9df0ef24aafaad17cf19f04c86942d5d0"
+      "bytes": 22241,
+      "sha256": "c4ca43053f48b305c3475c877302ac6fa22a2fd70b2bd02e27085d3976d8a0bb"
     }
   ]
 }
