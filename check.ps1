@@ -20,6 +20,10 @@ Write-Host "== test (all targets; matches CI) ==" -ForegroundColor Cyan
 cargo test --all-targets --locked
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST FAILED" -ForegroundColor Red }
 
+Write-Host "== acceptance (claims must name passing tests) ==" -ForegroundColor Cyan
+& (Join-Path $PSScriptRoot "scripts\acceptance.ps1")
+if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "ACCEPTANCE FAILED" -ForegroundColor Red }
+
 if ($failed) {
     Write-Host "=== CHECK FAILED ===" -ForegroundColor Red
     exit 1

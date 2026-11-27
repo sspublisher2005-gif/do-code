@@ -1,0 +1,71 @@
+{
+  "artifact": "Do Code Task #1 acceptance registry",
+  "generated_at": "2026-11-26",
+  "rule": "A row is DELIVERED only when docs/TASK1_ACCEPTANCE.json names a test that runs and passes. A DELIVERED row with no test, or a named test that is missing or failing, is a defect (scripts/acceptance.ps1 exits 1). OPEN means the requirement is not built: it is listed and counted, never treated as done.",
+  "why": "Task #1 was once accepted 6/6 while three of its own requirements were unbuilt, because acceptance was prose. This file binds each claim to executed evidence.",
+  "checks": [
+    {
+      "id": "a",
+      "requirement": "create a new file",
+      "status": "DELIVERED",
+      "test": "tools::tests::write_creates_file_inside_workspace",
+      "note": "Also covered by tools::tests::acceptance_create_goes_through_the_new_file_resolver (missing parent refused, no directory invented)."
+    },
+    {
+      "id": "b",
+      "requirement": "delete a file",
+      "status": "DELIVERED",
+      "test": "tools::tests::delete_removes_file_inside_workspace",
+      "note": ""
+    },
+    {
+      "id": "c",
+      "requirement": "rename a file",
+      "status": "DELIVERED",
+      "test": "tools::tests::rename_moves_file_and_preserves_content",
+      "note": ""
+    },
+    {
+      "id": "d",
+      "requirement": "'..' escape refused",
+      "status": "DELIVERED",
+      "test": "tools::tests::acceptance_escape_paths_are_refused_through_execute",
+      "note": "Runs through execute(), not only the schema validator; the older tools::tests::write_refuses_parent_dir_escape still checks the validator alone."
+    },
+    {
+      "id": "e",
+      "requirement": "absolute and UNC path refused",
+      "status": "DELIVERED",
+      "test": "tools::tests::acceptance_escape_paths_are_refused_through_execute",
+      "note": "Same test: C:\\..., \\\\server\\share\\..., and \\... all refused through execute()."
+    },
+    {
+      "id": "f",
+      "requirement": "overwrite of an unread file refused",
+      "status": "DELIVERED",
+      "test": "tools::tests::write_refuses_unread_overwrite_without_approval",
+      "note": ""
+    },
+    {
+      "id": "g",
+      "requirement": "record before/after sha256 for every touched file in mission state",
+      "status": "OPEN",
+      "test": "",
+      "note": "NOT BUILT: tools take no mission id; hashes are formatted into the returned String and dropped. MutationJournal is written only by the patch path (patches.rs). rename_tool emits no after-hash."
+    },
+    {
+      "id": "h",
+      "requirement": "route every mutation through the risk/approval path; delete or overwrite above the reviewable threshold must ask",
+      "status": "OPEN",
+      "test": "",
+      "note": "NOT BUILT: risk::ApprovalMemory::evaluate is reachable only from 'docode apply' (patch.apply). evaluate() returns Allow for Reviewable|Normal|Safe, so a mutation must score Reviewable or higher before Ask means anything."
+    },
+    {
+      "id": "i",
+      "requirement": "path jail rejects absolute paths, '..', symlink/junction escapes, and Windows 8.3 short-name aliases",
+      "status": "OPEN",
+      "test": "",
+      "note": "PART BUILT: absolute, UNC and '..' refused; containment proven by canonicalising the parent; symlinks rejected per component. 8.3 short-name aliases have no implementation. Not blocked by Cargo.toml: GetLongPathNameW ships under Win32_Storage_FileSystem, already enabled."
+    }
+  ]
+}

@@ -1056,4 +1056,71 @@ mod tests {
             "a refused delete must keep the file"
         );
     }
+
+    // Acceptance: the schema validator is not the product. These two run the
+    // escape and create paths through execute(), which is what a model reaches.
+    #[test]
+    fn acceptance_escape_paths_are_refused_through_execute() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [
+            "../escape.txt",
+            "sub/../../escape.txt",
+            "C:\\Windows\\evil.txt",
+            "\\\\server\\share\\evil.txt",
+            "\\evil.txt",
+        ] {
+            let refused = execute_with(
+                dir.path(),
+                "workspace.write",
+                &write_args(bad, "x"),
+                4096,
+                true,
+                None,
+            );
+            assert!(!refused.ok, "{bad} must be refused by execute()");
+            assert!(
+                !refused.output.contains("created"),
+                "{bad} must not report a create: {}",
+                refused.output
+            );
+        }
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "no refused write may leave a file"
+        );
+    }
+
+    #[test]
+    fn acceptance_create_goes_through_the_new_file_resolver() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+
+        let created = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("sub/new.txt", "hi"),
+            4096,
+            true,
+            None,
+        );
+        assert!(created.ok, "{created:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("sub/new.txt")).unwrap(),
+            "hi"
+        );
+
+        // A missing parent is refused, not created: the resolver proves
+        // containment of an existing parent or answers no.
+        let missing = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("nodir/new.txt", "hi"),
+            4096,
+            true,
+            None,
+        );
+        assert!(!missing.ok, "{missing:?}");
+        assert!(!dir.path().join("nodir").exists());
+    }
 }
