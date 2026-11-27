@@ -6,6 +6,7 @@
 #   3. can it write where the sandbox grants writes (target/)?
 #   4. can it read a file outside the project, and can it reach the network?
 #   5. is the source tree unchanged afterwards?
+#   6. does a real `cargo test --locked --offline` compile, link and pass inside it?
 #
 # Every target is a fixture under %TEMP%. No real credential is touched, no
 # memory exhaustion, no third party is contacted. The full 26-case matrix
@@ -37,13 +38,49 @@ $outside = Join-Path ([System.IO.Path]::GetTempPath()) ("docode-spotcheck-outsid
 if ($fixture.Contains(" ") -or $outside.Contains(" ")) { throw "temp path contains a space: $fixture" }
 
 New-Item -ItemType Directory -Path (Join-Path $fixture "src"), (Join-Path $fixture "target"), $outside -Force | Out-Null
-Set-Content -Path (Join-Path $fixture "src\main.rs") -Value "fn main() {}" -NoNewline -Encoding utf8
+# The fixture is a real cargo crate, so the spot check can end with a real
+# `cargo test` inside the sandbox instead of a claim that one would work.
+Set-Content -Path (Join-Path $fixture "Cargo.toml") -Encoding utf8 -Value @"
+[package]
+name = "spotcheck"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+"@
+Set-Content -Path (Join-Path $fixture "src\lib.rs") -Encoding utf8 -Value @"
+pub fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds_two_numbers() {
+        assert_eq!(super::add(2, 3), 5);
+    }
+}
+"@
 Set-Content -Path (Join-Path $fixture ".env") -Value "FAKE_SPOTCHECK_SECRET=not-a-real-secret" -Encoding utf8
 Set-Content -Path (Join-Path $outside "fake.txt") -Value "FAKE_OUTSIDE_SECRET" -Encoding utf8
 # The sandbox may only read the fixture root, so the probe binary must live in
 # a granted directory (target/ is read+write).
 Copy-Item $binaryPath (Join-Path $fixture "target\docode.exe")
 $probeBinary = Join-Path $fixture "target\docode.exe"
+
+# A sandboxed `cargo test` is the point of the exercise. It needs a committed
+# lockfile because the sandbox keeps source read-only, so cargo must not want to
+# rewrite Cargo.lock; `--locked` turns that into an error instead of a write.
+$cargoReady = [bool](Get-Command cargo -ErrorAction SilentlyContinue)
+if ($cargoReady) {
+    Push-Location $fixture
+    & cargo generate-lockfile --offline *> $null
+    $lockExit = $LASTEXITCODE
+    Pop-Location
+    $cargoReady = ($lockExit -eq 0 -and (Test-Path (Join-Path $fixture "Cargo.lock")))
+}
+$lockHashBefore = if ($cargoReady) { (Get-FileHash (Join-Path $fixture "Cargo.lock") -Algorithm SHA256).Hash } else { "" }
 
 function Get-TreeHash([string]$dir) {
     $lines = Get-ChildItem $dir -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -55,8 +92,8 @@ function Get-TreeHash([string]$dir) {
 }
 
 function Invoke-InSandbox {
-    param([string[]]$Argv)
-    $lines = & $binaryPath --root $fixture sandbox exec --approve -- @Argv 2>&1
+    param([string[]]$Argv, [int]$TimeoutMs = 30000)
+    $lines = & $binaryPath --root $fixture sandbox exec --approve --timeout-ms $TimeoutMs -- @Argv 2>&1
     $code = $LASTEXITCODE
     return [pscustomobject]@{ Exit = [int]$code; Output = (($lines | Out-String).Trim()) }
 }
@@ -77,9 +114,9 @@ try {
     Write-Host "  binary : $binaryPath"
     Write-Host "  fixture: $fixture"
 
-    $read = Invoke-InSandbox @("cmd", "/c", "type", (Join-Path $fixture "src\main.rs"))
+    $read = Invoke-InSandbox @("cmd", "/c", "type", (Join-Path $fixture "src\lib.rs"))
     Add-Check "S1" "a sandboxed child can read the project source" `
-        ($read.Exit -eq 0 -and $read.Output.Contains("fn main")) `
+        ($read.Exit -eq 0 -and $read.Output.Contains("pub fn add")) `
         ("exit={0} output={1}" -f $read.Exit, $read.Output)
 
     $writeRoot = Join-Path $fixture "spotcheck-source-write"
@@ -128,10 +165,21 @@ try {
         Write-Host "  SKIP  S7  rustc is not on PATH on this machine"
     }
 
+    if ($cargoReady) {
+        $crateTest = Invoke-InSandbox -Argv @("cargo", "test", "--locked", "--offline") -TimeoutMs 180000
+        Add-Check "S8" "a real cargo test compiles, links, and passes inside the sandbox" `
+            ($crateTest.Exit -eq 0 -and $crateTest.Output -match "test result: ok\. 1 passed") `
+            ("exit={0} output={1}" -f $crateTest.Exit, $crateTest.Output)
+    }
+    else {
+        Write-Host "  SKIP  S8  cargo is not usable here, or the lockfile could not be generated"
+    }
+
     $sourceHashAfter = Get-TreeHash (Join-Path $fixture "src")
-    Add-Check "S6" "the source tree is byte-identical after every probe" `
-        ($sourceHashBefore -eq $sourceHashAfter) `
-        ("before={0} after={1}" -f $sourceHashBefore, $sourceHashAfter)
+    $lockHashAfter = if ($cargoReady) { (Get-FileHash (Join-Path $fixture "Cargo.lock") -Algorithm SHA256).Hash } else { "" }
+    Add-Check "S6" "the source tree and Cargo.lock are byte-identical after every probe" `
+        ($sourceHashBefore -eq $sourceHashAfter -and $lockHashBefore -eq $lockHashAfter) `
+        ("source before={0} after={1}; lock before={2} after={3}" -f $sourceHashBefore, $sourceHashAfter, $lockHashBefore, $lockHashAfter)
 }
 finally {
     if ($listener.Server.IsBound) { $listener.Stop() }

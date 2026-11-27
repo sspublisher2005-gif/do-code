@@ -7,6 +7,16 @@
 
 > **2026-11-25 correction (append-only):** the "CI GREEN on all 6 jobs" line above is **stale and contradicted**. GitHub Actions run 45243293183 (2026-11-23) is red on all 8 legs; local `cargo test --all-targets --locked` reproduced the failure at `tests/agent_loop.rs:177` (stale fixture expected a proposal after a policy-denied `process.run`). The fixture is now rewritten to assert fail-closed behavior and `check.ps1` runs both integration binaries. Current HEAD is not pushed, so CI status for HEAD is UNVERIFIED. The rest of the paragraph (sandbox 20/20 local, process.run behind qualification, repair loop, routing, outline) was not re-measured in this correction.
 
+## 2026-11-28 — a sandboxed `cargo test` runs (fixture spot check, not a qualification)
+
+Previously recorded here as impossible: `link.exe` failed with `LNK1181: cannot open input file 'kernel32.lib'`. The cause was not a denied read - the sandbox can read the toolset - but the child environment: inside the AppContainer `rustc` discovers neither the linker nor its libraries, and the code depended on the host PATH already containing MSVC.
+
+`src/sandbox.rs` now discovers the toolset itself (Visual Studio install layout under `Program Files`, then `VCToolsInstallDir`, then PATH), appends the linker directory to the child's `PATH`, and sets `LIB` to the MSVC and Windows SDK `lib\<arch>` directories when the host does not already provide `LIB`. A Developer Prompt's own `LIB`/`PATH` pass through untouched.
+
+Measured with `scripts/sandbox_spotcheck.ps1` (8/8) from a shell with **no MSVC on PATH and no `LIB` set**: S8 ran `cargo test --locked --offline` inside the AppContainer on a fixture crate and got `test result: ok. 1 passed` (compile 15.09 s, linked test binary executed, exit 0). S6 confirms the source tree and `Cargo.lock` are byte-identical afterwards. Contract: `--locked --offline` with a committed `Cargo.lock`, because the project root stays read-only and the network is denied.
+
+This remains a fixture spot check stamped `not_a_qualification`. The 20-case Windows matrix has not been run against a release binary, no qualification record exists, and `process.run` stays denied.
+
 ## 2026-11-23 update — M1 complete: sandbox qualification + process.run + repair loop
 
 **Windows sandbox: 20/20 applicable cases PASS.** The matrix now covers FS-01..05, NET-01/02, ENV-01, PROC-01/02, RES-01, CMD-01, LOG-01, LIFE-01, WIN-01/02/03, EXEC-01, PKG-01. `is_qualified()` is evidence-driven: it reads a binary-bound qualification record (status QUALIFIED, all 20 cases passed) and stays false otherwise. CI gate now requires WINDOWS_QUALIFIED and retains the qualification record as an artifact.

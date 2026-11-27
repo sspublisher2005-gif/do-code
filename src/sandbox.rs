@@ -205,6 +205,160 @@ mod windows_impl {
         Ok(sid)
     }
 
+    /// The child of `path` below the first ancestor named `marker`.
+    /// `...\VC\Tools\MSVC\14.44\bin\Hostx64\x64` + "MSVC" -> `...\14.44.35207`.
+    fn child_directory_below(path: &std::path::Path, marker: &str) -> Option<std::path::PathBuf> {
+        let parts: Vec<&std::path::Path> = path.ancestors().collect();
+        for (index, ancestor) in parts.iter().enumerate() {
+            let Some(name) = ancestor.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !name.eq_ignore_ascii_case(marker) {
+                continue;
+            }
+            return index
+                .checked_sub(1)
+                .and_then(|child| parts.get(child))
+                .map(|path| path.to_path_buf());
+        }
+        None
+    }
+
+    /// The subdirectory whose name is the highest dotted-numeric version, e.g.
+    /// the newest `14.44.35207` under `VC\Tools\MSVC`. Non-numeric names such as
+    /// `Current` are ignored.
+    fn newest_directory(parent: &std::path::Path) -> Option<std::path::PathBuf> {
+        fn version(path: &std::path::Path) -> Option<Vec<u64>> {
+            let name = path.file_name()?.to_str()?;
+            name.split('.')
+                .map(|part| part.parse::<u64>().ok())
+                .collect::<Option<Vec<u64>>>()
+        }
+        std::fs::read_dir(parent)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .filter_map(|path| version(&path).map(|version| (version, path)))
+            .max_by(|left, right| left.0.cmp(&right.0))
+            .map(|(_, path)| path)
+    }
+
+    /// The MSVC linker directory and the library directories it needs. Both are
+    /// read-only inputs; only the child's PATH and LIB have to name them.
+    struct Toolchain {
+        linker_dir: std::path::PathBuf,
+        libraries: Vec<std::path::PathBuf>,
+    }
+
+    fn program_files_roots() -> Vec<std::path::PathBuf> {
+        ["ProgramFiles(x86)", "ProgramFiles"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_dir())
+            .collect()
+    }
+
+    /// Toolset directories (`...\VC\Tools\MSVC\<ver>`) found without a Developer
+    /// Prompt: the install layout under Program Files first, then
+    /// `VCToolsInstallDir`, then PATH (a Developer Prompt puts the linker's own
+    /// directory there).
+    fn msvc_toolsets() -> Vec<std::path::PathBuf> {
+        let mut toolsets: Vec<std::path::PathBuf> = Vec::new();
+        for root in program_files_roots() {
+            let visual_studio = root.join("Microsoft Visual Studio");
+            let Some(year) = newest_directory(&visual_studio) else {
+                continue;
+            };
+            let Ok(editions) = std::fs::read_dir(year) else {
+                continue;
+            };
+            for edition in editions.flatten() {
+                let msvc = edition.path().join("VC").join("Tools").join("MSVC");
+                if let Some(toolset) = newest_directory(&msvc) {
+                    toolsets.push(toolset);
+                }
+            }
+        }
+        if let Some(value) = std::env::var_os("VCToolsInstallDir") {
+            toolsets.push(std::path::PathBuf::from(value));
+        }
+        if let Some(path) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path) {
+                if let Some(toolset) = child_directory_below(&dir, "MSVC") {
+                    toolsets.push(toolset);
+                }
+            }
+        }
+        let mut unique: Vec<std::path::PathBuf> = Vec::new();
+        for toolset in toolsets {
+            if !unique.contains(&toolset) {
+                unique.push(toolset);
+            }
+        }
+        unique
+    }
+
+    fn windows_sdk_roots() -> Vec<std::path::PathBuf> {
+        let mut roots: Vec<std::path::PathBuf> = Vec::new();
+        if let Some(value) = std::env::var_os("WindowsSdkDir") {
+            roots.push(std::path::PathBuf::from(value));
+        }
+        for root in program_files_roots() {
+            let sdk = root.join("Windows Kits").join("10");
+            if sdk.is_dir() {
+                roots.push(sdk);
+            }
+        }
+        roots
+    }
+
+    /// Inside the AppContainer `rustc` discovers neither the MSVC linker nor its
+    /// libraries, so the child needs the linker directory on PATH and the
+    /// MSVC/Windows SDK lib directories in LIB. Without this a sandboxed
+    /// `cargo test` fails with "linker `link.exe` not found" or
+    /// "LNK1181: cannot open input file 'kernel32.lib'".
+    fn find_toolchain() -> Option<Toolchain> {
+        let arch = if cfg!(target_arch = "x86_64") {
+            "x64"
+        } else {
+            "x86"
+        };
+        let host = if cfg!(target_arch = "x86_64") {
+            "Hostx64"
+        } else {
+            "Hostx86"
+        };
+        let mut linker_dir = None;
+        let mut libraries: Vec<std::path::PathBuf> = Vec::new();
+        for toolset in msvc_toolsets() {
+            let bin = toolset.join("bin").join(host).join(arch);
+            let lib = toolset.join("lib").join(arch);
+            if linker_dir.is_none() && bin.join("link.exe").is_file() && lib.is_dir() {
+                linker_dir = Some(bin);
+                libraries.push(lib);
+            }
+        }
+        let linker_dir = linker_dir?;
+        for sdk in windows_sdk_roots() {
+            let Some(version) = newest_directory(&sdk.join("Lib")) else {
+                continue;
+            };
+            for part in ["um", "ucrt"] {
+                let lib = version.join(part).join(arch);
+                if lib.is_dir() {
+                    libraries.push(lib);
+                }
+            }
+            break;
+        }
+        Some(Toolchain {
+            linker_dir,
+            libraries,
+        })
+    }
+
     /// Sanitized environment block for the child: "KEY=VALUE" pairs, each
     /// null-terminated, list terminated by an extra null. Allowlist only:
     /// SystemRoot/TEMP/TMP/SystemDrive + runtime essentials that AppContainer
@@ -229,13 +383,32 @@ mod windows_impl {
             "APPDATA",
             "PSModulePath",
             "PATH",
+            // A Developer Prompt supplies these; they name the compiler and
+            // linker toolset, so the linker must receive them untouched.
+            "LIB",
+            "INCLUDE",
+            "VCToolsInstallDir",
+            "VCINSTALLDIR",
+            "VSINSTALLDIR",
+            "WindowsSdkDir",
+            "WindowsSDKVersion",
         ];
         let mut block: Vec<u16> = Vec::new();
+        let toolchain = find_toolchain();
         for key in ALLOWLIST {
             if let Ok(value) = std::env::var(key) {
                 if crate::redaction::redact(&value) != value {
                     continue;
                 }
+                let value = match (*key, &toolchain) {
+                    ("PATH", Some(toolchain)) if value.is_empty() => {
+                        toolchain.linker_dir.display().to_string()
+                    }
+                    ("PATH", Some(toolchain)) => {
+                        format!("{value};{}", toolchain.linker_dir.display())
+                    }
+                    _ => value,
+                };
                 block.extend(format!("{key}={value}").encode_utf16());
                 block.push(0);
             }
@@ -248,7 +421,26 @@ mod windows_impl {
         let ws_line = format!("DOCODE_WORKSPACE={}", workspace.display());
         block.extend(ws_line.encode_utf16());
         block.push(0);
-        // In-sandbox marker so the hidden `docode sandbox probe` subcommand
+        // A Developer Prompt already exported LIB; that value passed through
+        // above and must not be replaced. Otherwise name the discovered
+        // libraries, because `rustc` adds no /LIBPATH inside the AppContainer.
+        if std::env::var_os("LIB").is_none() {
+            let libraries = toolchain
+                .as_ref()
+                .map(|toolchain| {
+                    toolchain
+                        .libraries
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(";")
+                })
+                .unwrap_or_default();
+            if !libraries.is_empty() {
+                block.extend(format!("LIB={libraries}").encode_utf16());
+                block.push(0);
+            }
+        } // In-sandbox marker so the hidden `docode sandbox probe` subcommand
         // can distinguish "running inside the AppContainer" from
         // "an end user invoked it on their machine".
         block.extend("DOCODE_PROBE_VIA_SANDBOX=1".encode_utf16());
@@ -877,6 +1069,59 @@ mod windows_impl {
         }
         let captured = reader.join().unwrap_or_default();
         Ok((exit_code, timed_out, captured))
+    }
+
+    #[cfg(test)]
+    mod discovery_tests {
+        use super::{child_directory_below, newest_directory};
+        use std::path::{Path, PathBuf};
+
+        #[test]
+        fn picks_the_newest_dotted_version_and_ignores_names() {
+            let dir = tempfile::tempdir().unwrap();
+            for name in ["14.9.1", "14.44.35207", "Current", "14.40.0"] {
+                std::fs::create_dir(dir.path().join(name)).unwrap();
+            }
+            assert_eq!(
+                newest_directory(dir.path()),
+                Some(dir.path().join("14.44.35207"))
+            );
+        }
+
+        #[test]
+        fn finds_the_msvc_toolset_root() {
+            let link = Path::new(
+                r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64",
+            );
+            assert_eq!(
+                child_directory_below(link, "MSVC"),
+                Some(PathBuf::from(
+                    r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207"
+                ))
+            );
+        }
+
+        #[test]
+        fn finds_the_windows_sdk_root_and_version() {
+            let bin = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64");
+            assert_eq!(
+                child_directory_below(bin, "Windows Kits"),
+                Some(PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10"))
+            );
+            assert_eq!(
+                child_directory_below(bin, "bin")
+                    .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned())),
+                Some("10.0.26100.0".to_string())
+            );
+        }
+
+        #[test]
+        fn ignores_paths_without_the_marker() {
+            assert_eq!(
+                child_directory_below(Path::new(r"C:\Windows\system32"), "MSVC"),
+                None
+            );
+        }
     }
 }
 

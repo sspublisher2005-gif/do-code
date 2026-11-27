@@ -43,7 +43,7 @@ Each line is checkable.
     holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
     matches the raw request and would be the weak point on an 8.3-enabled volume.
 
-## Sandbox: measured 2026-11-27 (fixture spot check, not a qualification)
+## Sandbox: measured 2026-11-28 (fixture spot check, not a qualification)
 
 - **A write grant could be silently dropped.** `target/` inherits the recursive read-only ACE granted
   to the project root, and `grant_container_access` used to skip any path where the container SID
@@ -54,10 +54,14 @@ Each line is checkable.
   project root, which is read-only by design (observed: `failed to write ...\Cargo.lock, os error 5`).
   The supported form is `cargo test --locked --offline` with a committed `Cargo.lock`; `--locked`
   turns the conflict into a loud error instead of a source mutation.
-- **A sandboxed build still cannot link on this machine.** With toolchain reads granted for
-  `~/.rustup`, `rustc --version` works and `cargo` compiles, but `link.exe` cannot open
-  `kernel32.lib` (LNK1181) because the MSVC and Windows SDK library directories are not granted.
-  Consequence: compile yes, link/test-binary no.
+- **A sandboxed build links only when the toolchain is discoverable.** Inside the AppContainer
+  `rustc` finds neither `link.exe` nor the MSVC/Windows SDK libraries, so the sandbox now discovers
+  the toolset from the Visual Studio install layout, `VCToolsInstallDir`, or PATH, and exports the
+  linker directory on `PATH` and the library directories in `LIB` for the child. Measured: a
+  sandboxed `cargo test --locked --offline` compiled, linked, and passed on a fixture from a shell
+  with no MSVC on PATH and no `LIB` set (spot check S8, 2026-11-28). If Visual Studio with the C++
+  workload is absent, the link still fails - that is a missing toolchain, not a sandbox denial.
+  Fallback: a Developer Prompt's own `LIB`/`PATH` are passed through untouched.
 - **Network is deny-all with no allowlist**, so `cargo fetch` cannot work; only vendored or offline
   builds are possible in the sandbox today.
 - **The project's own `.env` is readable inside the sandbox** (observed with a fake secret). The

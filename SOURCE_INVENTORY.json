@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-11-27T17:01:30.909204+00:00",
+  "generated_at_utc": "2026-11-27T19:01:19.547148+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 145,
@@ -87,8 +87,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 14602,
-      "sha256": "1d577cc7a856d7826c3de07187ca589ad0be7d7513ab964c64f1350b71fe97b9"
+      "bytes": 14724,
+      "sha256": "7c4ccaf4b1a2bd02c3e877c7ed61d5f614507e97d508c331774b940dfabb2be8"
     },
     {
       "path": "artifacts-sandbox/sandbox-adversarial.json",
@@ -97,8 +97,8 @@
     },
     {
       "path": "artifacts-sandbox/sandbox-spotcheck.json",
-      "bytes": 8376,
-      "sha256": "e84c6b11ff422a8e85ba9cd21f120af803568dd3b9208e66850b8e7d36c0cfef"
+      "bytes": 10369,
+      "sha256": "b5a012eebd140ceb7a005707b436277670ed04f8a53bb0521fac45a3ef26f567"
     },
     {
       "path": "benchmarks/tasks.json",
@@ -192,8 +192,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 5862,
-      "sha256": "6f26b40c63117ced8e2ac934ba500d0af57f26a44cbc2e4c4ae3113ade34ecb5"
+      "bytes": 6297,
+      "sha256": "01a5ea912207e8d468a0d304b0dcd20d3ad9f313be1595d3afc3bd7ded538e7e"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -237,8 +237,8 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 32553,
-      "sha256": "5ef72f446dff3d5c5ff01e5fa156da37c2613369b932c4113884a7430f4eaf2e"
+      "bytes": 34057,
+      "sha256": "3a8efa59cc86628e5767b26e48b53e71bb51d8cebf1dfbe3f46eb9bae7f3f696"
     },
     {
       "path": "docs/STRATEGY_2026-11-26.md",
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 19411,
-      "sha256": "f22781202ac02c430395b4e3d363b4040f3f7a68df0dda05b2d15b0442dea93c"
+      "bytes": 20770,
+      "sha256": "ee585e84dfc5d1eaba0c185534ba6821ade19ad2fb9378c0c4687e6a321d5bdf"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 16005,
-      "sha256": "70c3d1c829cd65d7be4005d03773366f4acab87615a031fd12545c912aff8081"
+      "bytes": 16170,
+      "sha256": "6f653743fb5f691ac7f6e78e956372c272b594c70fca464802993f431ae58e0e"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -502,8 +502,8 @@
     },
     {
       "path": "scripts/sandbox_spotcheck.ps1",
-      "bytes": 8733,
-      "sha256": "286a88121e31e51f2917293441cfd5ae04e6efa3546b0daf7ff65cb25512eb12"
+      "bytes": 10756,
+      "sha256": "30e5103e841fe4fb331546c4842625436c8b9e7730f007c8d55354dd7417d6e9"
     },
     {
       "path": "scripts/static_preflight.py",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 38367,
-      "sha256": "1561428ddac46a1b1d94fb3a6a9bcf4cd5d153528662d6ad7969f4f3a6416d01"
+      "bytes": 47796,
+      "sha256": "fe64718d565db0c18dc75112cb26958dee8255d180df587fa3461dfd7599faea"
     },
     {
       "path": "src/session.rs",
