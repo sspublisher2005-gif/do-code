@@ -65,7 +65,14 @@
       "requirement": "path jail rejects absolute paths, '..', symlink/junction escapes, and Windows 8.3 short-name aliases",
       "status": "OPEN",
       "test": "",
-      "note": "PART BUILT: absolute, UNC and '..' refused; containment proven by canonicalising the parent; symlinks rejected per component. 8.3 short-name aliases have no implementation. Not blocked by Cargo.toml: GetLongPathNameW ships under Win32_Storage_FileSystem, already enabled."
+      "note": "PART BUILT: absolute, UNC and '..' refused; containment proven by canonicalising the parent; symlinks rejected per component. 8.3 short-name aliases have no implementation and cannot be tested on this host: 8.3 name generation is disabled on C: (dir /x shows no short name; fsutil 8dot3name query needs admin). Not blocked by Cargo.toml: GetLongPathNameW ships under Win32_Storage_FileSystem, already enabled."
+    },
+    {
+      "id": "i2",
+      "requirement": "Windows alternate data stream (file:stream) refused",
+      "status": "DELIVERED",
+      "test": "tools::tests::acceptance_win32_name_variants_do_not_bypass_the_sensitive_floor",
+      "note": "Found while auditing (i): '.env::$DATA' read .env through its default stream before this fix. ':' is now refused on Windows in both resolvers. Trailing dot and space are refused as NotFound because Rust opens verbatim paths literally, so the name floor is not reached."
     }
   ]
 }

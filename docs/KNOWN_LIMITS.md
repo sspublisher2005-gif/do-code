@@ -37,16 +37,21 @@ Each line is checkable.
     `--unlock-tests <reason>`. It cannot stop a human, another program, a hardlink to a test outside
     the repo, or a future qualified `process.run` - a shell can rewrite any file. `docode run` has no
     unlock flag, so it can never apply a patch that touches tests.
+13. **Windows 8.3 short names are unimplemented and untested.** `file:stream` alternate data streams
+    are refused as of 2026-11-27, but a short alias such as `TESTS~1` has no explicit handling. It
+    could not be tested on this machine: 8.3 name generation is disabled on C:. Containment still
+    holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
+    matches the raw request and would be the weak point on an 8.3-enabled volume.
 
 ## What was never tested here
 
-13. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
+14. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
     scripted and the scripts were run, but not on a fresh host.
-14. Any OS other than Windows for the sandbox path.
-15. A repository larger than a few hundred files, or a task that needs more than one file changed.
-16. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
+15. Any OS other than Windows for the sandbox path.
+16. A repository larger than a few hundred files, or a task that needs more than one file changed.
+17. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
     `.docode/` open.
-17. Real users. There are none yet.
+18. Real users. There are none yet.
 
 ## The one sentence this build can defend
 

@@ -1092,6 +1092,47 @@ mod tests {
     }
 
     #[test]
+    fn acceptance_win32_name_variants_do_not_bypass_the_sensitive_floor() {
+        // Windows strips a trailing dot or space from a file name, so ".env "
+        // opens ".env". The sensitive-name floor matches the raw request, so
+        // this must be refused after normalisation, not silently allowed.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".env"), "SECRET=1\n").unwrap();
+        for variant in [".env ", ".env.", "./.env ", ".env::$DATA"] {
+            let refused = execute_with(
+                dir.path(),
+                "workspace.read",
+                &serde_json::json!({"path": variant}),
+                4096,
+                false,
+                None,
+            );
+            assert!(!refused.ok, "{variant:?} must not read .env: {refused:?}");
+            assert!(
+                !refused.output.contains("SECRET"),
+                "{variant:?} leaked the file body: {}",
+                refused.output
+            );
+        }
+        // Only the stream syntax reaches the file through a verbatim path; the
+        // others are NotFound because Rust opens `\\?\` paths literally. The
+        // stream case was a real read of .env before it was refused by policy.
+        let stream = execute_with(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": ".env::$DATA"}),
+            4096,
+            false,
+            None,
+        );
+        assert_eq!(
+            stream.error_code.as_deref(),
+            Some("safety_denied"),
+            "{stream:?}"
+        );
+    }
+
+    #[test]
     fn acceptance_create_goes_through_the_new_file_resolver() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("sub")).unwrap();

@@ -198,6 +198,7 @@ pub fn resolve_new_workspace_file(root: &Path, requested: &str) -> Result<PathBu
     if requested.contains('\0') {
         return Err(DocodeError::Safety("path contains a NUL byte.".into()));
     }
+    reject_alt_data_stream(requested)?;
     if Path::new(requested).is_absolute()
         || requested.starts_with('\\')
         || requested.as_bytes().get(1) == Some(&b':')
@@ -372,6 +373,19 @@ pub fn search(
     Ok(found)
 }
 
+/// Windows treats `name:stream` as an alternate data stream, which reads the
+/// default file the sensitive-name floor just refused (`.env::$DATA`). Refuse
+/// the syntax outright on Windows; ':' is a legal file-name byte elsewhere.
+fn reject_alt_data_stream(requested: &str) -> Result<()> {
+    if cfg!(windows) && requested.contains(':') {
+        return Err(DocodeError::Safety(
+            "':' is not allowed in a workspace path (drive syntax or alternate data stream)."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn is_sensitive_path(requested: &str) -> bool {
     requested
         .split(['/', '\\'])
@@ -438,6 +452,7 @@ fn resolve_existing(root: &Path, requested: &str, expected: Expected) -> Result<
     if requested.contains('\0') {
         return Err(DocodeError::Safety("path contains a NUL byte.".into()));
     }
+    reject_alt_data_stream(requested)?;
     if Path::new(requested).is_absolute()
         || requested.starts_with('\\')
         || requested.as_bytes().get(1) == Some(&b':')
