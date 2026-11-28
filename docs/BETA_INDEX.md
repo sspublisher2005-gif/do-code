@@ -8,6 +8,7 @@
 
 | Document | Path | Purpose |
 |----------|------|---------|
+| **Total beta plan (current, 2026-11-29)** | docs/plans/docode-beta-total-plan.md | Beta definition and exit criteria, per-axis competitive position, agent behaviour, P0-P7 with gates, tester program, founder decisions |
 | Research report | docs/research/docode-beta-research.md | Repo audit, competitor matrix, user pain points, evidence table, uncertainties |
 | Product brief | docs/product/docode-beta-product-brief.md | Target segment, positioning, beta scope, exclusions, success metrics, risks |
 | Technical + TUI design | docs/architecture/docode-beta-design.md | Architecture assessment, tool loop, permissions, TUI, failure/recovery, security, context, cross-platform, model strategy, testing, unresolved decisions |
