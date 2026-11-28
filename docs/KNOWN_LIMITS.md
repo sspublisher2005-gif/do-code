@@ -70,6 +70,21 @@ Each line is checkable.
 - **`~/.cargo` is not granted read**; only `registry` and `git` are writable. A private cargo
   `config.toml` in that directory is therefore invisible to a sandboxed build.
 
+## Mutation approval: measured 2026-11-28
+
+- **An approval is per action kind, not per file.** `docode approvals allow workspace.delete` lets a
+  later tool call delete any file the file tools can reach in that project, and
+  `workspace.overwrite` lets it replace any file it has read. This is deliberate - a per-file
+  approval cannot be granted from inside a non-interactive tool call - but it is coarser than the
+  patch path, where `docode apply` approves one mission's diff. Narrow it by removing the approval
+  (`docode approvals remove workspace.delete`) and going through a patch proposal instead.
+- **A tool mutation has no checkpoint.** The journal records `reversible: false`; `docode undo`
+  restores patch checkpoints, not tool writes. The before-hash is in the journal, but restoring the
+  bytes is a manual act.
+- **Mutations reach the journal only when the caller supplies a mission.** `agent` and `session` do;
+  a direct `tools::execute*` call in code or a test passes no context and writes nothing. The patch
+  path keeps its own journal.
+
 ## What was never tested here
 
 14. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
