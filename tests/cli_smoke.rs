@@ -355,6 +355,12 @@ fn spawn_fixture_server(
             // delay or disturb the next response.
             thread::spawn(move || {
                 let mut stream = stream;
+                // Windows hands the accepted socket the listener's non-blocking
+                // mode. Without this the read below returns WouldBlock, the
+                // fixture answers before the request body arrives, and the
+                // client's upload fails with "connection closed before message
+                // completed" instead of seeing the 429 (a real 1-in-4 flake).
+                let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                 let mut received: Vec<u8> = Vec::new();
                 let mut expected: Option<usize> = None;
@@ -651,5 +657,51 @@ fn sandbox_self_test_reports_a_real_sandboxed_launch() {
     assert!(
         stdout.contains("NOT a qualification"),
         "self-test must not imply qualification: {stdout}"
+    );
+}
+
+/// `approvals allow` is the only way to grant a mutation the risk engine scores
+/// as "ask" (delete / overwrite), so the command must persist and be listable.
+#[test]
+fn approvals_allow_persists_a_project_approval() {
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+
+    let allow = docode()
+        .args(["--root", root_str, "approvals", "allow", "workspace.delete"])
+        .output()
+        .unwrap();
+    assert!(
+        allow.status.success(),
+        "{}",
+        String::from_utf8_lossy(&allow.stderr)
+    );
+
+    let show = docode()
+        .args(["--root", root_str, "approvals", "show"])
+        .output()
+        .unwrap();
+    let listing = String::from_utf8_lossy(&show.stdout);
+    assert!(listing.contains("workspace.delete"), "{listing}");
+
+    let remove = docode()
+        .args([
+            "--root",
+            root_str,
+            "approvals",
+            "remove",
+            "workspace.delete",
+        ])
+        .output()
+        .unwrap();
+    assert!(remove.status.success());
+
+    let after = docode()
+        .args(["--root", root_str, "approvals", "show"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&after.stdout).contains("No remembered approvals"),
+        "remove must forget the approval"
     );
 }

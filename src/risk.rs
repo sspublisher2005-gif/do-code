@@ -110,6 +110,31 @@ pub fn score_command(command: &str) -> RiskAssessment {
     }
 }
 
+/// Score a workspace mutation. Deleting a file and overwriting existing content
+/// both ask (risk 2); creating a new file and renaming one are ordinary local
+/// work (risk 1). Deterministic, no I/O, so a tool call can be scored before it
+/// touches the disk.
+pub fn score_mutation(kind: &str) -> RiskAssessment {
+    match kind {
+        "delete" => RiskAssessment {
+            risk: Risk::Reviewable,
+            reason: "deletes a file from the project".into(),
+        },
+        "overwrite" => RiskAssessment {
+            risk: Risk::Reviewable,
+            reason: "replaces the existing content of a file".into(),
+        },
+        "rename" => RiskAssessment {
+            risk: Risk::Normal,
+            reason: "renames a project-local file".into(),
+        },
+        _ => RiskAssessment {
+            risk: Risk::Normal,
+            reason: "creates a new project-local file".into(),
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalScope {
@@ -213,6 +238,16 @@ impl ApprovalMemory {
 
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
         serde_json::from_slice(bytes).map_err(|e| DocodeError::Message(e.to_string()))
+    }
+
+    /// Load the project's approval memory (`.docode/approvals.json`). A missing
+    /// file means nothing has been approved yet.
+    pub fn load(root: &std::path::Path) -> Result<Self> {
+        let path = crate::storage::ensure_project_home(root)?.join("approvals.json");
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        Self::from_json(&crate::storage::read_bounded_regular(&path, 1024 * 1024)?)
     }
 }
 

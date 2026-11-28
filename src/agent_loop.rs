@@ -257,6 +257,9 @@ pub async fn agent_with(
     // model is never told about a tool whose policy differs.
     let process_run_qualified = crate::sandbox::is_qualified();
     let system_prompt = agent_system(process_run_qualified, allow_writes, unlock_tests.is_some());
+    // Approvals are read once: a mutation the risk engine scores as "ask" is
+    // refused unless the user remembered it with `docode approvals allow`.
+    let approvals = crate::risk::ApprovalMemory::load(&root)?;
     let mut tools_called: Vec<String> = Vec::new();
     let mut transcript = String::new();
     let mut model_requests = 0usize;
@@ -390,6 +393,11 @@ pub async fn agent_with(
                         loaded.config.limits.max_read_bytes,
                         allow_writes,
                         unlock_tests,
+                        Some(&tools::MutationContext {
+                            mission_id: &mission_id,
+                            agent: "agent",
+                            approvals: &approvals,
+                        }),
                     );
                     for ((call_name, _), result) in approved.into_iter().zip(results) {
                         audit::append(

@@ -210,13 +210,22 @@ pub fn execute_batch(
     max_read_bytes: u64,
     allow_writes: bool,
     unlock_tests: Option<&str>,
+    mutation: Option<&MutationContext>,
 ) -> Vec<ToolResult> {
     let read_only = is_read_only_tool;
     if parallel <= 1 || calls.len() < 2 || !calls.iter().all(|(name, _)| read_only(name)) {
         return calls
             .iter()
             .map(|(name, args)| {
-                execute_with(root, name, args, max_read_bytes, allow_writes, unlock_tests)
+                execute_with(
+                    root,
+                    name,
+                    args,
+                    max_read_bytes,
+                    allow_writes,
+                    unlock_tests,
+                    mutation,
+                )
             })
             .collect();
     }
@@ -235,6 +244,7 @@ pub fn execute_batch(
                             max_read_bytes,
                             allow_writes,
                             unlock_tests,
+                            mutation,
                         )
                     })
                 })
@@ -278,7 +288,7 @@ pub fn execute(
     _max_read_bytes: u64,
     allow_writes: bool,
 ) -> ToolResult {
-    execute_with(root, name, args, _max_read_bytes, allow_writes, None)
+    execute_with(root, name, args, _max_read_bytes, allow_writes, None, None)
 }
 
 pub fn execute_with(
@@ -288,6 +298,7 @@ pub fn execute_with(
     _max_read_bytes: u64,
     allow_writes: bool,
     unlock_tests: Option<&str>,
+    mutation: Option<&MutationContext>,
 ) -> ToolResult {
     let started = std::time::Instant::now();
     if tool_policy(name) != ToolPolicy::Execute {
@@ -353,15 +364,20 @@ pub fn execute_with(
                     args["path"].as_str().unwrap_or(""),
                     args["content"].as_str().unwrap_or(""),
                     unlock_tests,
+                    mutation,
                 ),
-                "workspace.delete" => {
-                    delete_tool(root, args["path"].as_str().unwrap_or(""), unlock_tests)
-                }
+                "workspace.delete" => delete_tool(
+                    root,
+                    args["path"].as_str().unwrap_or(""),
+                    unlock_tests,
+                    mutation,
+                ),
                 _ => rename_tool(
                     root,
                     args["path"].as_str().unwrap_or(""),
                     args["new_path"].as_str().unwrap_or(""),
                     unlock_tests,
+                    mutation,
                 ),
             }
         }
@@ -436,7 +452,10 @@ pub fn execute_with(
             let code = match &error {
                 // A refused mutation names its reason; keep it distinguishable
                 // from a disk error so a caller (and a test) can tell them apart.
-                DocodeError::Safety(text) if text.contains("was not read in this session") => {
+                DocodeError::Safety(text)
+                    if text.contains("was not read in this session")
+                        || text.contains("approval required:") =>
+                {
                     "approval_required"
                 }
                 DocodeError::Safety(text) if text.contains("Tests are locked") => "tests_locked",
@@ -449,6 +468,82 @@ pub fn execute_with(
     }
 }
 
+/// Who is mutating the workspace. Supplied by the caller that knows the
+/// mission, so a mutation can be scored, approved and journaled. `None` is for
+/// callers without a mission: the patch path records its own checkpoint and
+/// journal entries, and file-tool tests do not need one.
+pub struct MutationContext<'a> {
+    pub mission_id: &'a str,
+    pub agent: &'a str,
+    pub approvals: &'a crate::risk::ApprovalMemory,
+}
+
+/// Refuse a mutation the risk engine says must ask, and name the exact command
+/// that grants it. A prompt cannot be shown from inside a tool call, so "ask"
+/// is fail-closed: nothing is written until the approval is remembered.
+fn require_mutation_approval(context: Option<&MutationContext>, kind: &str) -> Result<()> {
+    let Some(context) = context else {
+        return Ok(());
+    };
+    let assessment = crate::risk::score_mutation(kind);
+    let action = format!("workspace.{kind}");
+    match context
+        .approvals
+        .evaluate(&assessment, &action, Some(context.mission_id))
+    {
+        crate::risk::Decision::Allow(_) => Ok(()),
+        crate::risk::Decision::Ask(reason) => Err(DocodeError::Safety(format!(
+            "approval required: this call will {kind} ({reason}). Nothing was changed. Grant it with `docode approvals allow {action}` and retry."
+        ))),
+        crate::risk::Decision::Deny(reason) => Err(DocodeError::Safety(format!(
+            "denied by risk policy: {reason}. Nothing was changed."
+        ))),
+    }
+}
+
+/// Append one record to the mission's mutation journal. The journal is a
+/// ledger, so a journal failure is audited and never undoes a completed
+/// mutation (the same rule the patch path follows).
+fn journal_mutation(
+    root: &Path,
+    context: Option<&MutationContext>,
+    kind: &str,
+    path: &str,
+    before_hash: &str,
+    after_hash: &str,
+) {
+    let Some(context) = context else {
+        return;
+    };
+    let result = crate::workspace::MutationJournal::for_mission(root, context.mission_id).and_then(
+        |mut journal| {
+            // `reversible: false` - a tool mutation has no checkpoint to undo.
+            journal.record(
+                context.mission_id,
+                context.agent,
+                &format!("file_{kind}"),
+                path,
+                before_hash,
+                after_hash,
+                "tools",
+                false,
+            )
+        },
+    );
+    if let Err(error) = result {
+        let _ = crate::audit::append(
+            root,
+            "workspace.journal_error",
+            "failed",
+            std::collections::BTreeMap::from([
+                ("missionId".into(), serde_json::json!(context.mission_id)),
+                ("path".into(), serde_json::json!(path)),
+                ("error".into(), serde_json::json!(error.to_string())),
+            ]),
+        );
+    }
+}
+
 /// Create or replace one file. Replacing requires that the file was read in
 /// this session, so the agent cannot destroy content it never looked at.
 fn write_tool(
@@ -456,6 +551,7 @@ fn write_tool(
     requested: &str,
     content: &str,
     unlock_tests: Option<&str>,
+    context: Option<&MutationContext>,
 ) -> Result<String> {
     if content.len() > MAX_WRITE_BYTES {
         return Err(DocodeError::Safety(format!(
@@ -490,8 +586,10 @@ fn write_tool(
             }
             let before =
                 sha256_hex(&fs::read(&path).map_err(|e| crate::error::io_error(&path, e))?);
+            require_mutation_approval(context, "overwrite")?;
             fs::write(&path, content).map_err(|e| crate::error::io_error(&path, e))?;
             mark_seen(&path);
+            journal_mutation(root, context, "overwrite", requested, &before, &after);
             Ok(format!(
                 "replaced {requested} bytes={} sha256_before={before} sha256_after={after}",
                 content.len()
@@ -500,6 +598,7 @@ fn write_tool(
         None => {
             let path = files::resolve_new_workspace_file(root, requested)?;
             testlock::require_mutable(root, &path, unlock_tests)?;
+            require_mutation_approval(context, "create")?;
             fs::write(&path, content).map_err(|e| crate::error::io_error(&path, e))?;
             // Record the canonical path that read/delete/rename will look up, so
             // the agent can clean up a file it just created even if it spells
@@ -507,6 +606,7 @@ fn write_tool(
             let canonical =
                 files::resolve_workspace_file(root, requested).unwrap_or_else(|_| path.clone());
             mark_seen(&canonical);
+            journal_mutation(root, context, "create", requested, "none", &after);
             Ok(format!(
                 "created {requested} bytes={} sha256_before=none sha256_after={after}",
                 content.len()
@@ -515,7 +615,12 @@ fn write_tool(
     }
 }
 
-fn delete_tool(root: &Path, requested: &str, unlock_tests: Option<&str>) -> Result<String> {
+fn delete_tool(
+    root: &Path,
+    requested: &str,
+    unlock_tests: Option<&str>,
+    context: Option<&MutationContext>,
+) -> Result<String> {
     let path = files::resolve_workspace_file(root, requested)?;
     testlock::require_mutable(root, &path, unlock_tests)?;
     let meta = fs::symlink_metadata(&path).map_err(|e| crate::error::io_error(&path, e))?;
@@ -530,8 +635,10 @@ fn delete_tool(root: &Path, requested: &str, unlock_tests: Option<&str>) -> Resu
         )));
     }
     let before = sha256_hex(&fs::read(&path).map_err(|e| crate::error::io_error(&path, e))?);
+    require_mutation_approval(context, "delete")?;
     fs::remove_file(&path).map_err(|e| crate::error::io_error(&path, e))?;
     forget_seen(&path);
+    journal_mutation(root, context, "delete", requested, &before, "none");
     Ok(format!("deleted {requested} sha256_before={before}"))
 }
 
@@ -540,6 +647,7 @@ fn rename_tool(
     requested: &str,
     new_requested: &str,
     unlock_tests: Option<&str>,
+    context: Option<&MutationContext>,
 ) -> Result<String> {
     let from = files::resolve_workspace_file(root, requested)?;
     let meta = fs::symlink_metadata(&from).map_err(|e| crate::error::io_error(&from, e))?;
@@ -559,12 +667,17 @@ fn rename_tool(
     testlock::require_mutable(root, &from, unlock_tests)?;
     testlock::require_mutable(root, &to, unlock_tests)?;
     let before = sha256_hex(&fs::read(&from).map_err(|e| crate::error::io_error(&from, e))?);
+    require_mutation_approval(context, "rename")?;
     fs::rename(&from, &to).map_err(|e| crate::error::io_error(&from, e))?;
     forget_seen(&from);
     let canonical = files::resolve_workspace_file(root, new_requested).unwrap_or(to);
     mark_seen(&canonical);
+    // A rename touches two paths: the old name loses its bytes, the new one
+    // gains them. Journal both so the ledger cannot show a file with no origin.
+    journal_mutation(root, context, "rename", requested, &before, "none");
+    journal_mutation(root, context, "rename", new_requested, "none", &before);
     Ok(format!(
-        "renamed {requested} -> {new_requested} sha256_before={before}"
+        "renamed {requested} -> {new_requested} sha256_before={before} sha256_after={before}"
     ))
 }
 
@@ -758,7 +871,7 @@ mod tests {
             .iter()
             .map(|(name, args)| execute(dir.path(), name, args, 4096, false))
             .collect();
-        let batched = execute_batch(dir.path(), &calls, 3, 4096, false, None);
+        let batched = execute_batch(dir.path(), &calls, 3, 4096, false, None, None);
         assert_eq!(batched.len(), 3);
         for (index, (parallel, serial)) in batched.iter().zip(serial.iter()).enumerate() {
             assert_eq!(parallel.tool, serial.tool, "call {index} was reordered");
@@ -786,7 +899,7 @@ mod tests {
                 serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]}),
             ),
         ];
-        let results = execute_batch(dir.path(), &calls, 4, 1024, false, None);
+        let results = execute_batch(dir.path(), &calls, 4, 1024, false, None, None);
         assert_eq!(results.len(), 2);
         assert!(results[0].ok);
         assert!(!results[1].ok);
@@ -994,11 +1107,174 @@ mod tests {
             4096,
             true,
             Some("the fixture names the wrong symbol"),
+            None,
         );
         assert!(allowed.ok, "{allowed:?}");
         assert_eq!(
             std::fs::read_to_string(dir.path().join("tests/x.rs")).unwrap(),
             "fn weakened() {}\n"
+        );
+    }
+
+    #[test]
+    fn mutating_tools_ask_before_deleting_or_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let view = crate::risk::ApprovalMemory::default();
+        let context = MutationContext {
+            mission_id: "msn_ask",
+            agent: "test",
+            approvals: &view,
+        };
+        let created = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("a.txt", "one"),
+            4096,
+            true,
+            None,
+            Some(&context),
+        );
+        assert!(
+            created.ok,
+            "creating a new file is ordinary work: {created:?}"
+        );
+        let read = execute_with(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": "a.txt"}),
+            4096,
+            true,
+            None,
+            Some(&context),
+        );
+        assert!(read.ok, "{read:?}");
+
+        let refused = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("a.txt", "two"),
+            4096,
+            true,
+            None,
+            Some(&context),
+        );
+        assert!(!refused.ok, "overwrite must ask: {refused:?}");
+        assert_eq!(refused.error_code.as_deref(), Some("approval_required"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "one",
+            "a refused overwrite must change nothing"
+        );
+
+        let mut approved = crate::risk::ApprovalMemory::default();
+        approved
+            .remember(
+                "workspace.overwrite",
+                crate::risk::ApprovalScope::Project,
+                None,
+            )
+            .unwrap();
+        let context = MutationContext {
+            mission_id: "msn_ask",
+            agent: "test",
+            approvals: &approved,
+        };
+        let overwrite = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("a.txt", "two"),
+            4096,
+            true,
+            None,
+            Some(&context),
+        );
+        assert!(overwrite.ok, "approved overwrite must run: {overwrite:?}");
+
+        let refused = execute_with(
+            dir.path(),
+            "workspace.delete",
+            &serde_json::json!({"path": "a.txt"}),
+            4096,
+            true,
+            None,
+            Some(&context),
+        );
+        assert!(!refused.ok, "delete must ask: {refused:?}");
+        assert_eq!(refused.error_code.as_deref(), Some("approval_required"));
+        assert!(
+            dir.path().join("a.txt").exists(),
+            "a refused delete must leave the file in place"
+        );
+    }
+
+    #[test]
+    fn mutations_are_journaled_with_before_and_after_hashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut memory = crate::risk::ApprovalMemory::default();
+        for action in ["workspace.overwrite", "workspace.delete"] {
+            memory
+                .remember(action, crate::risk::ApprovalScope::Project, None)
+                .unwrap();
+        }
+        let context = MutationContext {
+            mission_id: "msn_journal",
+            agent: "test",
+            approvals: &memory,
+        };
+        let call = |name: &str, args: Value| {
+            execute_with(dir.path(), name, &args, 4096, true, None, Some(&context))
+        };
+
+        assert!(call("workspace.write", write_args("a.txt", "one")).ok);
+        assert!(
+            call("workspace.read", serde_json::json!({"path": "a.txt"})).ok,
+            "the overwrite below needs a prior read"
+        );
+        assert!(call("workspace.write", write_args("a.txt", "two")).ok);
+        assert!(
+            call(
+                "workspace.rename",
+                serde_json::json!({"path": "a.txt", "new_path": "b.txt"})
+            )
+            .ok
+        );
+        assert!(
+            call("workspace.delete", serde_json::json!({"path": "b.txt"})).ok,
+            "the rename re-marks the new path as read"
+        );
+
+        let records = crate::workspace::MutationJournal::for_mission(dir.path(), "msn_journal")
+            .expect("journal opens")
+            .read_all()
+            .expect("journal reads");
+        let seen: Vec<(&str, &str, &str, &str)> = records
+            .iter()
+            .map(|record| {
+                (
+                    record.kind.as_str(),
+                    record.path.as_str(),
+                    record.before_hash.as_str(),
+                    record.after_hash.as_str(),
+                )
+            })
+            .collect();
+        let one = sha256_hex(b"one");
+        let two = sha256_hex(b"two");
+        assert_eq!(
+            seen,
+            vec![
+                ("file_create", "a.txt", "none", one.as_str()),
+                ("file_overwrite", "a.txt", one.as_str(), two.as_str()),
+                ("file_rename", "a.txt", two.as_str(), "none"),
+                ("file_rename", "b.txt", "none", two.as_str()),
+                ("file_delete", "b.txt", two.as_str(), "none"),
+            ],
+            "every mutation records the real before/after sha256"
+        );
+        assert!(
+            records
+                .iter()
+                .all(|record| record.mission_id == "msn_journal")
         );
     }
 
@@ -1076,6 +1352,7 @@ mod tests {
                 4096,
                 true,
                 None,
+                None,
             );
             assert!(!refused.ok, "{bad} must be refused by execute()");
             assert!(
@@ -1106,6 +1383,7 @@ mod tests {
                 4096,
                 false,
                 None,
+                None,
             );
             assert!(!refused.ok, "{variant:?} must not read .env: {refused:?}");
             assert!(
@@ -1123,6 +1401,7 @@ mod tests {
             &serde_json::json!({"path": ".env::$DATA"}),
             4096,
             false,
+            None,
             None,
         );
         assert_eq!(
@@ -1144,6 +1423,7 @@ mod tests {
             4096,
             true,
             None,
+            None,
         );
         assert!(created.ok, "{created:?}");
         assert_eq!(
@@ -1159,6 +1439,7 @@ mod tests {
             &write_args("nodir/new.txt", "hi"),
             4096,
             true,
+            None,
             None,
         );
         assert!(!missing.ok, "{missing:?}");

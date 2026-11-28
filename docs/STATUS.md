@@ -7,6 +7,19 @@
 
 > **2026-11-25 correction (append-only):** the "CI GREEN on all 6 jobs" line above is **stale and contradicted**. GitHub Actions run 45243293183 (2026-11-23) is red on all 8 legs; local `cargo test --all-targets --locked` reproduced the failure at `tests/agent_loop.rs:177` (stale fixture expected a proposal after a policy-denied `process.run`). The fixture is now rewritten to assert fail-closed behavior and `check.ps1` runs both integration binaries. Current HEAD is not pushed, so CI status for HEAD is UNVERIFIED. The rest of the paragraph (sandbox 20/20 local, process.run behind qualification, repair loop, routing, outline) was not re-measured in this correction.
 
+## 2026-11-28 — mutating tools journal their hashes and pass the risk gate
+
+Task #1 rows g and h were open because the file tools were outside two systems that already existed:
+
+- the returned string carried `sha256_before`/`sha256_after` but nothing recorded them, and the mission journal was written only by the patch path;
+- `risk::ApprovalMemory::evaluate` was reachable only from `docode apply`, so a tool-level delete or overwrite never asked anything.
+
+Now `tools::MutationContext` (mission id, agent, approval memory) is supplied by the agent loop. Create, overwrite, delete and rename append to the same `MutationJournal` the patch path uses, and a rename records both paths so a file never appears without an origin. `risk::score_mutation` scores delete and overwrite as Reviewable; because a tool call cannot display a prompt, "ask" is fail-closed: the call is refused with error code `approval_required`, nothing is written, and the message names the new `docode approvals allow <action>` command that grants it. Dangerous and critical actions stay unrememberable.
+
+Measured: `check.ps1` ALL GATES PASS with 184 + 2 + 15 tests, acceptance **9/10 delivered** (`=== ACCEPTANCE CONSISTENT ===`). Row (i) remains OPEN and honestly so: 8.3 short-name aliases have no implementation, and 8.3 generation is disabled on this volume, so that half cannot be tested on this machine.
+
+Also fixed in the same change set: `tests/cli_smoke.rs` was flaky (3 failures in 14 runs, reproduced with and without the feature change). The fixture listener is non-blocking, and on Windows the accepted socket inherits that mode, so the handler read nothing, answered before the request body arrived, and the client reported "endpoint could not be reached". `set_nonblocking(false)` on the accepted socket: 10 of 10 passes after.
+
 ## 2026-11-28 — a sandboxed `cargo test` runs (fixture spot check, not a qualification)
 
 Previously recorded here as impossible: `link.exe` failed with `LNK1181: cannot open input file 'kernel32.lib'`. The cause was not a denied read - the sandbox can read the toolset - but the child environment: inside the AppContainer `rustc` discovers neither the linker nor its libraries, and the code depended on the host PATH already containing MSVC.

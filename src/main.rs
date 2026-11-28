@@ -228,6 +228,11 @@ enum ModelCommand {
 }
 #[derive(Debug, Subcommand)]
 enum ApprovalsCommand {
+    /// Remember an approval (for example `workspace.delete`) for this project,
+    /// so a mutation that must ask is allowed on the next call.
+    Allow {
+        action: String,
+    },
     /// Remove all remembered approvals for one action name.
     Remove {
         action: String,
@@ -1920,6 +1925,23 @@ fn approvals_command(root: &Path, command: Option<ApprovalsCommand>) -> Result<(
                     "Dangerous and critical actions are never remembered and always ask fresh."
                 );
             }
+        }
+        ApprovalsCommand::Allow { action } => {
+            let mut memory = load()?;
+            memory.remember(&action, risk::ApprovalScope::Project, None)?;
+            storage::write_atomic(&path, &memory.to_json()?, true)?;
+            audit::append(
+                root,
+                "approval.remembered",
+                "succeeded",
+                BTreeMap::from([
+                    ("action".into(), json!(action)),
+                    ("scope".into(), json!("project")),
+                ]),
+            )?;
+            println!(
+                "Approved for this project: '{action}' will not ask again. Reviewable actions remember; dangerous ones always ask fresh. Forget it with `docode approvals remove {action}`."
+            );
         }
         ApprovalsCommand::Remove { action } => {
             let mut memory = load()?;

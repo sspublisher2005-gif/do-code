@@ -49,16 +49,16 @@
     {
       "id": "g",
       "requirement": "record before/after sha256 for every touched file in mission state",
-      "status": "OPEN",
-      "test": "",
-      "note": "NOT BUILT: tools take no mission id; hashes are formatted into the returned String and dropped. MutationJournal is written only by the patch path (patches.rs). rename_tool emits no after-hash."
+      "status": "DELIVERED",
+      "test": "tools::tests::mutations_are_journaled_with_before_and_after_hashes",
+      "note": "Every mutating tool writes to the mission journal through the same MutationJournal the patch path uses: create/overwrite/delete, and a rename records both paths (old loses the bytes, new gains them). Hashes are the real sha256 of the file bytes; `none` marks an absent file. The agent loop supplies the mission context, and a journal failure is audited rather than undoing a completed mutation."
     },
     {
       "id": "h",
       "requirement": "route every mutation through the risk/approval path; delete or overwrite above the reviewable threshold must ask",
-      "status": "OPEN",
-      "test": "",
-      "note": "NOT BUILT: risk::ApprovalMemory::evaluate is reachable only from 'docode apply' (patch.apply). evaluate() returns Allow for Reviewable|Normal|Safe, so a mutation must score Reviewable or higher before Ask means anything."
+      "status": "DELIVERED",
+      "test": "tools::tests::mutating_tools_ask_before_deleting_or_overwriting",
+      "note": "risk::score_mutation scores delete/overwrite as Reviewable and create/rename as Normal. A tool call cannot prompt, so Ask is fail-closed: the call is refused with error code approval_required and nothing is written until the user runs `docode approvals allow workspace.delete|workspace.overwrite` (cli_smoke::approvals_allow_persists_a_project_approval). Dangerous/critical actions are never remembered. Patch mutations keep their own apply approval."
     },
     {
       "id": "i",
