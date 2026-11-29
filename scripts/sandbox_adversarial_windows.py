@@ -474,7 +474,10 @@ def run_host_cases(binary, report, all_passed):
 
 QUALIFIED_STATUS = "WINDOWS_QUALIFIED"
 RECORD_STATUS = "QUALIFIED"
-RECORD_SCHEMA = 1
+RECORD_SCHEMA = 2
+# Declaration, not proof. The point is that qualification cannot be produced by
+# running the suite on an everyday machine without saying so out loud.
+RUNNER_KIND = "disposable-vm"
 
 
 def sha256_file(path):
@@ -498,6 +501,11 @@ def qualification_problems(report, required_ids):
     if report.get("status") != QUALIFIED_STATUS:
         problems.append(
             f"report status is {report.get('status')!r}, not {QUALIFIED_STATUS!r}"
+        )
+    if report.get("runner_kind") != RUNNER_KIND:
+        problems.append(
+            f"report does not declare runner_kind {RUNNER_KIND!r} "
+            f"(got {report.get('runner_kind')!r})"
         )
     seen = {}
     for entry in report.get("executed") or []:
@@ -532,6 +540,7 @@ def write_qualification(report, report_path, binary_path, out_path, required_ids
         "binary_sha256": sha256_file(binary_path),
         "platform": "windows",
         "runner": str(report.get("runner", "unknown")),
+        "runner_kind": str(report.get("runner_kind", "")),
         "report_sha256": sha256_file(report_path),
         "cases": [{"id": e["id"], "passed": True} for e in report["executed"]],
     }
@@ -566,6 +575,7 @@ def self_test():
         full = {
             "status": QUALIFIED_STATUS,
             "runner": "selftest",
+            "runner_kind": RUNNER_KIND,
             "executed": [{"id": cid, "passed": True} for cid in required],
         }
 
@@ -591,6 +601,14 @@ def self_test():
         check(
             "record binds the retained report hash",
             record and record["report_sha256"] == sha256_file(report_path),
+        )
+
+        local = dict(full, runner_kind="local-machine")
+        record, problems = attempt(local)
+        check(
+            "an everyday-machine declaration refuses",
+            record is None and any("runner_kind" in p for p in problems),
+            "; ".join(problems),
         )
 
         short = dict(full, executed=full["executed"][:-1])
@@ -661,6 +679,15 @@ def main():
     )
     parser.add_argument("--case-timeout", type=int, default=150)
     parser.add_argument(
+        "--runner-kind",
+        default=None,
+        choices=[RUNNER_KIND],
+        help=(
+            "declare the runner class. Required for --emit-qualification: a record "
+            "may only be produced by a disposable VM/CI runner, never an everyday machine"
+        ),
+    )
+    parser.add_argument(
         "--emit-qualification",
         default=None,
         help="write a binary-bound qualification record, only when the run is WINDOWS_QUALIFIED",
@@ -683,6 +710,7 @@ def main():
     report = {
         "platform": "windows",
         "runner": os.environ.get("COMPUTERNAME", "unknown"),
+        "runner_kind": args.runner_kind or "",
         "mode": "execute-matrix" if args.execute_matrix else "blocked-by-default",
         "executed": [],
         "pending_native_runner_cases": [],
@@ -810,6 +838,13 @@ def main():
         json.dump(report, fh, indent=2)
     print(f"wrote {args.report}; status={report['status']}")
     if args.emit_qualification:
+        if args.runner_kind != RUNNER_KIND:
+            print(
+                "refusing to write a qualification record: --emit-qualification "
+                f"requires --runner-kind {RUNNER_KIND} (a disposable VM or CI "
+                "runner). Running this on an everyday machine must never qualify it."
+            )
+            return 2
         record, problems = write_qualification(
             report, args.report, args.binary, args.emit_qualification
         )

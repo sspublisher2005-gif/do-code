@@ -16,8 +16,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs};
 
-const QUALIFICATION_SCHEMA: u8 = 1;
+const QUALIFICATION_SCHEMA: u8 = 2;
 const QUALIFIED_STATUS: &str = "QUALIFIED";
+/// The only runner class allowed to qualify. A declaration, not proof: it makes
+/// qualification a deliberate act instead of something an everyday machine
+/// produces by accident from its own host name.
+const DISPOSABLE_RUNNER_KIND: &str = "disposable-vm";
 const RECORD_FILE: &str = "docode-qualification.json";
 const MAX_RECORD_BYTES: usize = 256 * 1024;
 
@@ -45,6 +49,8 @@ struct QualificationRecord {
     platform: String,
     /// Identity of the disposable runner that produced the record.
     runner: String,
+    /// Declared runner class. Must be exactly `disposable-vm`.
+    runner_kind: String,
     /// SHA-256 of the retained raw adversarial report, hex encoded.
     report_sha256: String,
     cases: Vec<CaseResult>,
@@ -95,6 +101,12 @@ fn validate(record: &QualificationRecord, binary_sha256: &str) -> std::result::R
     }
     if record.runner.trim().is_empty() {
         return Err("runner identity is missing".into());
+    }
+    if record.runner_kind != DISPOSABLE_RUNNER_KIND {
+        return Err(format!(
+            "runner_kind '{}' is not '{DISPOSABLE_RUNNER_KIND}'",
+            record.runner_kind
+        ));
     }
     let required = required_cases(&record.platform).map_err(|e| e.to_string())?;
     let passed: BTreeSet<&str> = record
@@ -177,6 +189,7 @@ mod tests {
             binary_sha256: binary.to_string(),
             platform: "windows".to_string(),
             runner: "windows-2025".to_string(),
+            runner_kind: DISPOSABLE_RUNNER_KIND.to_string(),
             report_sha256: "a".repeat(64),
             cases,
         }
@@ -219,6 +232,18 @@ mod tests {
     fn unsupported_platform_never_qualifies() {
         let mut r = full_record(QUALIFIED_STATUS, H);
         r.platform = "linux".to_string();
+        assert!(validate(&r, H).is_err());
+    }
+
+    #[test]
+    fn everyday_machine_never_qualifies() {
+        // The producer used to fill `runner` from COMPUTERNAME, so a local run
+        // could certify itself. The declaration is now explicit and typed.
+        let mut r = full_record(QUALIFIED_STATUS, H);
+        r.runner_kind = "local-machine".to_string();
+        assert!(validate(&r, H).is_err());
+        let mut r = full_record(QUALIFIED_STATUS, H);
+        r.runner_kind = String::new();
         assert!(validate(&r, H).is_err());
     }
 }
