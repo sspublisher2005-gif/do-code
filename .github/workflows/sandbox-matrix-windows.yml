@@ -52,7 +52,7 @@ jobs:
         shell: pwsh
 
       - name: Run sandbox adversarial matrix (disposable native runner)
-        run: python scripts/sandbox_adversarial_windows.py --binary target\release\docode.exe --report sandbox-adversarial.json --emit-qualification sandbox-qualification.json --execute-matrix --case-timeout 120
+        run: python scripts/sandbox_adversarial_windows.py --binary target\release\docode.exe --report sandbox-adversarial.json --emit-qualification sandbox-qualification.json --execute-matrix --runner-kind disposable-vm --case-timeout 120
         shell: pwsh
 
       - name: Upload sandbox evidence

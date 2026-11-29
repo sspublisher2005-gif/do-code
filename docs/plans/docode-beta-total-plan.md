@@ -201,8 +201,7 @@ AI agent, not a measurement [E].
 
 ### P1 — Qualify the Windows sandbox (1 day + VM) — *the only real blocker*
 
-- Run `scripts/sandbox_adversarial_windows.py --execute-matrix` on a **disposable Windows 11 VM** with
-  the release binary; emit `docode-qualification.json`; commit it; rebuild; re-verify the hash binding.
+- Run `scripts/sandbox_adversarial_windows.py --execute-matrix --emit-qualification docode-qualification.json --runner-kind disposable-vm` on a **disposable Windows 11 VM** with the release binary; commit the record; rebuild; re-verify the hash binding. The `--runner-kind disposable-vm` declaration is mandatory: the producer refuses to write a record without it (exit 2), so a routine run on a laptop can never qualify that laptop.
 - While the VM is alive: close Task #1 row (i) — 8.3 short-name aliases, which need admin to generate.
 - Fix whatever the 20 cases expose. Expect FS-04/05 (link/TOCTOU), RES-01 and PROC-01/02 to be brittle.
 - **Gate:** `docode sandbox status` says QUALIFIED; `process.run` runs `cargo test` and `pytest` inside

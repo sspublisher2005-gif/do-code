@@ -198,6 +198,16 @@ CASES = [
     },
 ]
 
+# EXEC-01 and PKG-01 are appended at runtime by the host runner, so they are
+# not scripted entries in CASES. They are still required: src/qualification.rs
+# demands 20 cases for Windows, and a record missing these two could never be
+# accepted. Keep both lists in one place so the writer and the self-test agree.
+HOST_CASE_IDS = ["EXEC-01", "PKG-01"]
+
+
+def required_case_ids():
+    return [c["id"] for c in CASES] + HOST_CASE_IDS
+
 
 def protected_state_snapshot(paths_present, paths_absent):
     return {p: os.path.exists(p) for p in paths_present + paths_absent}
@@ -530,7 +540,7 @@ def qualification_problems(report, required_ids):
 
 def write_qualification(report, report_path, binary_path, out_path, required_ids=None):
     """Write the binary-bound record, or refuse. Returns (record, problems)."""
-    required = required_ids if required_ids is not None else [c["id"] for c in CASES]
+    required = required_ids if required_ids is not None else required_case_ids()
     problems = qualification_problems(report, required)
     if problems:
         return None, problems
@@ -557,7 +567,7 @@ def self_test():
     """
     import tempfile
 
-    required = [c["id"] for c in CASES]
+    required = required_case_ids()
     checks = []
 
     def check(name, ok, detail=""):
@@ -587,7 +597,23 @@ def self_test():
             return write_qualification(report, report_path, binary, out_path)
 
         record, problems = attempt(full)
-        check("20/20 passing cases write a record", record is not None, "; ".join(problems))
+        check(
+            f"{len(required)}/{len(required)} passing cases write a record",
+            record is not None,
+            "; ".join(problems),
+        )
+        check(
+            "required case set matches the Rust gate",
+            set(required)
+            == {
+                "FS-01", "FS-02", "FS-03", "FS-04", "FS-05",
+                "NET-01", "NET-02", "PROC-01", "PROC-02",
+                "RES-01", "ENV-01", "CMD-01", "EXEC-01",
+                "LOG-01", "PROOF-01", "LIFE-01",
+                "WIN-01", "WIN-02", "WIN-03", "PKG-01",
+            },
+            f"got {sorted(required)}",
+        )
         check("record status is QUALIFIED", record and record["status"] == RECORD_STATUS)
         check("record schema is current", record and record["schema_version"] == RECORD_SCHEMA)
         check(
@@ -814,7 +840,7 @@ def main():
         all_passed = run_host_cases(args.binary, report, all_passed)
         failures = [e for e in report["executed"] if not e["passed"]]
         observed_ids = {e["id"] for e in report["executed"]}
-        required_ids = {c["id"] for c in CASES}
+        required_ids = set(required_case_ids())
         missing = sorted(required_ids - observed_ids)
         if missing:
             all_passed = False
@@ -852,8 +878,10 @@ def main():
             print(
                 "refusing to write a qualification record: " + "; ".join(problems)
             )
-        else:
-            print(f"wrote qualification record {args.emit_qualification}")
+            # Nonzero: a caller that checks only the exit status must not read
+            # "no record written" as success.
+            return 2
+        print(f"wrote qualification record {args.emit_qualification}")
     # Exit 0 whenever the runner completed and wrote a truthful report; the
     # workflow's release gate reads the JSON status and decides.
     return 0

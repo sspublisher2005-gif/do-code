@@ -246,4 +246,21 @@ mod tests {
         r.runner_kind = String::new();
         assert!(validate(&r, H).is_err());
     }
+
+    #[test]
+    fn schema_one_record_no_longer_parses() {
+        // A retained record from before the runner_kind requirement is
+        // rejected at deserialization, i.e. it fails closed rather than
+        // slipping through with an empty default.
+        let old = r#"{
+            "schema_version": 1,
+            "status": "QUALIFIED",
+            "binary_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "platform": "windows",
+            "runner": "windows-2025",
+            "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "cases": [{"id": "FS-01", "passed": true}]
+        }"#;
+        assert!(serde_json::from_str::<QualificationRecord>(old).is_err());
+    }
 }
