@@ -90,6 +90,9 @@ pub fn run(root: &Path, argv: &[String], timeout_s: u64) -> Result<LocalTestOutc
 /// `LOCAL_UNSANDBOXED`. A failing run is recorded too: refusing to store it
 /// would let a mission look cleaner than it is.
 pub fn record(root: &Path, mission_id: &str, argv: &[String], timeout_s: u64) -> Result<String> {
+    // Fail closed before running anything: a typo'd mission id must not
+    // execute a command and then leave an orphan record behind.
+    crate::mission_store::MissionStore::open(root)?.get(mission_id)?;
     let command = argv.join(" ");
     let outcome = run(root, argv, timeout_s)?;
     let mut metadata = BTreeMap::new();

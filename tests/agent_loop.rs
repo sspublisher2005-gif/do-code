@@ -448,6 +448,27 @@ fn agent_unverified_proposal_is_stamped_and_never_completes() {
     let shell = if cfg!(windows) { "cmd.exe" } else { "sh" };
     let flag = if cfg!(windows) { "/c" } else { "-c" };
 
+    // An unknown mission must refuse before executing anything.
+    let unknown = docode()
+        .args([
+            "--root",
+            root_str,
+            "record-test",
+            "00000000-0000-0000-0000-000000000000",
+            "--",
+            shell,
+            flag,
+            "exit 0",
+        ])
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success(), "an unknown mission must refuse");
+    let unknown_err = String::from_utf8_lossy(&unknown.stderr).into_owned();
+    assert!(
+        unknown_err.contains("does not exist in this project"),
+        "unexpected unknown-mission error: {unknown_err}"
+    );
+
     let failing = docode()
         .args([
             "--root",

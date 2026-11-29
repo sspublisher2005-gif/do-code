@@ -53,7 +53,7 @@ fn agent_system(process_run_qualified: bool, allow_writes: bool, tests_unlocked:
         );
     } else {
         lines.push(
-            "process.run is unavailable in this build because the OS sandbox is not qualified, so no test can be executed. Do not claim the change was tested."
+            "process.run is unavailable in this build because the OS sandbox is not qualified, so you cannot execute a test. Do not claim the change was tested. A human may run the project's tests afterwards with `docode record-test`; that recorded result, not your assumption, decides completion."
                 .into(),
         );
     }
