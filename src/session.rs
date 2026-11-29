@@ -35,7 +35,7 @@ pub async fn run(
     println!("Do Code session. One task per line. /help for commands, /quit to exit.");
     let tier = crate::evidence::EvidenceTier::current();
     println!(
-        "Evidence tier: {} ({}).\nNo test can run in this build (process.run is denied until the sandbox is qualified), so every patch is UNVERIFIED.\n",
+        "Evidence tier: {} ({}).\nTests run only when you ask: `docode record-test <mission> -- <command>` records a real run as LOCAL_UNSANDBOXED (not sandboxed). Until then every patch is UNVERIFIED.\n",
         tier.as_str(),
         tier.meaning()
     );

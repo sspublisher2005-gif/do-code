@@ -18,7 +18,7 @@ Every "done" is stamped with which kind of evidence produced it:
 
 There is no fourth state, and no code path that turns "looks fine" into "done".
 
-## Three commands
+## Commands
 
 ```powershell
 # 1. build and install (unsigned; SmartScreen may warn)
@@ -31,6 +31,13 @@ docode doctor
 
 # 3. give it a task
 docode agent "make the failing test in tests/foo.rs pass"
+
+# 4. run the test yourself; docode records the real exit code
+docode record-test <mission-id> -- cargo test
+
+# 5. verify, then complete only if a recorded run passed
+docode verify <mission-id>
+docode complete <mission-id>
 ```
 
 `docode agent` proposes patches; nothing is written until you approve. `docode session`
@@ -47,12 +54,16 @@ is the interactive line-mode version: one task per line, diff shown, explicit `y
   dangerous and critical actions are never remembered.
 - Providers: OpenAI-compatible, Ollama, Anthropic, Google. Keys come from the
   environment; no key is ever written to disk.
+- `docode record-test`: runs the command you type, stores its output and exit code
+  as `LOCAL_UNSANDBOXED` evidence, and opens completion only on exit 0. The model
+  cannot invoke it.
 - `--json` on the machine-facing commands, for scripting.
 
 ## What does not work yet
 
-- **`process.run` is off.** It executes only when the build carries a qualification
-  record from a disposable runner. The current build has none.
+- **`process.run` is off.** The model cannot execute a command. It stays off until the build
+  carries a qualification record from a disposable runner; the current build has none. Tests run
+  only through `docode record-test`, which you type.
 - **No sandbox qualification record exists.** The Windows sandbox (AppContainer +
   restricted token + Job Object, default-deny) is implemented, and a fixture spot
   check passes, but a spot check is not a qualification.
@@ -70,9 +81,9 @@ if a claim names a test that did not pass), and the qualification writer's self-
 A green gate means those checks passed **on this machine, for this commit**. It does
 not mean CI passed, the sandbox is qualified, or the product is production-ready.
 
-Last recorded run: 2026-11-29, `check.ps1` green — 202 tests (185 unit + 2 agent
+Last recorded run: 2026-11-29, `check.ps1` green - 206 tests (189 unit + 2 agent
 loop + 15 CLI smoke), acceptance 9 of 10 rows delivered (row i, 8.3 short-name
-alias, is open), qualification self-test 13/13. CI status for HEAD is unverified.
+alias, is open), qualification self-test 14/14. CI status for HEAD is unverified.
 
 `docs/KNOWN_LIMITS.md` is the authoritative limits list; `scripts/acceptance.ps1`
 is the machine-readable claim record.

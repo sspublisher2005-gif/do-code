@@ -36,6 +36,14 @@ struct Envelope {
     manifest: EvidenceManifest,
 }
 
+impl EvidenceManifest {
+    /// The tier recorded with the bytes, not the tier of the binary reading
+    /// them. Unknown or missing labels read as `None`.
+    pub fn tier(&self) -> EvidenceTier {
+        EvidenceTier::from_label(self.metadata.get("evidenceTier").and_then(|v| v.as_str()))
+    }
+}
+
 pub fn put(
     root: &Path,
     mission_id: &str,
@@ -44,6 +52,32 @@ pub fn put(
     content: &[u8],
     media_type: &str,
     metadata: BTreeMap<String, Value>,
+) -> Result<EvidenceManifest> {
+    put_with_tier(
+        root,
+        mission_id,
+        kind,
+        produced_by,
+        content,
+        media_type,
+        metadata,
+        EvidenceTier::current(),
+    )
+}
+
+/// Same as [`put`], but the caller states the tier that produced the bytes.
+/// Only the human-armed local test path passes `LocalUnsandboxed`; everything
+/// else keeps the build's tier, so a record cannot be upgraded by accident.
+#[allow(clippy::too_many_arguments)] // mirrors put() plus one field
+pub fn put_with_tier(
+    root: &Path,
+    mission_id: &str,
+    kind: &str,
+    produced_by: &str,
+    content: &[u8],
+    media_type: &str,
+    metadata: BTreeMap<String, Value>,
+    tier: EvidenceTier,
 ) -> Result<EvidenceManifest> {
     validate_uuid(mission_id)?;
     if kind.len() > 100
@@ -87,10 +121,7 @@ pub fn put(
     // Provenance travels with the record: a reader must be able to tell which
     // tier produced it without trusting the current binary's state.
     let mut metadata = metadata;
-    metadata.insert(
-        "evidenceTier".into(),
-        Value::String(EvidenceTier::current().as_str().into()),
-    );
+    metadata.insert("evidenceTier".into(), Value::String(tier.as_str().into()));
     let manifest = EvidenceManifest {
         schema_version: EVIDENCE_VERSION,
         id: id.clone(),
@@ -280,9 +311,8 @@ fn hash(bytes: &[u8]) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceTier {
     SandboxQualified,
-    /// Local execution with no sandbox. Not implemented: the variant exists so
-    /// the label is fixed before the capability, and cannot be invented later.
-    #[allow(dead_code)]
+    /// Local execution with no sandbox: the user ran the command themselves.
+    /// Recorded and labelled, never presented as isolation evidence.
     LocalUnsandboxed,
     None,
 }
@@ -303,7 +333,7 @@ impl EvidenceTier {
             Self::LocalUnsandboxed => {
                 "ran locally with no sandbox, so it proves nothing about isolation"
             }
-            Self::None => "no trusted test evidence exists",
+            Self::None => "no test evidence exists",
         }
     }
 
@@ -319,6 +349,25 @@ impl EvidenceTier {
 
     pub fn is_trusted(self) -> bool {
         matches!(self, Self::SandboxQualified)
+    }
+
+    /// Ordering for "strongest tier present in this mission's evidence".
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::SandboxQualified => 2,
+            Self::LocalUnsandboxed => 1,
+            Self::None => 0,
+        }
+    }
+
+    /// Read a tier back from a record's metadata. Unknown or missing labels
+    /// degrade to `None` (fail-closed), never to a stronger tier.
+    pub fn from_label(label: Option<&str>) -> Self {
+        match label {
+            Some("SANDBOX_QUALIFIED") => Self::SandboxQualified,
+            Some("LOCAL_UNSANDBOXED") => Self::LocalUnsandboxed,
+            _ => Self::None,
+        }
     }
 }
 

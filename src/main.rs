@@ -11,6 +11,7 @@ mod evidence;
 mod files;
 mod freeze;
 mod gitignore;
+mod localtest;
 mod loopctl;
 mod memory;
 mod message_store;
@@ -127,8 +128,20 @@ enum Command {
     },
     /// Verify mission evidence. This reports missing checks and never invents test results.
     Verify { mission_id: String },
-    /// Mark a mission as completed. Only succeeds when trusted test evidence exists.
+    /// Mark a mission as completed. Only succeeds when passing test evidence exists.
     Complete { mission_id: String },
+    /// Run a test command yourself and record the result as LOCAL_UNSANDBOXED
+    /// evidence for a mission. The agent cannot trigger this; you type it.
+    /// The command runs in the project root, outside the OS sandbox.
+    RecordTest {
+        mission_id: String,
+        /// Stop the command after this many seconds (nonzero).
+        #[arg(long, default_value_t = 900)]
+        timeout: u64,
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "COMMAND")]
+        command: Vec<String>,
+    },
     /// Inspect a saved mission's state and the next safe action.
     Resume { mission_id: String },
     /// Restore a prior checkpoint only with explicit approval and conflict checks.
@@ -310,7 +323,7 @@ struct AgentArgs {
     approve_context_sharing: bool,
     /// Accept a final proposal when no test was executed. The proposal is
     /// stamped UNVERIFIED everywhere and the mission still cannot be completed
-    /// without trusted test evidence. Never overrides a failing test run.
+    /// without a passing test record. Never overrides a failing test run.
     #[arg(long)]
     allow_unverified_proposal: bool,
     /// Run independent read-only tool calls returned in one model turn
@@ -341,8 +354,8 @@ struct SessionArgs {
     #[arg(long)]
     approve_context_sharing: bool,
     /// Accept a final proposal when no test was executed. The proposal stays
-    /// stamped UNVERIFIED and the mission still cannot complete without
-    /// trusted test evidence.
+    /// stamped UNVERIFIED and the mission still cannot complete without a
+    /// passing test record.
     #[arg(long)]
     allow_unverified_proposal: bool,
     /// Run independent read-only tool calls returned in one model turn
@@ -874,7 +887,7 @@ async fn run(cli: Cli) -> Result<()> {
                         outcome.mission_id
                     );
                     println!(
-                        "This is the change the model proposed, not a tested or verified result. 'docode complete {}' will refuse until trusted test evidence exists.",
+                        "This is the change the model proposed, not a tested or verified result. 'docode complete {}' will refuse until a passing test record exists.",
                         outcome.mission_id
                     );
                 } else {
@@ -933,7 +946,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
             if remember && approve && requires_explicit_approval {
                 return Err(DocodeError::Safety(format!(
-                    "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with trusted test evidence first."
+                    "Refusing --remember: mission '{mission_id}' holds an unverified proposal (no test was executed), so its patch is unverified. Remembered approval would skip the confirmation prompt for later patches in this project. Apply without --remember after reviewing, or run the mission with a passing test record first."
                 )));
             }
             let mut applied_with_memory = false;
@@ -1058,6 +1071,14 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Verify { mission_id } => println!("{}", workflow::verify(&root, &mission_id)?),
+        Command::RecordTest {
+            mission_id,
+            timeout,
+            command,
+        } => println!(
+            "{}",
+            localtest::record(&root, &mission_id, &command, timeout)?
+        ),
         Command::Complete { mission_id } => {
             println!("{}", workflow::complete(&root, &mission_id)?);
             println!();

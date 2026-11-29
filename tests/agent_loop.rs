@@ -329,7 +329,7 @@ fn agent_unverified_proposal_is_stamped_and_never_completes() {
     assert!(!complete.status.success(), "complete must refuse");
     let complete_err = String::from_utf8_lossy(&complete.stderr).into_owned();
     assert!(
-        complete_err.contains("trusted test evidence=0"),
+        complete_err.contains("passing test evidence=0"),
         "unexpected complete error: {complete_err}"
     );
 
@@ -441,5 +441,105 @@ fn agent_unverified_proposal_is_stamped_and_never_completes() {
     assert_eq!(
         fs::read_to_string(root.path().join("add.py")).unwrap(),
         original
+    );
+
+    // T6 (Tier B): only a recorded PASSING run opens the gate, and it is
+    // labelled unsandboxed — never sandbox-verified.
+    let shell = if cfg!(windows) { "cmd.exe" } else { "sh" };
+    let flag = if cfg!(windows) { "/c" } else { "-c" };
+
+    let failing = docode()
+        .args([
+            "--root",
+            root_str,
+            "record-test",
+            &mission_id,
+            "--",
+            shell,
+            flag,
+            "exit 1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        failing.status.success(),
+        "a failing run must still be recorded: {}",
+        String::from_utf8_lossy(&failing.stderr)
+    );
+    let failing_out = String::from_utf8_lossy(&failing.stdout).into_owned();
+    assert!(
+        failing_out.contains("exit code 1 (failing)") && failing_out.contains("LOCAL_UNSANDBOXED"),
+        "missing failing-run verdict: {failing_out}"
+    );
+    let still_closed = docode()
+        .args(["--root", root_str, "verify", &mission_id])
+        .output()
+        .unwrap();
+    let still_closed_out = String::from_utf8_lossy(&still_closed.stdout).into_owned();
+    assert!(
+        still_closed_out.contains("Completion allowed: false"),
+        "a failing run opened the gate: {still_closed_out}"
+    );
+
+    let passing = docode()
+        .args([
+            "--root",
+            root_str,
+            "record-test",
+            &mission_id,
+            "--",
+            shell,
+            flag,
+            "exit 0",
+        ])
+        .output()
+        .unwrap();
+    assert!(passing.status.success());
+    let passing_out = String::from_utf8_lossy(&passing.stdout).into_owned();
+    assert!(
+        passing_out.contains("exit code 0 (passing)"),
+        "missing passing-run verdict: {passing_out}"
+    );
+
+    let opened = docode()
+        .args(["--root", root_str, "verify", &mission_id])
+        .output()
+        .unwrap();
+    let opened_out = String::from_utf8_lossy(&opened.stdout).into_owned();
+    assert!(
+        opened_out.contains("Completion allowed: true")
+            && opened_out.contains("local unsandboxed: 1")
+            && opened_out.contains("Strongest evidence tier: LOCAL_UNSANDBOXED"),
+        "a passing local run must open the gate and say which tier: {opened_out}"
+    );
+    assert!(
+        opened_out.contains("sandbox-qualified: 0"),
+        "a local run must never count as sandbox-qualified: {opened_out}"
+    );
+
+    let completed = docode()
+        .args(["--root", root_str, "complete", &mission_id])
+        .output()
+        .unwrap();
+    assert!(
+        completed.status.success(),
+        "complete should accept a passing recorded run: {}",
+        String::from_utf8_lossy(&completed.stderr)
+    );
+    let completed_out = String::from_utf8_lossy(&completed.stdout).into_owned();
+    assert!(
+        completed_out.contains("LOCAL_UNSANDBOXED")
+            && completed_out.contains("sandbox-qualified: 0"),
+        "completion must name the tier it rests on: {completed_out}"
+    );
+    // The agent itself still cannot run anything.
+    let audit_after = docode()
+        .args(["--root", root_str, "audit", "--tail", "100"])
+        .output()
+        .unwrap();
+    let audit_after_out = String::from_utf8_lossy(&audit_after.stdout).into_owned();
+    assert!(
+        audit_after_out.contains("agent.tool_denied") && audit_after_out.contains("process.run"),
+        "process.run must stay denied for the agent: {audit_after_out}"
     );
 }

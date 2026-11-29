@@ -1303,50 +1303,66 @@ pub fn usage_summary(root: &Path, mission_id: &str) -> Result<String> {
 }
 
 /// The single completion predicate. Its only inputs are execution evidence:
-/// a trusted (sandbox-verified) test log and a satisfied test step. Model
-/// opinions (review, security) are deliberately absent: they are not evidence
-/// and must never decide whether work is done.
+/// a passing test log and a satisfied test step. Model opinions (review,
+/// security) are deliberately absent: they are not evidence and must never
+/// decide whether work is done.
+///
+/// A sandbox-qualified passing run and a user-invoked unsandboxed run both
+/// count — the difference between them is isolation, not whether the command
+/// ran, and the report always names which one was used.
 fn completion_allowed(
     trusted_test_evidence: usize,
+    local_passing_test_evidence: usize,
     test_satisfied: bool,
-    tier: evidence::EvidenceTier,
     status: &MissionStatus,
 ) -> bool {
-    tier.is_trusted()
-        && trusted_test_evidence > 0
+    (trusted_test_evidence > 0 || local_passing_test_evidence > 0)
         && test_satisfied
         && (*status == MissionStatus::NeedsReview || *status == MissionStatus::Verifying)
+}
+
+/// Strongest tier present in a mission's records. Unknown labels degrade to
+/// `None`, so a record written by an older build cannot be read as trusted.
+fn strongest_tier(records: &[evidence::EvidenceManifest]) -> evidence::EvidenceTier {
+    records
+        .iter()
+        .map(evidence::EvidenceManifest::tier)
+        .max_by_key(|t| t.rank())
+        .unwrap_or(evidence::EvidenceTier::None)
+}
+
+/// A local run only counts when it actually passed: the recorded exit code is
+/// the evidence, not the fact that a log exists.
+fn local_passing_tests(records: &[evidence::EvidenceManifest]) -> usize {
+    records
+        .iter()
+        .filter(|e| e.kind == "test_log" && e.tier() == evidence::EvidenceTier::LocalUnsandboxed)
+        .filter(|e| e.metadata.get("exitCode").and_then(|v| v.as_i64()) == Some(0))
+        .filter(|e| e.metadata.get("timedOut").and_then(|v| v.as_bool()) != Some(true))
+        .count()
 }
 
 pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;
-    // The tier gates completion: only a qualified sandbox may satisfy it.
-    let tier = evidence::EvidenceTier::current();
-    // Integrity: list() already validates manifest checksums and identity binding.
-    // Check for trusted test evidence: must be kind=test_log AND verified=true.
-    // verified is only set by a qualified sandbox driver (currently none exist),
-    // so this is fail-closed.
+    // The tier is what the retained records say, not what this build hopes.
+    let tier = strongest_tier(&evidence);
     let trusted_test_evidence = evidence
         .iter()
-        .filter(|e| e.kind == "test_log")
-        .filter(|e| e.verified)
+        .filter(|e| e.kind == "test_log" && e.verified && e.tier().is_trusted())
         .count();
-    let docoded_or_untrusted = evidence
-        .iter()
-        .filter(|e| e.kind == "test_log" && !e.verified)
-        .count();
+    let local_passing_test_evidence = local_passing_tests(&evidence);
     // B2 fix: the test step is Blocked(TEST_PLAN_ONLY_NOT_EXECUTED) by design.
-    // A trusted sandbox test_log satisfies the test gate on its own; without
-    // one the gate stays closed (fail-closed, never unreachable).
+    // A passing test log satisfies the test gate on its own; without one the
+    // gate stays closed (fail-closed, never unreachable).
     let test_satisfied = match mission.steps.iter().find(|s| s.kind == "test") {
         Some(step) => match &step.status {
             StepStatus::Passed => true,
             StepStatus::Blocked
                 if step.failure_code.as_deref() == Some("TEST_PLAN_ONLY_NOT_EXECUTED") =>
             {
-                trusted_test_evidence > 0
+                trusted_test_evidence + local_passing_test_evidence > 0
             }
             _ => false,
         },
@@ -1373,19 +1389,20 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     // step is satisfied. Status must be NeedsReview or Verifying.
     let allowed = completion_allowed(
         trusted_test_evidence,
+        local_passing_test_evidence,
         required_steps_passed,
-        tier,
         &mission.status,
     );
     Ok(format!(
-        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nEvidence tier: {} ({})\nEvidence records: {}\nTrusted test evidence (sandbox-verified): {}\nUntrusted/docoded test evidence: {}\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code has not executed project tests unless a qualified sandbox produced verified evidence. Model test plans and reviews are not execution evidence. No success claim is made.",
+        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code runs project tests only when you ask it to (`docode record-test`); those runs are unsandboxed and stamped LOCAL_UNSANDBOXED. Model test plans and reviews are not execution evidence.",
         mission.id,
         mission.status,
         tier.as_str(),
         tier.meaning(),
         evidence.len(),
+        trusted_test_evidence + local_passing_test_evidence,
         trusted_test_evidence,
-        docoded_or_untrusted,
+        local_passing_test_evidence,
         required_steps_passed,
         review_passed,
         security_passed,
@@ -1400,46 +1417,53 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;
-    // The tier gates completion: only a qualified sandbox may satisfy it.
-    let tier = evidence::EvidenceTier::current();
+    let tier = strongest_tier(&evidence);
     let trusted_test_evidence = evidence
         .iter()
-        .filter(|e| e.kind == "test_log")
-        .filter(|e| e.verified)
+        .filter(|e| e.kind == "test_log" && e.verified && e.tier().is_trusted())
         .count();
-    // B2 fix mirrored from verify(): Blocked test step + trusted evidence passes.
+    let local_passing_test_evidence = local_passing_tests(&evidence);
+    // B2 fix mirrored from verify(): Blocked test step + passing evidence passes.
     let test_satisfied = match mission.steps.iter().find(|s| s.kind == "test") {
         Some(step) => match &step.status {
             StepStatus::Passed => true,
             StepStatus::Blocked
                 if step.failure_code.as_deref() == Some("TEST_PLAN_ONLY_NOT_EXECUTED") =>
             {
-                trusted_test_evidence > 0
+                trusted_test_evidence + local_passing_test_evidence > 0
             }
             _ => false,
         },
         None => false,
     };
-    // Mirrors verify(): only the trusted test is a gate input. Review and
+    // Mirrors verify(): only passing test evidence is a gate input. Review and
     // security are model opinions and must not keep completion unreachable.
     let required_steps_passed = test_satisfied;
     let allowed = completion_allowed(
         trusted_test_evidence,
+        local_passing_test_evidence,
         required_steps_passed,
-        tier,
         &mission.status,
     );
     if !allowed {
         return Err(DocodeError::Safety(format!(
-            "Mission '{}' cannot be completed: trusted test evidence={}, required steps passed={}, status={:?}. \
+            "Mission '{}' cannot be completed: passing test evidence={}, required steps passed={}, status={:?}. \
              Run 'docode verify {}' for details.",
-            mission_id, trusted_test_evidence, required_steps_passed, mission.status, mission_id
+            mission_id,
+            trusted_test_evidence + local_passing_test_evidence,
+            required_steps_passed,
+            mission.status,
+            mission_id
         )));
     }
     store.transition(mission_id, MissionStatus::Completed)?;
     Ok(format!(
-        "Mission {} marked Completed with trusted evidence. Evidence records: {}.",
+        "Mission {} marked Completed on {} evidence: {} passing test record(s) (sandbox-qualified: {}, local unsandboxed: {}). Evidence records: {}.",
         mission_id,
+        tier.as_str(),
+        trusted_test_evidence + local_passing_test_evidence,
+        trusted_test_evidence,
+        local_passing_test_evidence,
         evidence.len()
     ))
 }
@@ -1671,59 +1695,71 @@ mod tests {
     fn completion_requires_verified_test_not_model_review_steps() {
         // The defect this locks: agent missions never set review/security, so
         // requiring them made completion unreachable even with a verified test.
-        assert!(completion_allowed(
-            1,
-            true,
-            evidence::EvidenceTier::SandboxQualified,
-            &MissionStatus::NeedsReview
-        ));
-        assert!(completion_allowed(
-            1,
-            true,
-            evidence::EvidenceTier::SandboxQualified,
-            &MissionStatus::Verifying
-        ));
+        assert!(completion_allowed(1, 0, true, &MissionStatus::NeedsReview));
+        assert!(completion_allowed(1, 0, true, &MissionStatus::Verifying));
+        assert!(!completion_allowed(0, 0, true, &MissionStatus::NeedsReview));
         assert!(!completion_allowed(
+            1,
             0,
-            true,
-            evidence::EvidenceTier::SandboxQualified,
-            &MissionStatus::NeedsReview
-        ));
-        assert!(!completion_allowed(
-            1,
             false,
-            evidence::EvidenceTier::SandboxQualified,
             &MissionStatus::NeedsReview
         ));
-        assert!(!completion_allowed(
-            1,
-            true,
-            evidence::EvidenceTier::SandboxQualified,
-            &MissionStatus::Completed
-        ));
+        assert!(!completion_allowed(1, 0, true, &MissionStatus::Completed));
+    }
+
+    fn test_log(tier: Option<&str>, exit_code: i64) -> evidence::EvidenceManifest {
+        let mut metadata = BTreeMap::new();
+        metadata.insert("exitCode".into(), json!(exit_code));
+        if let Some(tier) = tier {
+            metadata.insert("evidenceTier".into(), json!(tier));
+        }
+        evidence::EvidenceManifest {
+            schema_version: 1,
+            id: "00000000-0000-0000-0000-000000000000".into(),
+            mission_id: "00000000-0000-0000-0000-000000000000".into(),
+            project_id: "p".into(),
+            root: "r".into(),
+            kind: "test_log".into(),
+            created_at: "t".into(),
+            produced_by: "docode record-test".into(),
+            sha256: "0".repeat(64),
+            byte_length: 1,
+            media_type: "text/plain".into(),
+            metadata,
+            verified: false,
+            redacted: false,
+        }
     }
 
     #[test]
-    fn a_local_unsandboxed_test_can_never_complete_a_mission() {
-        // Tier B, if it ships, records the run and labels it. It must never
-        // satisfy the gate, even with a passing test and the right status.
-        for tier in [
-            evidence::EvidenceTier::LocalUnsandboxed,
-            evidence::EvidenceTier::None,
-        ] {
-            assert!(!completion_allowed(
-                1,
-                true,
-                tier,
-                &MissionStatus::NeedsReview
-            ));
-            assert!(!completion_allowed(
-                1,
-                true,
-                tier,
-                &MissionStatus::Verifying
-            ));
-        }
+    fn a_passing_local_run_satisfies_the_gate_and_is_never_trusted() {
+        // Tier B: the run happened, so the gate opens; the tier label keeps it
+        // from ever reading as sandbox-verified.
+        let record = test_log(Some("LOCAL_UNSANDBOXED"), 0);
+        assert_eq!(record.tier(), evidence::EvidenceTier::LocalUnsandboxed);
+        assert!(!record.tier().is_trusted());
+        assert_eq!(local_passing_tests(&[record]), 1);
+        assert!(completion_allowed(0, 1, true, &MissionStatus::NeedsReview));
+        assert!(completion_allowed(0, 1, true, &MissionStatus::Verifying));
+    }
+
+    #[test]
+    fn a_failing_or_unlabelled_local_run_never_satisfies_the_gate() {
+        assert_eq!(
+            local_passing_tests(&[test_log(Some("LOCAL_UNSANDBOXED"), 1)]),
+            0
+        );
+        assert_eq!(local_passing_tests(&[test_log(None, 0)]), 0);
+        assert!(!completion_allowed(
+            0,
+            0,
+            false,
+            &MissionStatus::NeedsReview
+        ));
+        // A mislabelled record cannot be read as a sandbox-qualified pass.
+        let mut forged = test_log(Some("SANDBOX_QUALIFIED"), 0);
+        forged.verified = false;
+        assert_eq!(local_passing_tests(&[forged]), 0);
     }
 
     #[test]

@@ -224,7 +224,7 @@ pub fn mission_transitions(from: &MissionStatus, to: &MissionStatus) -> bool {
                 Verifying | Failed | Cancelled | Interrupted | NeedsReview
             )
             | (Verifying, Completed | Failed | NeedsReview | Interrupted)
-            | (NeedsReview, Ready | Cancelled | Failed)
+            | (NeedsReview, Completed | Ready | Cancelled | Failed)
             | (Failed, Ready | Cancelled)
             | (Interrupted, NeedsReview | Ready | Cancelled)
     )
@@ -235,6 +235,13 @@ mod tests {
     use super::*;
     #[test]
     fn mission_transitions_are_explicit() {
+        // NeedsReview -> Completed is the one path `docode complete` is allowed
+        // to take; before this edge existed, completion was unreachable even
+        // with passing evidence, because no other status could reach Completed.
+        assert!(mission_transitions(
+            &MissionStatus::NeedsReview,
+            &MissionStatus::Completed
+        ));
         assert!(mission_transitions(
             &MissionStatus::Draft,
             &MissionStatus::Ready

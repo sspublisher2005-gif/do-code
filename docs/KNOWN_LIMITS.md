@@ -7,8 +7,13 @@ Each line is checkable.
 
 1. **The agent cannot run your tests on a build you compiled.** `process.run` requires
    `docode-qualification.json` next to the binary, bound to that exact SHA-256. No such record exists
-   for any binary you build. Every patch is therefore `UNVERIFIED`, and `docode complete` refuses.
-   This is the difference between an honest patch tool and a verifying coding agent.
+   for any binary you build, so the model can never execute a command itself.
+   You can run them: `docode record-test <mission> -- <command>` executes the command you type and
+   stores the result stamped `LOCAL_UNSANDBOXED`. That is execution evidence, not isolation evidence:
+   the command ran on your machine with your permissions, and the report says so. Only exit code 0
+   opens the completion gate. It records what you ran, not whether that command actually exercises
+   your change: typing a command that passes without touching the change is a human error the tool
+   cannot detect.
 2. **No sandbox qualification on any platform shipped.** The Windows driver (AppContainer + Job
    Object) launches processes and passes its self-test, but the 26-case adversarial matrix has not
    been run on a disposable machine. Linux and macOS have no sandbox driver at all.
