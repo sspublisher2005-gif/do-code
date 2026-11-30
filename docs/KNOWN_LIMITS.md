@@ -141,7 +141,13 @@ tampered log, FAIL on exit code 2.
 ## What was never tested here
 
 14. A clean Windows machine with no Rust and no Visual Studio Build Tools. The install path is
-    scripted and the scripts were run, but not on a fresh host.
+    scripted and the scripts were run, but not on a fresh host. Partial substitute measured
+    2026-11-30 (`CLEAN_ENV_SAME_ACCOUNT`): the zip was unpacked and run with `USERPROFILE`,
+    `LOCALAPPDATA` and `APPDATA` pointed at empty directories and a PATH containing only
+    `System32`/`SystemRoot` - no cargo, no MSVC. `--version`, `init`, `doctor`, the ACP consent
+    refusal and `receipt-verify` on a copied bundle all behaved correctly. The DLL failure mode is
+    closed by measurement rather than by that run: `dumpbin /dependents` shows no
+    `VCRUNTIME140.dll` and no `api-ms-win-crt-*`. A different physical machine is still untested.
 15. Any OS other than Windows for the sandbox path.
 16. A repository larger than a few hundred files, or a task that needs more than one file changed.
 17. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
