@@ -22,6 +22,7 @@ mod patches;
 mod probe;
 mod provider;
 mod qualification;
+mod receipt;
 mod redaction;
 mod risk;
 mod router;
@@ -141,6 +142,16 @@ enum Command {
         /// The command and its arguments, after `--`.
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<String>,
+    },
+    /// Re-check a saved evidence receipt offline. No project, no model, no network:
+    /// pass the path to `<evidence-id>.json` and it re-hashes the record and its log.
+    /// Proves the receipt is exactly what was written, not that the test proved the change.
+    ReceiptVerify {
+        /// Path to a saved `<evidence-id>.json` (its log must sit beside it).
+        manifest: PathBuf,
+        /// Also compare the receipt's recorded binary hash with this file.
+        #[arg(long)]
+        binary: Option<PathBuf>,
     },
     /// Inspect a saved mission's state and the next safe action.
     Resume { mission_id: String },
@@ -1079,6 +1090,16 @@ async fn run(cli: Cli) -> Result<()> {
             "{}",
             localtest::record(&root, &mission_id, &command, timeout)?
         ),
+        Command::ReceiptVerify { manifest, binary } => {
+            let report = receipt::verify(&manifest, binary.as_deref())?;
+            print!("{}", report.render(&manifest));
+            if report.failed() {
+                return Err(DocodeError::Message(format!(
+                    "receipt {} failed verification",
+                    report.id
+                )));
+            }
+        }
         Command::Complete { mission_id } => {
             println!("{}", workflow::complete(&root, &mission_id)?);
             println!();

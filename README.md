@@ -38,6 +38,9 @@ docode record-test <mission-id> -- cargo test
 # 5. verify, then complete only if a recorded run passed
 docode verify <mission-id>
 docode complete <mission-id>
+
+# 6. anyone can re-check a saved receipt offline: copy <evidence-id>.json + .txt, then
+docode receipt-verify <evidence-id>.json [--binary .\docode.exe]
 ```
 
 `docode agent` proposes patches; nothing is written until you approve. `docode session`
@@ -57,6 +60,8 @@ is the interactive line-mode version: one task per line, diff shown, explicit `y
 - `docode record-test`: runs the command you type, stores its output and exit code
   as `LOCAL_UNSANDBOXED` evidence, and opens completion only on exit 0. The model
   cannot invoke it.
+- `docode receipt-verify`: re-hashes a saved receipt and its log offline, so a
+  reviewer who does not trust the agent can check it with no project and no network.
 - `--json` on the machine-facing commands, for scripting.
 
 ## What does not work yet

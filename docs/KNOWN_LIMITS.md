@@ -47,6 +47,11 @@ Each line is checkable.
     could not be tested on this machine: 8.3 name generation is disabled on C:. Containment still
     holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
     matches the raw request and would be the weak point on an 8.3-enabled volume.
+14. **`docode receipt-verify` proves the record is what was written, not that the test proved the
+    change.** It re-hashes the manifest, its log and the recorded exit code, so an edited log or a
+    replayed receipt fails. Judging whether the command actually exercised the change stays a human
+    call. The binary binding only works when the receipt names one: records written before
+    2026-11-30 carry no `binarySha256`, and `--binary` is only a comparison, never proof of origin.
 
 ## Real-repo loop: measured 2026-11-30 (one repo, one mission, not a benchmark)
 
@@ -73,6 +78,15 @@ value). The model proposed a patch of 9 insertions and 8 deletions; the human ap
 `docode record-test` with the project's own suite. The identical command reported **3 failed,
 93 passed** on the unpatched file and **96 passed** after, and `docode complete` accepted it on
 `LOCAL_UNSANDBOXED` evidence. One repo, one task: this shows the loop closes, not that it generalises.
+
+**That comparison needs `PYTHONPATH=src`.** The same `python -m pytest -q --ignore=testing/test_fuzz.py`
+without it reports **36 failed, 60 passed** on the patched tree, because pytest imports the installed
+`iniconfig 2.3.1` from `site-packages` and never sees the edited `src/`. Re-measured 2026-11-30: parent
+commit with `PYTHONPATH=src` gives 3 failed / 93 passed, the patched commit gives 96 passed, and the
+unpatched import path gives 36 failed. A run that does not say which tree it imported is not evidence.
+The same `record-test` invocation with the same evidence file also proves the new
+`docode receipt-verify`: PASS with the matching `--binary`, FAIL on an appended byte, FAIL on a
+tampered log, FAIL on exit code 2.
 
 ## Sandbox: measured 2026-11-28 (fixture spot check, not a qualification)
 

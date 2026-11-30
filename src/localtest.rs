@@ -102,6 +102,16 @@ pub fn record(root: &Path, mission_id: &str, argv: &[String], timeout_s: u64) ->
     metadata.insert("truncated".into(), json!(outcome.truncated));
     metadata.insert("durationMs".into(), json!(outcome.elapsed_ms as u64));
     metadata.insert("sandboxed".into(), json!(false));
+    // Bind the record to the binary that produced it, so a receipt cannot be
+    // replayed as evidence for a different build. Absent only if the running
+    // executable is unreadable.
+    let binary_sha256 = std::env::current_exe()
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .map(|bytes| evidence::hash(&bytes));
+    if let Some(sha) = &binary_sha256 {
+        metadata.insert("binarySha256".into(), json!(sha));
+    }
     let log = if outcome.log.trim().is_empty() {
         "(the command produced no output)\n".to_string()
     } else {
@@ -128,10 +138,12 @@ pub fn record(root: &Path, mission_id: &str, argv: &[String], timeout_s: u64) ->
          Evidence: {} ({})\n\
          Tier: LOCAL_UNSANDBOXED — this ran on your machine, not in a sandbox. It is \
          execution evidence, not isolation evidence.\n\
+         Binary: {}\n\
          Only a passing run from this command satisfies the completion gate.\n\
          Log: {} bytes{}",
         manifest.id,
         manifest.sha256,
+        binary_sha256.as_deref().unwrap_or("not recorded"),
         manifest.byte_length,
         if outcome.truncated {
             " (tail only; the run produced more than 2 MiB)"

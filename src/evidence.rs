@@ -30,10 +30,10 @@ pub struct EvidenceManifest {
     pub redacted: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Envelope {
-    store_version: u8,
-    manifest_sha256: String,
-    manifest: EvidenceManifest,
+pub(crate) struct Envelope {
+    pub(crate) store_version: u8,
+    pub(crate) manifest_sha256: String,
+    pub(crate) manifest: EvidenceManifest,
 }
 
 impl EvidenceManifest {
@@ -298,7 +298,7 @@ fn validate_uuid(id: &str) -> Result<()> {
     }
     Ok(())
 }
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
