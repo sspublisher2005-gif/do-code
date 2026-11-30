@@ -26,7 +26,11 @@ Each line is checkable.
    streaming `tool_call` updates (one text message per task instead), MCP servers from the client
    (it would spawn a process, and `process.run` is denied until the sandbox is qualified), and
    `session/cancel` mid-turn (turns are processed synchronously, so a prompt always ends with a
-   stop reason). LSP is not planned: editor completions are not the lane this build competes in.
+   stop reason). LSP is not built, and the reason is narrower than "not wanted": a language server
+   per language means a user install, a second runtime and a child process, and the default repo map
+   is instead a brace-matched outline (`src/outline.rs`). What that costs is named in
+   `FEATURE_LEDGER.md:86` and `FUTURE_PARKING.md:54`: a cross-module rename or "who calls this" is
+   less precise than a real language server. The capability is parked, not rejected forever.
    `docode session` stays line mode on purpose: a full-screen UI hides the diff a user
    must read before approving a patch. On a real terminal it adds colour, a `/theme dark|contrast`
    command and one status line; piped input or output gets the plain text unchanged.

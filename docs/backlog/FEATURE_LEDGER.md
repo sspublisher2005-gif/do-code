@@ -83,7 +83,7 @@ If any fails → do not publish. This is the honest version of "full".
 | C-007 | Narrow in-repo memory + staleness lint (no auto-delete) | FOUNDATION | V1.1 | `memory.rs:20-40,188-201,258-266,336-352,602` |
 | C-008 | Portable session/memory + config import (CLAUDE.md/AGENTS.md) | PLANNED | V1.1 | power-user churn; portability gap 26/30 |
 | C-009 | `program.md`-style project contract | PLANNED | V1.1 | Karpathy autoresearch; 21/30, 10/10 feasibility |
-| C-010 | Real LSP / tree-sitter repo map | DELETED | — | Aider owns; Serena MCP 10× slower than grep |
+| C-010 | Real LSP / tree-sitter repo map (as the default context builder) | DELETED | — | Aider owns the repo map since 2023. Counter-evidence is one user report (claude-code#45132, 99 reactions) that a Serena MCP server was an order of magnitude slower than grep — anecdote, not our benchmark. Kept instead: brace outline (`outline.rs`). Cost: cross-module rename is less precise. Reopen only if the outline measurably loses on a real task (`FUTURE_PARKING.md:54`) |
 | C-011 | Self-pruning memory (branding) | DELETED | — | Mem0 is ADD-only; use C-007 instead |
 | C-012 | Supervisor + worker context separation | FUTURE | — | 15× tokens; weak coding payoff (Anthropic) |
 | C-013 | 1M-token context window | FUTURE | — | model-dependent; we don't control models |
