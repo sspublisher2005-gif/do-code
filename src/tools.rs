@@ -128,8 +128,11 @@ pub fn validate_tool_call(name: &str, args: &Value) -> Result<Value> {
         }
         "workspace.read" => {
             let path = req_rel_path(obj, "path")?;
-            let max_bytes = opt_bounded_u64(obj, "max_bytes", 65_536, 1_048_576)?;
-            serde_json::json!({"path": path, "max_bytes": max_bytes})
+            // The operator's limits.max_read_bytes is the cap. A model-supplied
+            // size used to override it here, which both broke the configured
+            // ceiling and let a model request 700 bytes and then fail on every
+            // real file.
+            serde_json::json!({"path": path})
         }
         "workspace.search" => {
             let query = req_string(obj, "query", 500)?;
@@ -295,7 +298,7 @@ pub fn execute_with(
     root: &Path,
     name: &str,
     args: &Value,
-    _max_read_bytes: u64,
+    max_read_bytes: u64,
     allow_writes: bool,
     unlock_tests: Option<&str>,
     mutation: Option<&MutationContext>,
@@ -326,7 +329,7 @@ pub fn execute_with(
         }
         "workspace.read" => {
             let path = args["path"].as_str().unwrap_or("");
-            files::read(root, path, args["max_bytes"].as_u64().unwrap_or(65_536)).inspect(|_| {
+            files::read(root, path, max_read_bytes).inspect(|_| {
                 if let Ok(resolved) = files::resolve_workspace_file(root, path) {
                     mark_seen(&resolved);
                 }
@@ -841,6 +844,25 @@ mod tests {
         assert!(!is_read_only_tool("workspace.write"));
         assert!(!is_read_only_tool("workspace.delete"));
         assert!(!is_read_only_tool("workspace.rename"));
+    }
+
+    #[test]
+    fn a_model_supplied_read_size_cannot_override_the_configured_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("big.txt"), "x".repeat(5_000)).unwrap();
+        // A model asking for 700 bytes used to make every real file unreadable.
+        let args = serde_json::json!({"path": "big.txt", "max_bytes": 700});
+        let normalized = validate_tool_call("workspace.read", &args).unwrap();
+        assert!(
+            normalized.get("max_bytes").is_none(),
+            "the model must not choose the read size: {normalized}"
+        );
+        // The configured limit is the cap, and it is enforced.
+        let ok = execute(dir.path(), "workspace.read", &args, 8_192, false);
+        assert!(ok.ok, "{}", ok.output);
+        let too_big = execute(dir.path(), "workspace.read", &args, 1_024, false);
+        assert!(!too_big.ok);
+        assert!(too_big.output.contains("1024-byte read limit"));
     }
 
     #[test]

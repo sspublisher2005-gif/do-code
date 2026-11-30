@@ -29,8 +29,8 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Zip .\dist\docode-
 docode init
 docode doctor
 
-# 3. give it a task
-docode agent "make the failing test in tests/foo.rs pass"
+# 3. give it a task (the model cannot run tests, so it proposes; you review)
+docode agent "make the failing test in tests/foo.rs pass" --allow-unverified-proposal
 
 # 4. run the test yourself; docode records the real exit code
 docode record-test <mission-id> -- cargo test
@@ -81,7 +81,7 @@ if a claim names a test that did not pass), and the qualification writer's self-
 A green gate means those checks passed **on this machine, for this commit**. It does
 not mean CI passed, the sandbox is qualified, or the product is production-ready.
 
-Last recorded run: 2026-11-29, `check.ps1` green - 206 tests (189 unit + 2 agent
+Last recorded run: 2026-11-30, `check.ps1` green - 210 tests (192 unit + 3 agent
 loop + 15 CLI smoke), acceptance 9 of 10 rows delivered (row i, 8.3 short-name
 alias, is open), qualification self-test 14/14. CI status for HEAD is unverified.
 

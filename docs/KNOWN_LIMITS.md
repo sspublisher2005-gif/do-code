@@ -48,6 +48,32 @@ Each line is checkable.
     holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
     matches the raw request and would be the weak point on an 8.3-enabled volume.
 
+## Real-repo loop: measured 2026-11-30 (one repo, one mission, not a benchmark)
+
+The first agent mission on an unfamiliar codebase (`pytest-dev/iniconfig`, MIT) exposed four defects
+in Do Code itself. All four were reproduced, fixed, and pinned by a test.
+
+- **`limits.max_read_bytes` was not authoritative.** `workspace.read` used the model's own
+  `max_bytes` (it asked for 700), so a normal 2 KB source file was refused with
+  `file exceeds configured 700-byte read limit` and the loop died after three failures. The
+  operator's limit is now the only cap and the model no longer gets that knob
+  (`tools::tests::a_model_supplied_read_size_cannot_override_the_configured_limit`).
+- **Agent mode ignored `model.max_output_tokens`.** It always sent `max_tokens: 4096`. With a
+  reasoning model the whole budget went to reasoning tokens, the response carried no text, and the
+  run died with `provider response did not contain a supported text field` and no cause. The
+  configured value is now sent (`agent_sends_the_configured_output_budget`) and the error names
+  `finish_reason` and the message fields (`a_response_without_text_says_why`).
+- **A search on a file path gave a dead-end message.** `requested path is not a directory` did not
+  tell the model what to do; it now says to use `workspace.read`.
+- **The default provider timeout (30 s) is too short for a slow hosted model.** The same request
+  succeeded at 120 s. No default changed; `model.timeout_ms` is the knob.
+
+The mission itself: issue #83 bug 1 (malformed section headers silently folded into the previous
+value). The model proposed a patch of 9 insertions and 8 deletions; the human applied it and ran
+`docode record-test` with the project's own suite. The identical command reported **3 failed,
+93 passed** on the unpatched file and **96 passed** after, and `docode complete` accepted it on
+`LOCAL_UNSANDBOXED` evidence. One repo, one task: this shows the loop closes, not that it generalises.
+
 ## Sandbox: measured 2026-11-28 (fixture spot check, not a qualification)
 
 - **A write grant could be silently dropped.** `target/` inherits the recursive read-only ACE granted

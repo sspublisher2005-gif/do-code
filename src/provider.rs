@@ -48,10 +48,9 @@ pub fn tool_schemas(process_run_qualified: bool, allow_writes: bool) -> Vec<Valu
             }}
         }}),
         json!({"type":"function","function":{
-            "name":"workspace.read","description":"Read a bounded workspace file. Returns redacted text.",
+            "name":"workspace.read","description":"Read a bounded workspace file. Returns redacted text. Size is capped by the project's configured read limit.",
             "parameters":{"type":"object","properties":{
-                "path":{"type":"string","description":"relative file path"},
-                "max_bytes":{"type":"integer"}
+                "path":{"type":"string","description":"relative file path"}
             },"required":["path"]}
         }}),
         json!({"type":"function","function":{
@@ -358,6 +357,40 @@ pub async fn generate_text(
 /// Extract text from an OpenAI-compatible response message. Text is suppressed
 /// only when there is at least one native tool call; an empty `tool_calls` array
 /// must not discard textual content (the JSON-text fallback).
+/// Describe a payload that carried no usable text, without echoing any model
+/// content. Field names and `finish_reason` are enough to tell "the model hit
+/// the output cap while reasoning" from "the gateway returned an error body".
+fn describe_missing_text(payload: &Value, provider: &str) -> String {
+    let choice = payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first());
+    if let Some(choice) = choice {
+        let finish = choice
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("missing");
+        let fields = choice
+            .get("message")
+            .and_then(Value::as_object)
+            .map(|msg| msg.keys().cloned().collect::<Vec<_>>().join(","))
+            .unwrap_or_else(|| "missing".into());
+        let hint = if finish == "length" {
+            " The model used the whole output budget; raise model.max_output_tokens."
+        } else {
+            ""
+        };
+        return format!(
+            "provider={provider} finish_reason={finish} message_fields=[{fields}].{hint}"
+        );
+    }
+    let fields = payload
+        .as_object()
+        .map(|obj| obj.keys().cloned().collect::<Vec<_>>().join(","))
+        .unwrap_or_else(|| "not an object".into());
+    format!("provider={provider} top_level_fields=[{fields}]")
+}
+
 fn extract_openai_text(payload: &Value) -> Option<String> {
     payload
         .get("choices")
@@ -750,7 +783,13 @@ async fn generate_text_with_key(
         _ => extract_openai_text(&payload),
     }
     .ok_or_else(|| {
-        DocodeError::Provider("provider response did not contain a supported text field.".into())
+        // Say *why* there was no text: a reasoning model that spent the whole
+        // output budget (`finish_reason=length`) otherwise looks like a broken
+        // provider, and the operator has no way to tell.
+        DocodeError::Provider(format!(
+            "provider response did not contain a supported text field ({}).",
+            describe_missing_text(&payload, &config.model.provider)
+        ))
     })?;
     if text.len() > MAX_RESPONSE_BYTES {
         return Err(DocodeError::Provider(
@@ -936,6 +975,23 @@ mod tests {
         assert!(validate_model_name("bad\\name").is_err());
         assert!(validate_model_name("bad\0name").is_err());
         assert!(validate_model_name(&"x".repeat(257)).is_err());
+    }
+
+    #[test]
+    fn a_response_without_text_says_why() {
+        let spent_budget = json!({
+            "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": null, "reasoning_content": "SECRET-REASONING"}}]
+        });
+        let why = describe_missing_text(&spent_budget, "openai-compatible");
+        assert!(why.contains("finish_reason=length"), "{why}");
+        assert!(why.contains("reasoning_content"), "{why}");
+        assert!(why.contains("raise model.max_output_tokens"), "{why}");
+        // Nothing of the model's own text leaks into the message.
+        assert!(!why.contains("SECRET-REASONING"), "{why}");
+
+        let error_body = json!({"error": {"message": "no such model"}});
+        let why = describe_missing_text(&error_body, "openai-compatible");
+        assert_eq!(why, "provider=openai-compatible top_level_fields=[error]");
     }
 
     #[test]

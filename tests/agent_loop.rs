@@ -22,12 +22,17 @@ fn docode() -> Command {
     Command::new(env!("CARGO_BIN_EXE_docode"))
 }
 
-fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> String {
+fn spawn_sequence_fixture(
+    stop: Arc<AtomicBool>,
+    responses: Vec<String>,
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     let responses = Arc::new(responses);
     let counter = Arc::new(AtomicUsize::new(0));
+    let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&bodies);
     thread::spawn(move || {
         while !stop.load(Ordering::SeqCst) {
             let Ok((stream, _)) = listener.accept() else {
@@ -36,6 +41,7 @@ fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> Stri
             };
             let counter = Arc::clone(&counter);
             let responses = Arc::clone(&responses);
+            let recorded = Arc::clone(&recorded);
             thread::spawn(move || {
                 let mut stream = stream;
                 let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
@@ -74,6 +80,12 @@ fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> Stri
                 // canned slot; a dropped body consumes none so provider retries
                 // cannot starve the scripted sequence (synthetic 500 still
                 // unblocks the client and triggers that retry).
+                if complete {
+                    recorded
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&received).into_owned());
+                }
                 let respond = if complete {
                     let index = counter.fetch_add(1, Ordering::SeqCst);
                     responses.get(index).cloned().unwrap_or_else(|| {
@@ -88,7 +100,7 @@ fn spawn_sequence_fixture(stop: Arc<AtomicBool>, responses: Vec<String>) -> Stri
             });
         }
     });
-    format!("http://{address}/v1")
+    (format!("http://{address}/v1"), bodies)
 }
 
 fn chat_response(content: &serde_json::Value) -> String {
@@ -145,7 +157,7 @@ fn agent_tool_loop_fails_closed_without_test_evidence() {
             }
         })),
     ];
-    let base_url = spawn_sequence_fixture(stop.clone(), canned);
+    let (base_url, _bodies) = spawn_sequence_fixture(stop.clone(), canned);
 
     let root = tempdir().unwrap();
     let root_str = root.path().to_str().unwrap();
@@ -194,7 +206,7 @@ fn agent_tool_loop_fails_closed_without_test_evidence() {
         "agent should fail closed: {stdout}\n{stderr}"
     );
     assert!(
-        stderr.contains("no test was executed; refusing to declare success without evidence"),
+        stderr.contains("no test was executed and this run did not allow an unverified proposal"),
         "missing fail-closed error: {stdout}\n{stderr}"
     );
 
@@ -227,6 +239,61 @@ fn agent_tool_loop_fails_closed_without_test_evidence() {
     );
 }
 
+/// The agent asks the provider for the operator's configured output budget.
+/// A hardcoded 4096 made a reasoning model spend the whole budget thinking and
+/// return no text, and the operator could not raise a number that was ignored.
+#[test]
+fn agent_sends_the_configured_output_budget() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![chat_response(&serde_json::json!({
+        "final": {"summary": "done", "files": [{"path": "add.py", "content": "x = 1\n", "reason": "r"}]}
+    }))];
+    let (base_url, bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(root.path().join("add.py"), "x = 0\n").unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "base_url = \"https://api.openai.com/v1\"",
+            &format!("base_url = \"{base_url}\""),
+        )
+        .replace("max_output_tokens = 4096", "max_output_tokens = 12345");
+    fs::write(&config_path, config).unwrap();
+
+    let _ = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "set x to 1",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+
+    let bodies = bodies.lock().unwrap();
+    assert_eq!(bodies.len(), 1, "expected exactly one model request");
+    assert!(
+        bodies[0].contains("\"max_tokens\":12345"),
+        "the configured budget was not sent: {}",
+        bodies[0]
+    );
+}
+
 /// T2–T5 + companion guard: with `--allow-unverified-proposal`, a `final` that
 /// follows only a denied `process.run` is stored as a patch, stamped UNVERIFIED
 /// on stdout, evidence provenance, audit, and the implement step — and both
@@ -252,7 +319,7 @@ fn agent_unverified_proposal_is_stamped_and_never_completes() {
             }
         })),
     ];
-    let base_url = spawn_sequence_fixture(stop.clone(), canned);
+    let (base_url, _bodies) = spawn_sequence_fixture(stop.clone(), canned);
 
     let root = tempdir().unwrap();
     let root_str = root.path().to_str().unwrap();

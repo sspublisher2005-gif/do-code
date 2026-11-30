@@ -522,9 +522,9 @@ fn resolve_existing(root: &Path, requested: &str, expected: Expected) -> Result<
             ));
         }
         Expected::Directory if !final_meta.is_dir() => {
-            return Err(DocodeError::Safety(
-                "requested path is not a directory.".into(),
-            ));
+            return Err(DocodeError::Safety(format!(
+                "requested path '{normalized}' is a file, not a directory. Use workspace.read to read a single file."
+            )));
         }
         _ => {}
     }
