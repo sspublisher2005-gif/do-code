@@ -109,12 +109,12 @@ If any fails → do not publish. This is the honest version of "full".
 | E-003 | Git status/diff/log tools (read-only) | FUTURE | — | avoid arbitrary shell |
 | E-004 | HTTP/fetch tool | FUTURE | — | needs network policy |
 | E-005 | Browser tool | FUTURE | — | isolated runtime only |
-| E-006 | MCP stdio client under one policy path | PLANNED | V1.1 | per-server allowlist, timeout, no secrets |
+| E-006 | MCP stdio client under one policy path | PLANNED | V1.1 | a client means spawning a server process; `process.run` is denied until the sandbox is qualified, so it would be dead code today |
 | E-007 | `SKILL.md` loader (on-demand) | PLANNED | V1.1 | open standard; skills are instructions, not permissions |
 | E-008 | Typed lifecycle hooks (pre/post tool, apply, verify) | PLANNED | V1.1 | same sandbox as user tools; never elevate |
 | E-009 | Versioned plugin manifest | FUTURE | — | only after 3 internal consumers |
 | E-010 | Plugin marketplace | DELETED (early) | — | signing/rollback absent |
-| E-011 | ACP adapter (Agent Client Protocol) | FUTURE | — | only if second surface exists |
+| E-011 | ACP adapter (Agent Client Protocol) | HAVE | V1.0 | `src/acp.rs`; v1 JSON-RPC on stdio: initialize, authenticate, session/new, session/prompt, session/update; `session/load` refused; test `acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean` |
 | E-012 | WASM tool modules | WATCH | — | sandboxed analysis, monitor only |
 
 ## F. Multi-agent & worktrees
@@ -137,7 +137,7 @@ If any fails → do not publish. This is the honest version of "full".
 | G-003 | Guided mode for non-coders (3–5 clarify questions, plain English) | PLANNED | V1.1 | HN 47650080; setup simplicity is the switch condition |
 | G-004 | Expert power mode | FOUNDATION | V1.0 | CLI flags; progressive disclosure |
 | G-005 | Team/enterprise policy mode | FUTURE | — | SOC2/SSO 12–18 months |
-| G-006 | TUI | PARTIAL | V1.0 | `docode session` line-mode REPL (2026-11-26): one task per line, inline diff, explicit y to apply, `/help` `/quit`. Full-screen TUI still deferred |
+| G-006 | TUI | HAVE | V1.0 | `src/tui.rs`: line mode with ANSI colour, one status line, `/theme dark\|contrast`, all model text redacted; piped stdin/stdout keeps the plain text byte-for-byte. Full-screen deferred: it would hide the diff that must be read before approving a patch |
 | G-010 | Adaptive communication layers 1/2/3 (plain  plan  full diff/logs) | PLANNED | V1.1 | `docs/PDR.md` user requirement |
 | G-011 | `--parallel N` (1..=4) for independent read-only tool calls | HAVE | V1.0 | Founder-approved 2026-11-26, supersedes the earlier freeze. `tools::execute_batch`; process runs and writes stay serial; a turn may now return several tool calls instead of silently using only the first |
 | G-007 | Desktop (Tauri / Iced) | FUTURE | — | after stable API |

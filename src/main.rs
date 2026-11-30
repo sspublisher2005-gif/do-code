@@ -1,3 +1,4 @@
+mod acp;
 mod agent_loop;
 mod audit;
 mod compounding;
@@ -33,6 +34,7 @@ mod taskboard;
 mod teams;
 mod testlock;
 mod tools;
+mod tui;
 mod workflow;
 mod workspace;
 
@@ -109,6 +111,9 @@ enum Command {
     Agent(AgentArgs),
     /// Interactive line-mode session: one task per line, read the diff, apply with an explicit y.
     Session(SessionArgs),
+    /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
+    /// drive a mission. JSON-RPC only: diagnostics go to stderr.
+    Acp(SessionArgs),
     /// Inspect saved missions.
     Mission {
         #[command(subcommand)]
@@ -834,7 +839,20 @@ async fn run(cli: Cli) -> Result<()> {
             if let Some(reason) = &unlock_tests {
                 println!("Tests are unlocked for this session. Reason: {reason}");
             }
-            session::run(
+            tui::run(
+                &root,
+                args.live,
+                args.approve_context_sharing,
+                args.allow_unverified_proposal,
+                args.parallel,
+                args.allow_writes,
+                unlock_tests.as_deref(),
+            )
+            .await?;
+        }
+        Command::Acp(args) => {
+            let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            acp::serve(
                 &root,
                 args.live,
                 args.approve_context_sharing,

@@ -118,6 +118,26 @@ fn chat_response(content: &serde_json::Value) -> String {
     )
 }
 
+/// A 200 reply whose message carries no text: the reasoning-model failure that
+/// used to kill a mission on the first occurrence.
+fn empty_response() -> String {
+    let body = serde_json::json!({
+        "id": "fixture-empty",
+        "model": "fixture-model",
+        "choices": [{
+            "message": {"role": "assistant", "content": null},
+            "finish_reason": "length"
+        }],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 4096}
+    })
+    .to_string();
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
 #[test]
 fn agent_tool_loop_fails_closed_without_test_evidence() {
     let stop = Arc::new(AtomicBool::new(false));
@@ -629,5 +649,85 @@ fn agent_unverified_proposal_is_stamped_and_never_completes() {
     assert!(
         audit_after_out.contains("agent.tool_denied") && audit_after_out.contains("process.run"),
         "process.run must stay denied for the agent: {audit_after_out}"
+    );
+}
+
+/// A reply with no text is retried once instead of killing the mission. The
+/// fixture proves it: the first slot is empty, and the run still reaches the
+/// scripted `final` because the loop asked again.
+#[test]
+fn an_empty_reply_is_retried_once_instead_of_failing_the_mission() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        empty_response(),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+    ];
+    let (base_url, bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("add.py"),
+        "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n",
+    )
+    .unwrap();
+
+    let init = docode()
+        .args(["--root", root_str, "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    let config = config.replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    assert!(
+        output.status.success(),
+        "one empty reply must not end the mission: {stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("PATCH PROPOSAL (UNVERIFIED - no test was executed)"),
+        "the retry must reach the scripted final: {stdout}"
+    );
+    assert!(
+        !stderr.contains("did not contain a supported text field"),
+        "the empty reply must not surface as a fatal provider error: {stderr}"
+    );
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        3,
+        "expected empty, read, final: the empty reply must consume one request and be retried"
     );
 }

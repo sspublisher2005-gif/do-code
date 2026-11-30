@@ -21,7 +21,9 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Microsoft Visual
 - `src/workflow.rs` — mission pipeline, `verify()`/`complete()` evidence gate
 - `src/context.rs` — context selection (substring ranking, 96KB cap)
 - `src/sandbox.rs` — Windows AppContainer + Job Object driver, `run_in_project`, receipts
-- `src/session.rs` — line-mode interactive session (`docode session`), apply with an explicit y
+- `src/session.rs` - line-mode interactive session (`docode session`), apply with an explicit y
+- `src/tui.rs` - terminal styling for the session: ANSI colour on a TTY only, piped output stays plain
+- `src/acp.rs` - Agent Client Protocol v1 server on stdio (`docode acp`), JSON-RPC only on stdout
 - `src/qualification.rs` — evidence-driven `is_qualified()`
 - `src/testlock.rs` — test files refused unless `--unlock-tests <reason>`
 - `src/tools.rs` — tool policy + validation + execution

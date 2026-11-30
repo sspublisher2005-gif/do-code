@@ -391,6 +391,15 @@ fn describe_missing_text(payload: &Value, provider: &str) -> String {
     format!("provider={provider} top_level_fields=[{fields}]")
 }
 
+/// The one provider failure a second identical request can plausibly fix: a
+/// reply that carried no usable text (an empty reasoning turn, a gateway blip).
+const MISSING_TEXT: &str = "provider response did not contain a supported text field";
+
+/// True for the missing-text failure, by the message prefix the provider sets.
+pub fn is_missing_text(error: &crate::error::DocodeError) -> bool {
+    matches!(error, crate::error::DocodeError::Provider(message) if message.starts_with(MISSING_TEXT))
+}
+
 fn extract_openai_text(payload: &Value) -> Option<String> {
     payload
         .get("choices")
@@ -787,7 +796,7 @@ async fn generate_text_with_key(
         // output budget (`finish_reason=length`) otherwise looks like a broken
         // provider, and the operator has no way to tell.
         DocodeError::Provider(format!(
-            "provider response did not contain a supported text field ({}).",
+            "{MISSING_TEXT} ({}).",
             describe_missing_text(&payload, &config.model.provider)
         ))
     })?;

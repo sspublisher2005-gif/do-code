@@ -20,8 +20,16 @@ Each line is checkable.
 3. **Proposal quality is measured on 30 single-file fixtures, one free model, two runs.** 57/60.
    It does not transfer: 16 of this repo's 35 Rust files exceed one 4096-token model reply, and the
    eval never asks for a multi-file change.
-4. **No MCP client, no resume after compaction, no symbol outline, no full-screen TUI, no editor
-   protocol.** `docode session` is line mode by design, not a placeholder for a TUI that exists.
+4. **No MCP client, no LSP, no resume after compaction, no symbol outline, no full-screen TUI.**
+   `docode acp` speaks Agent Client Protocol v1 on stdio, so an editor can drive a mission; stdout
+   carries protocol messages only. Not implemented in ACP v1: `session/load` (history replay),
+   streaming `tool_call` updates (one text message per task instead), MCP servers from the client
+   (it would spawn a process, and `process.run` is denied until the sandbox is qualified), and
+   `session/cancel` mid-turn (turns are processed synchronously, so a prompt always ends with a
+   stop reason). LSP is not planned: editor completions are not the lane this build competes in.
+   `docode session` stays line mode on purpose: a full-screen UI hides the diff a user
+   must read before approving a patch. On a real terminal it adds colour, a `/theme dark|contrast`
+   command and one status line; piped input or output gets the plain text unchanged.
 5. **No cost cap in USD.** Deliberate: only provider-reported usage is shown, never a guessed price.
    Adding `--max-usd` reverses a founder decision and must be recorded as one.
 6. **The binary is unsigned.** SmartScreen warns. There is no public release.

@@ -103,3 +103,37 @@ jobs:
           }
 
           Write-Host "Windows sandbox matrix release gate passed: 20/20 applicable cases, qualification record retained."
+
+      # BETA_INDEX blocker 5: the record must sit next to the binary it names,
+      # and the shipped zip must be the CI-built, CI-qualified one. Without this
+      # step the artifact is unqualified and `process.run` stays denied.
+      - name: Bind the record to this exact binary and package the zip
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item "sandbox-qualification.json" "target\release\docode-qualification.json" -Force
+          powershell -ExecutionPolicy Bypass -File scripts/package.ps1
+          $zip = Get-ChildItem "dist\docode-*-windows-x64.zip"
+          $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
+          Write-Host "zip=$($zip.Name) bytes=$($zip.Length) sha256=$hash"
+          # The record binds the binary, so check that binding before shipping.
+          $pkgExe = "target\package\docode.exe"
+          $binaryHash = (Get-FileHash $pkgExe -Algorithm SHA256).Hash.ToLower()
+          $record = Get-Content "target\release\docode-qualification.json" -Raw | ConvertFrom-Json
+          if ($record.binary_sha256 -ne $binaryHash) {
+            Write-Error "record binds $($record.binary_sha256), packaged binary is $binaryHash"
+            exit 1
+          }
+          Write-Host "record binds the packaged binary: $binaryHash"
+
+      - name: Upload the qualified zip and its record
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docode-qualified-${{ github.sha }}-${{ matrix.os }}
+          path: |
+            dist/docode-*-windows-x64.zip
+            dist/SHA256SUMS.txt
+            target/release/docode-qualification.json
+          if-no-files-found: error
+          retention-days: 90

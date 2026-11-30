@@ -706,3 +706,79 @@ fn approvals_allow_persists_a_project_approval() {
         "remove must forget the approval"
     );
 }
+
+/// The ACP server is the editor surface: every byte on stdout must be one
+/// JSON-RPC message, because an editor parses that stream and nothing else.
+#[test]
+fn acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean() {
+    let root = tempdir().unwrap();
+    let init = docode()
+        .args(["--root", root.path().to_str().unwrap(), "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+
+    let refused = docode()
+        .args(["--root", root.path().to_str().unwrap(), "acp"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success(), "acp must refuse without consent");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("--approve-context-sharing"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+
+    let mut child = docode()
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "acp",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        for line in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"session/load","params":{}}"#,
+        ] {
+            stdin.write_all(line.as_bytes()).unwrap();
+            stdin.write_all(b"\n").unwrap();
+        }
+        stdin.flush().unwrap();
+    }
+    // Closing stdin ends the server; a client that stops reading is not an error.
+    drop(child.stdin.take());
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let messages: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| {
+            serde_json::from_str(line).unwrap_or_else(|_| {
+                panic!("stdout must contain only JSON-RPC messages, got: {line:?}")
+            })
+        })
+        .collect();
+    assert_eq!(messages.len(), 3, "{stdout}");
+    assert_eq!(messages[0]["result"]["protocolVersion"], 1);
+    assert_eq!(messages[0]["result"]["agentInfo"]["name"], "docode");
+    let session_id = messages[1]["result"]["sessionId"].as_str().unwrap();
+    assert!(
+        uuid::Uuid::parse_str(session_id).is_ok(),
+        "session id must be a uuid: {session_id}"
+    );
+    // session/load is not advertised, so it must be a method-not-found error.
+    assert_eq!(messages[2]["error"]["code"], -32601);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

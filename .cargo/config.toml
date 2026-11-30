@@ -1,0 +1,7 @@
+# A shipped binary must start on a bare Windows box. The MSVC target links the
+# UCRT dynamically by default, which needs VCRUNTIME140.dll from the VC++
+# redistributable - not part of a fresh Windows install. Measured with
+# `dumpbin /dependents target\release\docode.exe` on 2026-11-30. Static CRT
+# removes that dependency; the cost is a bigger exe.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

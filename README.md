@@ -41,6 +41,9 @@ docode complete <mission-id>
 
 # 6. anyone can re-check a saved receipt offline: copy <evidence-id>.json + .txt, then
 docode receipt-verify <evidence-id>.json [--binary .\docode.exe]
+
+# 7. drive it from an editor over ACP (Agent Client Protocol v1, JSON-RPC on stdio)
+docode acp --live --approve-context-sharing
 ```
 
 `docode agent` proposes patches; nothing is written until you approve. `docode session`
@@ -62,6 +65,9 @@ is the interactive line-mode version: one task per line, diff shown, explicit `y
   cannot invoke it.
 - `docode receipt-verify`: re-hashes a saved receipt and its log offline, so a
   reviewer who does not trust the agent can check it with no project and no network.
+- `docode acp`: an Agent Client Protocol v1 server on stdin/stdout, so an editor
+  (Zed and others) can send a task and read the result. Stdout carries protocol
+  messages only. No MCP servers are connected and no session history is replayed.
 - `--json` on the machine-facing commands, for scripting.
 
 ## What does not work yet
@@ -73,7 +79,8 @@ is the interactive line-mode version: one task per line, diff shown, explicit `y
   restricted token + Job Object, default-deny) is implemented, and a fixture spot
   check passes, but a spot check is not a qualification.
 - Windows only. There is no Linux or macOS sandbox driver.
-- No MCP, no LSP, no editor protocol, no TUI.
+- No MCP, no LSP, no editor protocol. `docode session` is line mode, not full-screen; on a real
+  terminal it uses colour and `/theme`, and a pipe gets the plain text.
 - No streaming UI; the streaming parser is tested, the surface is not built.
 - Per-action approval, not per-session autonomy.
 - Inside the sandbox, a project `.env` is readable. Keep secrets out of the repo.
@@ -86,8 +93,8 @@ if a claim names a test that did not pass), and the qualification writer's self-
 A green gate means those checks passed **on this machine, for this commit**. It does
 not mean CI passed, the sandbox is qualified, or the product is production-ready.
 
-Last recorded run: 2026-11-30, `check.ps1` green - 216 tests (198 unit + 3 agent
-loop + 15 CLI smoke), acceptance 9 of 10 rows delivered (row i, 8.3 short-name
+Last recorded run: 2026-11-30, `check.ps1` green - 225 tests (205 unit + 4 agent
+loop + 16 CLI smoke), acceptance 9 of 10 rows delivered (row i, 8.3 short-name
 alias, is open), qualification self-test 14/14. CI status for HEAD is unverified.
 
 `docs/KNOWN_LIMITS.md` is the authoritative limits list; `scripts/acceptance.ps1`
