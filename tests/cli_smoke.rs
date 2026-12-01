@@ -259,6 +259,37 @@ fn session_help_and_status_work_without_a_model_or_a_mission() {
         !stdout.contains("\x1b["),
         "a pipe must get no ANSI: {stdout}"
     );
+
+    // The mode has to be visible somewhere that does not scroll away: with
+    // --allow-writes the prompt says so, because the model can then edit files
+    // with no diff to approve.
+    let mut writes = docode()
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "session",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-writes",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    writes
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"/quit\n")
+        .unwrap();
+    let writes_out = writes.wait_with_output().unwrap();
+    let writes_stdout = String::from_utf8_lossy(&writes_out.stdout);
+    assert!(writes_out.status.success(), "{writes_stdout}");
+    assert!(
+        writes_stdout.contains("docode [writes]>"),
+        "{writes_stdout}"
+    );
 }
 
 #[test]

@@ -15,7 +15,11 @@
   `[NONE] ... status NeedsReview` (a Rust identifier) on one dense line. `MissionStatus` is mapped
   in `plain_status`.
 - **The silence is gone.** One `working... one task can take several minutes` line on stderr, only
-  when stderr is a terminal, so a pipe keeps byte-identical output.
+  when stderr is a terminal, so a pipe keeps byte-identical output. The task summary now also reports
+  how long it took (`1 model request(s) in 18.2 s`).
+- **The prompt shows the mode.** With `--allow-writes` it reads `docode [writes]> `, because that is
+  the flag that lets the model edit files with no diff to approve, and the banner scrolls away.
+  Tested on a pipe in `cli_smoke::session_help_and_status_work_without_a_model_or_a_mission`.
 - **The banner says which directory is uploaded** (`Repo: C:\... (its files are sent to the model)`)
   and `\\?\` verbatim paths are printed the way a user types them (`tui::display_path`, tested).
 - Live proof, one session, `python -m unittest` fixture: proposal, `y`, `Applied 1 file(s)`,

@@ -23,8 +23,10 @@ What changed, all in `src/session.rs` and `src/tui.rs`:
 - The apply block ends with `Next: /test <your test command>`; the banner prints the canonical repo
   path and says its files are sent to the model; one `working...` line goes to stderr only when
   stderr is a terminal, so a pipe keeps its bytes.
-- The status line is `mission <id> - needs review: run the test - 1 model request(s) - tools: none`
-  followed by the tier explained in words; `MissionStatus`'s Debug spelling no longer leaks.
+- The status line is `mission <id> - needs review: run the test - 1 model request(s) in 18.2 s -
+  tools: none` followed by the tier explained in words; `MissionStatus`'s Debug spelling no longer
+  leaks. With `--allow-writes` the prompt reads `docode [writes]> `, so the one flag that allows
+  un-diffed file edits stays visible after the banner scrolls away.
 - `\\?\C:\...` verbatim paths are displayed as `C:\...` (and `\\?\UNC\srv\share` as
   `\\srv\share`), because that is what a user types.
 

@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-01T09:56:35.509530+00:00",
+  "generated_at_utc": "2026-12-01T13:15:32.990123+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 156,
@@ -62,8 +62,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 14580,
-      "sha256": "98e8e39802baf45f339f9595fb70472c28adf358355d297eaab78a905f6723ce"
+      "bytes": 14958,
+      "sha256": "0c1a6ffc74928d0197483db5038c61b0e08f685df2fbb841c77af11d29a69503"
     },
     {
       "path": "CLAUDE.md",
@@ -232,8 +232,8 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 41432,
-      "sha256": "ecc94e08395d7322ddd45cc3117c98a07d53831e56e866a50f46dc316b986559"
+      "bytes": 41600,
+      "sha256": "ebf69b4fdef0f469d50bbda0148504057a3a0b360bb6267f37af34a8481caa5d"
     },
     {
       "path": "docs/STRATEGY_2026-11-26.md",
@@ -282,8 +282,8 @@
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 19664,
-      "sha256": "5beb7f401ab502ed2bb04dbcd86a511974f7af20d8607019d057dcab5ff4ebce"
+      "bytes": 19766,
+      "sha256": "73e0f585ec403d8a0b334f22ad6b7aff4fe66609fbeca29c615332db039d4ece"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -732,8 +732,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 10466,
-      "sha256": "f671cef9cc1e7ef4fcd9b51b4f29a1d009a759be2e36e379ce6605b2dd7c3b4a"
+      "bytes": 10589,
+      "sha256": "76d36d556b8337c087ef18fa3f8a300339eff373723fcf01567af323aa6d00b9"
     },
     {
       "path": "src/storage.rs",
@@ -762,8 +762,8 @@
     },
     {
       "path": "src/tui.rs",
-      "bytes": 8313,
-      "sha256": "59aee5fdfdd3d49de0719de8ca825f7ac021ff4fcfcf864ff100d06399a1d264"
+      "bytes": 8644,
+      "sha256": "2fdff35f6f47db5eb6a0b5fef50d439d0aed6bd9247c3c10e69b595196c07bfd"
     },
     {
       "path": "src/workflow.rs",
@@ -782,8 +782,8 @@
     },
     {
       "path": "tests/cli_smoke.rs",
-      "bytes": 28613,
-      "sha256": "fabdb00703ac8b9a37a78358ae74b03006bce45c47033d44bbd78111467fcee8"
+      "bytes": 29610,
+      "sha256": "d742874aabc9cd3706c197579355ff4ebef662a6f50ac0f99b53d88c35a7b483"
     }
   ]
 }

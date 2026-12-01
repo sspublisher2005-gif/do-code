@@ -141,8 +141,15 @@ impl Ui {
         );
     }
 
-    pub fn prompt(&self) -> Result<()> {
-        print!("{}", self.accent("docode> "));
+    pub fn prompt(&self, writes: bool) -> Result<()> {
+        // The mode is on the prompt because it cannot be seen anywhere else
+        // once the banner has scrolled away.
+        let label = if writes {
+            "docode [writes]> "
+        } else {
+            "docode> "
+        };
+        print!("{}", self.accent(label));
         self.flush()
     }
 
@@ -159,14 +166,16 @@ impl Ui {
         mission_id: &str,
         status: &str,
         requests: usize,
+        elapsed: std::time::Duration,
         tools: &str,
     ) {
         println!(
-            "{} mission {} - {} - {} model request(s) - tools: {}",
+            "{} mission {} - {} - {} model request(s) in {:.1} s - tools: {}",
             self.accent("::"),
             mission_id,
             status,
             requests,
+            elapsed.as_secs_f64(),
             tools
         );
         println!(

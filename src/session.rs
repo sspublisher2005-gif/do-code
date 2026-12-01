@@ -99,7 +99,7 @@ pub async fn run_with(
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
     loop {
-        ui.prompt()?;
+        ui.prompt(allow_writes)?;
         let line = match lines.next() {
             Some(Ok(line)) => line,
             Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
@@ -179,6 +179,7 @@ pub async fn run_with(
         if std::io::stderr().is_terminal() {
             eprintln!("working... one task can take several minutes. Ctrl-C ends the session.");
         }
+        let started = std::time::Instant::now();
         let outcome = match agent_loop::agent_with(
             &root,
             task,
@@ -200,11 +201,13 @@ pub async fn run_with(
             }
         };
         last_mission = Some(outcome.mission_id.clone());
+        let elapsed = started.elapsed();
         ui.status(
             crate::evidence::EvidenceTier::current(),
             &outcome.mission_id,
             plain_status(outcome.status),
             outcome.model_requests,
+            elapsed,
             &if outcome.tools_called.is_empty() {
                 "none".to_owned()
             } else {
