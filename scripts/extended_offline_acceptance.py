@@ -204,7 +204,7 @@ def main() -> int:
         "summary": {"total": len(results), "passed": len(results) - len(failed), "failed": len(failed)},
         "results": results,
         "known_gaps_not_counted_as_passes": [
-            "sandbox native driver is not implemented; this suite tests fail-closed behavior only",
+            "sandbox native driver is not implemented on Linux/macOS; the self-test check accepts only the fixed built-in command, which is what runs on Windows",
             "memory propose/open commands are missing and are documented in the parity ledger",
             "mission resume remains inspection-only",
             "macOS and Windows were not tested by this Linux run",

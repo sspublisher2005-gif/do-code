@@ -16,6 +16,21 @@ Write-Host "== clippy ==" -ForegroundColor Cyan
 cargo clippy --all-targets --locked -- -D warnings
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "CLIPPY FAILED" -ForegroundColor Red }
 
+Write-Host "== clippy on the oldest supported Rust ==" -ForegroundColor Cyan
+# CI runs the toolchain in rust-toolchain.toml, the current stable, and the
+# `rust-version` from Cargo.toml. A lint only 1.88 knows about (uninlined_format_args)
+# passed here on 1.99 and failed there, so the MSRV is checked locally too.
+$msrv = (Select-String -Path (Join-Path $PSScriptRoot "Cargo.toml") -Pattern '^rust-version = "([0-9.]+)"').Matches[0].Groups[1].Value
+# Cargo.toml says 1.88; the installed toolchain is named 1.88.0-<triple>.
+$msrvToolchain = rustup toolchain list | Select-String -Pattern "^$([regex]::Escape($msrv))[.-]" | Select-Object -First 1
+if ($msrvToolchain) {
+    $msrvName = ($msrvToolchain.Line -split '\s+')[0]
+    cargo "+$msrvName" clippy --all-targets --locked -- -D warnings
+    if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "MSRV CLIPPY FAILED" -ForegroundColor Red }
+} else {
+    Write-Host "NOT CHECKED: Rust $msrv is not installed; run: rustup toolchain install $msrv --component clippy" -ForegroundColor Yellow
+}
+
 Write-Host "== test (all targets; matches CI) ==" -ForegroundColor Cyan
 cargo test --all-targets --locked
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST FAILED" -ForegroundColor Red }

@@ -210,7 +210,8 @@ tampered log, FAIL on exit code 2.
     a Rust 1.88-only `uninlined_format_args` lint, and a source inventory built from the working tree
     instead of the checkout. `scripts/update_source_inventory.py` now reads `git ls-files` and
     `check.ps1` runs it, so a dirty tree can no longer pass locally; the other four are fixed, but
-    only CI can prove the non-Windows half.
+    only CI can prove the non-Windows half. `check.ps1` also runs clippy on the `rust-version` from
+    `Cargo.toml` now, so the 1.88-only lint cannot come back unnoticed.
 
 ## The one sentence this build can defend
 

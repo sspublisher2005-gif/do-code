@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-01T17:09:19.912616+00:00",
+  "generated_at_utc": "2026-12-01T18:34:20.136601+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 154,
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 17241,
-      "sha256": "506a92b66825705f92666aff39b704010bddf231633d38aeb0af84089a3b2dea"
+      "bytes": 18108,
+      "sha256": "bc5f3e4ca8dcdf4537d08e834c7e90fb616c32e83dad7333d3a2fa77dceb3fc0"
     },
     {
       "path": "CLAUDE.md",
@@ -112,8 +112,8 @@
     },
     {
       "path": "check.ps1",
-      "bytes": 2238,
-      "sha256": "360adbc93b1013740db547e85e8a5cbb3963d95fe152c701a2fc9630faf9bc34"
+      "bytes": 3282,
+      "sha256": "62c51b7919672b86080481f99fb178b930facf2360fe3e052596b6711575dec1"
     },
     {
       "path": "docode-cdx.json",
@@ -177,8 +177,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 17363,
-      "sha256": "8572b1fcc626abd43ba1137fd7afc8db58c42afab1aa5a1cc9c547fe1ecfed1e"
+      "bytes": 17491,
+      "sha256": "bca62957131f7dcd010915f7688079a8c3046d028dce5ffdc0f64c6faecd24c5"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -212,8 +212,8 @@
     },
     {
       "path": "docs/SANDBOX_ACCEPTANCE_MATRIX.json",
-      "bytes": 12726,
-      "sha256": "243a13eb64e6801e5fd357bdb317a443401a66b5c7176f44eac8388bb38cc5a2"
+      "bytes": 12877,
+      "sha256": "48745b0c726d411dc9c8a54df8bd55d82ca449495595033d9632d96350ebcf4d"
     },
     {
       "path": "docs/SANDBOX_DESIGN_AND_TEST_SPEC.md",
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 34270,
-      "sha256": "9c8494bd17c57fa8c2dd1d0e11d99058af523bced4ce8f6673280b5dad9c7947"
+      "bytes": 35268,
+      "sha256": "f3b04f9b5c991b5eaccdcacd1e88203f4524b401d09affb03130359eb552179d"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
@@ -492,8 +492,8 @@
     },
     {
       "path": "scripts/extended_offline_acceptance.py",
-      "bytes": 13772,
-      "sha256": "be38def4d161859bf6117a1afd16d34ca19fa9c7928ee2d8292c0be73c506043"
+      "bytes": 13835,
+      "sha256": "4b8426afbc7be0872f91b5b7749a5707e03d91e02616ef950fb87302cdeb62b7"
     },
     {
       "path": "scripts/extra_safety_probes.py",
@@ -522,8 +522,8 @@
     },
     {
       "path": "scripts/sandbox_adversarial_windows.py",
-      "bytes": 38115,
-      "sha256": "aa54b932aeee15285747c2b2a7a198707aff04d87f74127673fe44bf8afc6a60"
+      "bytes": 38618,
+      "sha256": "7e4f7e6758df448bbd8e492dbabc83ba5c85d82902a8cf724aa26e6361505ffd"
     },
     {
       "path": "scripts/sandbox_spotcheck.ps1",

@@ -478,7 +478,7 @@ def run_host_cases(binary, report, all_passed):
         # cannot be steered (decision 2026-11-25). Running anything else is not,
         # so a pass must carry the fixed argv in its receipt.
         self_out = (self_test.stdout or "") + (self_test.stderr or "")
-        if '"argv":["cmd","/c","echo docode-self-test"]' not in self_out:
+        if FIXED_SELFTEST_ARGV not in self_out:
             problems.append(
                 "sandbox self-test passed but did not run the fixed built-in command"
             )
@@ -545,6 +545,9 @@ RECORD_SCHEMA = 2
 # Declaration, not proof. The point is that qualification cannot be produced by
 # running the suite on an everyday machine without saying so out loud.
 RUNNER_KIND = "disposable-vm"
+# The only command `docode sandbox self-test` may run (decision 2026-11-25).
+# A passing self-test is honest only if its receipt carries this exact argv.
+FIXED_SELFTEST_ARGV = '"argv":["cmd","/c","echo docode-self-test"]'
 
 
 def sha256_file(path):
@@ -787,8 +790,12 @@ def main():
     if not args.binary:
         parser.error("--binary is required unless --self-test is used")
 
-    result = os.system(f'"{args.binary}" sandbox self-test >nul 2>&1')
-    selftest_exit = result
+    selftest = subprocess.run(
+        [args.binary, "sandbox", "self-test"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    selftest_exit = selftest.returncode
+    selftest_out = (selftest.stdout or "") + (selftest.stderr or "")
 
     report = {
         "platform": "windows",
@@ -809,9 +816,12 @@ def main():
         report["executed"].append(
             {
                 "id": "EXEC-01",
-                "expected": "unqualified sandbox self-test exits nonzero and executes zero commands",
+                "expected": (
+                    "no user command runs: the self-test either refuses, or "
+                    "passed having run only the fixed built-in command"
+                ),
                 "observed_exit": selftest_exit,
-                "passed": selftest_exit != 0,
+                "passed": selftest_exit != 0 or FIXED_SELFTEST_ARGV in selftest_out,
             }
         )
         report["pending_native_runner_cases"] = [

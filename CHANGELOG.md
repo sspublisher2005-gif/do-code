@@ -18,7 +18,17 @@
 - **The self-test checks were stale, not the self-test.** `EXEC-01` and
   `extended_offline_acceptance.py` still expected the pre-2026-11-25 "must exit nonzero" behaviour.
   They now assert what matters: unapproved `sandbox exec` refuses, the self-test runs only the fixed
-  built-in command (checked in its receipt), and the workspace file is unchanged.
+  built-in command (checked in its receipt), and the workspace file is unchanged. The same script's
+  blocked-by-default path (a local run without `--execute-matrix`) carried the same stale rule and
+  now uses one shared `FIXED_SELFTEST_ARGV` constant.
+- **`check.ps1` runs clippy on the oldest supported Rust too.** The two `uninlined_format_args`
+  errors were 1.88-only and invisible on 1.99. The gate reads `rust-version` from `Cargo.toml` and
+  runs `cargo +1.88.0 clippy --all-targets --locked -- -D warnings` when that toolchain is
+  installed; otherwise it prints `NOT CHECKED` instead of pretending.
+- **`WIN-02` and `EXEC-01` were run here, not just reasoned about.** `host_token_elevated()` returns
+  0 for this non-elevated user, the sandboxed child prints `APPCONTAINER=1`, `INTEGRITY=0x1000`,
+  `ELEVATED=0`, and `run_host_cases` passes WIN-01, PROOF-01, EXEC-01, PKG-01. On an Administrator
+  runner the same comparison is against 1.
 - **The local gate now validates the tracked set, not the working tree.** `check.ps1` runs
   `update_source_inventory.py --check`, so a stale inventory fails here for the same reason CI
   fails, instead of passing on a tree that also contains ignored files. Proven non-vacuous: it

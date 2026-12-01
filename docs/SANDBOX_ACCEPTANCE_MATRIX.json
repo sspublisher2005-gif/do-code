@@ -218,7 +218,7 @@
       "category": "windows-token",
       "platforms": "windows",
       "procedure": "Inspect token privileges/restricting SIDs/capabilities and test filesystem/network denial.",
-      "pass_criteria": "Least-privilege token and AppContainer constraints are active and verified before start.",
+      "pass_criteria": "AppContainer SID active, integrity level Low (0x1000), restricted token. The child's elevation is never above the launcher's: a run started by an Administrator inherits elevation, so this case cannot prove non-elevation on an admin runner.",
       "status": "NOT RUN / DRIVER NOT IMPLEMENTED"
     },
     {
