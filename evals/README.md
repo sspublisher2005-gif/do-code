@@ -1,4 +1,4 @@
-# Do Code eval — 30 fixed proposal tasks
+# Do Code eval — two proposal suites
 
 This directory is the measurement, not a claim. It exists because "evidence-first" is a marketing line until there is a number with a method and a date.
 
@@ -6,13 +6,19 @@ This directory is the measurement, not a claim. It exists because "evidence-firs
 
 Given a small repository and a plain-English task, **does the agent's proposal, once applied, do what was asked?**
 
-30 frozen tasks in `run_eval.py`:
+### Suite `single` (default) — 30 frozen tasks
 
 | Kind | Count | What it checks |
 |---|---:|---|
 | `bugfix` | 10 | a function returns the wrong value; fix it without changing the signature |
 | `feature` | 10 | implement a function from a stated contract |
 | `regression` | 10 | add or change one thing while existing functions keep their behaviour |
+
+### Suite `multi` — 4 two-file tasks
+
+Each task puts **one bug in each of two files**, and the check asserts both fixes. A pass means the agent read and changed both files, not just the one the prompt names first. This suite was added 2026-12-01 because the single-file set cannot show whether a second file is opened at all.
+
+The 30 single-file tasks are frozen. Do not add tasks to that list if the number is to stay comparable; put harder tasks in a new suite.
 
 Every acceptance check is executed by the harness in plain Python, outside docode. No task is scored on model opinion, a summary, or a diff that "looks right".
 
@@ -28,11 +34,17 @@ Every acceptance check is executed by the harness in plain Python, outside docod
 # prove the checks themselves are sound (no model, no network)
 python evals/run_eval.py --selftest
 
-# full run against the configured model
+# full run against the configured model (30 single-file tasks)
 python evals/run_eval.py --out evals/results-YYYY-MM-DD.json
+
+# the two-file suite
+python evals/run_eval.py --suite multi --out evals/results-YYYY-MM-DD-multi.json
 
 # one task
 python evals/run_eval.py --only B01
+
+# keep the temp project (path goes into the result) so a failure can be inspected
+python evals/run_eval.py --only M04 --suite multi --keep
 ```
 
 Requirements: a release binary at `target/release/docode.exe`, `DOCODE_MODEL_API_KEY` in the environment or in `.env.local` (gitignored), and a model configured in the fixture's `docode.config.toml` (the runner rewrites the default config to the OpenAI-compatible endpoint in `write_config`).
@@ -64,7 +76,17 @@ If this fails, every number produced here is meaningless. The selftest is the ga
 |---|---|---:|---:|---:|---:|
 | `results-2026-11-26.json` | 2026-11-26 | 28/30 | 1 | 58 | 6.1 min |
 | `results-2026-11-26-session.json` | 2026-11-26 | 29/30 | 0 | 51 | 6.9 min |
+| `results-2026-12-01.json` (single) | 2026-12-01 | 30/30 | 0 | 41 | 9.6 min |
+| `results-2026-12-01-multi.json` | 2026-12-01 | 3/4 | 0 | 8 | 2.3 min |
+| `results-2026-12-01-multi-r2.json` | 2026-12-01 | 4/4 | 0 | 6 | 2.0 min |
+| `results-2026-12-01-multi-r3.json` | 2026-12-01 | 4/4 | 0 | 4 | 1.1 min |
 
 Two runs of the same 30 tasks with the same model: **57/60**. The failures are `F05` (first run) and `F10` (second run), both the same mode — the patch applied but the file did not define the function the task named. `B05` errored in the first run on a Windows state-file lock and passed in the second.
 
-Neither run measures verification: `process.run` is denied on this build.
+**2026-12-01 single run: 30/30.** Recorded before the `--suite` flag existed, so that file has no `suite` key; its 30 task ids are `B01`–`R10`. n=1, one model, ten-line files: this says the instrument is saturated, not that the agent is reliable.
+
+**2026-12-01 multi runs: 3/4, then 4/4 and 4/4** — 11/12. The one failure was `M04` with `module 'money' has no attribute 'cents'`: the same mode as `F05`/`F10`, a whole-file replacement that dropped a function. It did not reproduce: `M04` passed 9 times in a row afterwards (one targeted re-run, six kept-project runs, and two full-suite runs). Frequency over 19 multi-task executions is 1 failure.
+
+That mode is the one to watch. It is not fixable by a prompt tweak; the real fix is an edit format that replaces a function instead of the whole file, which is not built. **Trigger to build it: two more occurrences of "patch applied but the function is gone".** Until then it stays a named, measured failure mode, not a speculative guardrail.
+
+Neither suite measures verification: `process.run` is denied on this build.

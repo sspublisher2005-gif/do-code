@@ -150,3 +150,29 @@ REFERENCE = {
         "    return sum(1 for c in text.lower() if c in 'aeiou')\n"
     ),
 }
+
+# Reference solutions for the two-file suite. Both files are given in full, so a
+# check that passes here has a real, working target -- and a check that passes on
+# the buggy original is caught by `--selftest`.
+REFERENCE_MULTI = {
+    "M01": {
+        "util.py": "def normalize(text):\n    return text.strip().lower()\n",
+        "app.py": "def slug(text):\n    return '-'.join(text.split())\n",
+    },
+    "M02": {
+        "helpers.py": "def clamp(value, low, high):\n    if value < low:\n        return low\n"
+                      "    if value > high:\n        return high\n    return value\n",
+        "app.py": "from helpers import clamp\n\n\ndef parse_port(text):\n    port = int(text)\n"
+                  "    return clamp(port, 1, 65535)\n",
+    },
+    "M03": {
+        "dates.py": "def fmt(year, month, day):\n    return f\"{year}-{month:02d}-{day:02d}\"\n",
+        "app.py": "from dates import fmt\n\n\ndef stamp(year, month, day):\n"
+                  "    return fmt(year, month + 1, day)\n",
+    },
+    "M04": {
+        "money.py": "def cents(value):\n    return round(value, 2)\n",
+        "app.py": "from money import cents\n\n\ndef total(prices):\n"
+                  "    return sum(cents(p) for p in prices)\n",
+    },
+}

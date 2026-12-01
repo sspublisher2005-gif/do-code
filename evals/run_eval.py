@@ -1,4 +1,10 @@
-"""Fixed 30-task proposal eval for Do Code.
+"""Fixed proposal evals for Do Code. Two suites:
+
+  * `--suite single` (default): 30 single-file tasks. Comparable with the
+    earlier published numbers; do not mix new tasks into this set.
+  * `--suite multi`: 4 two-file tasks, one bug in each file, both checked. This
+    exists because the single-file set cannot show whether the agent reads a
+    second file at all.
 
 What this measures: given a small repository and a plain-English task, does the
 agent's *proposal*, once applied, do what was asked?
@@ -12,20 +18,24 @@ The acceptance check is executed HERE by the harness, not by docode. No task is
 scored on model opinion, and a task that errors is recorded as an error, never
 as a pass.
 
-Run:  python evals/run_eval.py --exe target/release/docode.exe --out evals/results-<date>.json
+Run:  python evals/run_eval.py --exe target/release/docode.exe --suite multi \
+          --out evals/results-<date>-multi.json
 """
 
 import argparse
+import importlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+KEEP = False  # --keep: leave the temp project so a failure can be inspected
 
 
 # ---------------------------------------------------------------- fixtures
@@ -156,6 +166,58 @@ TASKS = [
 ]
 
 
+# ------------------------------------------- multi-file suite (two files each)
+# The 30 tasks above are single-file. Real work is not, so this suite puts one
+# bug in each of two files and checks both: a pass means the agent read and
+# changed both, not just the file the error message mentions.
+def m(id, files, prompt, check):
+    return {"id": id, "kind": "multifile", "files": files, "prompt": prompt,
+            "check": check, "modules": sorted(f[:-3] for f in files if f.endswith(".py"))}
+
+
+MULTI_TASKS = [
+    m("M01",
+      {"util.py": "def normalize(text):\n    return text.strip().upper()\n",
+       "app.py": "def slug(text):\n    return text.replace(' ', '-')\n"},
+      "Two files, two bugs. In util.py, normalize(text) must return the trimmed text in lower case: "
+      "normalize('  Hi  ') == 'hi'. In app.py, slug(text) must collapse runs of spaces into single "
+      "dashes: slug('a   b') == 'a-b'. Keep both signatures and do not delete either function.",
+      lambda d: d["util"].normalize("  Hi  ") == "hi" and d["app"].slug("a   b") == "a-b"),
+
+    m("M02",
+      {"helpers.py": "def clamp(value, low, high):\n    if value < low:\n        return low + 1\n"
+                     "    if value > high:\n        return high\n    return value\n",
+       "app.py": "from helpers import clamp\n\n\ndef parse_port(text):\n    port = int(text)\n"
+                 "    return clamp(port, 0, 65536)\n"},
+      "Two files, two bugs. In helpers.py, clamp must return the low bound itself when the value is "
+      "below it: clamp(-5, 1, 10) == 1. In app.py, parse_port must clamp to the valid TCP port "
+      "range: parse_port('0') == 1, parse_port('70000') == 65535, parse_port('80') == 80.",
+      lambda d: d["helpers"].clamp(-5, 1, 10) == 1 and d["app"].parse_port("0") == 1
+      and d["app"].parse_port("70000") == 65535 and d["app"].parse_port("80") == 80),
+
+    m("M03",
+      {"dates.py": "def fmt(year, month, day):\n    return f\"{year}-{month}-{day}\"\n",
+       "app.py": "from dates import fmt\n\n\ndef stamp(year, month, day):\n"
+                 "    return fmt(year, month, day)\n"},
+      "Two files, two bugs. In dates.py, fmt must zero-pad month and day to two digits: "
+      "fmt(2024, 1, 5) == '2024-01-05'. In app.py, stamp takes a zero-based month (January is 0) and "
+      "must return the formatted date: stamp(2024, 0, 5) == '2024-01-05'.",
+      lambda d: d["dates"].fmt(2024, 1, 5) == "2024-01-05"
+      and d["app"].stamp(2024, 0, 5) == "2024-01-05" and d["app"].stamp(2024, 11, 31) == "2024-12-31"),
+
+    m("M04",
+      {"money.py": "def cents(value):\n    return round(value)\n",
+       "app.py": "from money import cents\n\n\ndef total(prices):\n    return sum(prices)\n"},
+      "Two files, two bugs. In money.py, cents must round to two decimal places: cents(1.239) == 1.24. "
+      "In app.py, total(prices) must sum the prices after rounding each one to cents: "
+      "total([1.239, 2.561]) == 3.80.",
+      lambda d: abs(d["money"].cents(1.239) - 1.24) < 1e-9
+      and abs(d["app"].total([1.239, 2.561]) - 3.8) < 1e-9),
+]
+
+ALL_TASKS = TASKS + MULTI_TASKS
+
+
 def _unchanged(ns):
     probe = [3, 1, 2]
     ns["median"](probe)
@@ -168,6 +230,34 @@ def load_namespace(path):
     with open(path, encoding="utf-8") as fh:
         exec(compile(fh.read(), path, "exec"), ns)  # noqa: S102 - fixed local fixture
     return ns
+
+
+def load_modules(root, names):
+    """Import each module from `root` with no stale module or bytecode left behind.
+
+    A size-preserving edit (upper -> lower) inside the same second otherwise
+    reuses a stale __pycache__ entry, and the check would score the old code.
+    """
+    for name in names:
+        sys.modules.pop(name, None)
+    shutil.rmtree(os.path.join(root, "__pycache__"), ignore_errors=True)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, root)
+    try:
+        importlib.invalidate_caches()
+        return {name: importlib.import_module(name) for name in names}
+    finally:
+        sys.path.remove(root)
+        for name in names:
+            sys.modules.pop(name, None)
+        sys.dont_write_bytecode = previous
+
+
+def _load_for(task, root):
+    if task.get("modules"):
+        return load_modules(root, task["modules"])
+    return load_namespace(os.path.join(root, "app.py"))
 
 
 def read_key():
@@ -221,6 +311,8 @@ def run(exe, args, env, timeout):
 def one_task(exe, env, task):
     root = tempfile.mkdtemp(prefix="docode-eval-")
     record = {"id": task["id"], "kind": task["kind"], "status": "error"}
+    if KEEP:
+        record["root"] = root
     try:
         for name, text in task["files"].items():
             open(os.path.join(root, name), "w", encoding="utf-8", newline="\n").write(text)
@@ -266,7 +358,7 @@ def one_task(exe, env, task):
         record["applied"] = json.loads(p.stdout)["applied"]
 
         try:
-            ok = bool(task["check"](load_namespace(os.path.join(root, "app.py"))))
+            ok = bool(task["check"](_load_for(task, root)))
             record["status"] = "pass" if ok else "fail"
         except Exception as exc:  # fixture contract not met
             record["status"] = "fail"
@@ -276,36 +368,40 @@ def one_task(exe, env, task):
         record["tokens_in"], record["tokens_out"] = tin, tout
         return record
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        if not KEEP:
+            shutil.rmtree(root, ignore_errors=True)
 
 
 def selftest():
     """Every check must pass on its reference solution and fail on the buggy original."""
-    from reference import REFERENCE
+    from reference import REFERENCE, REFERENCE_MULTI
 
     problems = []
-    for task in TASKS:
+    for task in ALL_TASKS:
         root = tempfile.mkdtemp(prefix="docode-selftest-")
         try:
-            original = os.path.join(root, "original.py")
-            with open(original, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(task["files"]["app.py"])
+            def write(files):
+                for name, text in files.items():
+                    with open(os.path.join(root, name), "w", encoding="utf-8", newline="\n") as fh:
+                        fh.write(text)
+
+            write(task["files"])
             try:
-                if task["check"](load_namespace(original)):
+                if task["check"](_load_for(task, root)):
                     problems.append(f"{task['id']}: check passes on the buggy original")
             except Exception:
                 pass
-            reference = os.path.join(root, "reference.py")
-            with open(reference, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(REFERENCE[task["id"]])
+            reference = (REFERENCE_MULTI[task["id"]] if task.get("modules")
+                         else {"app.py": REFERENCE[task["id"]]})
+            write(reference)
             try:
-                if not task["check"](load_namespace(reference)):
+                if not task["check"](_load_for(task, root)):
                     problems.append(f"{task['id']}: check rejects the reference solution")
             except Exception as exc:
                 problems.append(f"{task['id']}: reference raised {type(exc).__name__}: {exc}")
         finally:
             shutil.rmtree(root, ignore_errors=True)
-    print(f"selftest: {len(TASKS)} tasks, {len(problems)} problem(s)")
+    print(f"selftest: {len(ALL_TASKS)} tasks, {len(problems)} problem(s)")
     for p in problems:
         print("  -", p)
     return 1 if problems else 0
@@ -316,8 +412,14 @@ def main():
     ap.add_argument("--exe", default=os.path.join(REPO, "target", "release", "docode.exe"))
     ap.add_argument("--out", default=os.path.join(HERE, "results-latest.json"))
     ap.add_argument("--only", default="", help="comma-separated task ids")
+    ap.add_argument("--suite", choices=["single", "multi", "both"], default="single",
+                    help="which task set to run (default: the original 30 single-file tasks)")
     ap.add_argument("--selftest", action="store_true", help="check the checks, run no model")
+    ap.add_argument("--keep", action="store_true",
+                    help="keep each temp project (path is written into the result) so a failure can be inspected")
     args = ap.parse_args()
+    global KEEP
+    KEEP = args.keep
     if args.selftest:
         raise SystemExit(selftest())
     if not os.path.exists(args.exe):
@@ -326,7 +428,8 @@ def main():
     env = dict(os.environ)
     env["DOCODE_MODEL_API_KEY"] = read_key()
     wanted = {x.strip() for x in args.only.split(",") if x.strip()}
-    tasks = [t for t in TASKS if not wanted or t["id"] in wanted]
+    pool = {"single": TASKS, "multi": MULTI_TASKS, "both": ALL_TASKS}[args.suite]
+    tasks = [t for t in pool if not wanted or t["id"] in wanted]
 
     started = time.time()
     results = []
@@ -340,6 +443,7 @@ def main():
     errors = sum(1 for r in results if r["status"] == "error")
     summary = {
         "date": time.strftime("%Y-%m-%d"),
+        "suite": args.suite,
         "binary": args.exe,
         "binary_bytes": os.path.getsize(args.exe),
         "model": "deepseek/deepseek-v4.1-flash-1017-free via openai-compatible",

@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-01",
+  "suite": "multi",
+  "binary": "target\\release\\docode.exe",
+  "binary_bytes": 7079424,
+  "model": "deepseek/deepseek-v4.1-flash-1017-free via openai-compatible",
+  "tasks": 4,
+  "passed": 4,
+  "failed": 0,
+  "errors": 0,
+  "pass_rate": 1.0,
+  "false_success": 0,
+  "false_success_note": "structural: the agent cannot claim a passing test without qualified sandbox evidence, so a false success is not expressible in this build",
+  "wall_minutes": 2.0,
+  "results": [
+    {
+      "id": "M01",
+      "kind": "multifile",
+      "status": "pass",
+      "agent_seconds": 30.7,
+      "agent_exit": 0,
+      "mission": "18513eb1-c52e-4add-87a0-5deb6f20fccd",
+      "model_requests": 2,
+      "tools": [
+        "workspace.read",
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 2927,
+      "tokens_out": 837
+    },
+    {
+      "id": "M02",
+      "kind": "multifile",
+      "status": "pass",
+      "agent_seconds": 16.6,
+      "agent_exit": 0,
+      "mission": "5aed3841-382b-4a7b-b86c-03c27e2eecf2",
+      "model_requests": 1,
+      "tools": [],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 1490,
+      "tokens_out": 413
+    },
+    {
+      "id": "M03",
+      "kind": "multifile",
+      "status": "pass",
+      "agent_seconds": 7.0,
+      "agent_exit": 0,
+      "mission": "880e6e14-e923-4687-adf9-2cdfed4fd021",
+      "model_requests": 1,
+      "tools": [],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 1474,
+      "tokens_out": 272
+    },
+    {
+      "id": "M04",
+      "kind": "multifile",
+      "status": "pass",
+      "agent_seconds": 53.0,
+      "agent_exit": 0,
+      "mission": "71b98016-c2ee-4778-978b-deb662992980",
+      "model_requests": 2,
+      "tools": [
+        "workspace.list",
+        "workspace.read",
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 2956,
+      "tokens_out": 2191
+    }
+  ]
+}
