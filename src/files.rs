@@ -233,6 +233,7 @@ pub fn resolve_new_workspace_file(root: &Path, requested: &str) -> Result<PathBu
             ));
         }
         current.push(segment);
+        require_on_disk_name(&current, segment)?;
         let meta = fs::symlink_metadata(&current).map_err(|e| io_error(&current, e))?;
         if meta.file_type().is_symlink() {
             return Err(DocodeError::Safety(
@@ -492,6 +493,7 @@ fn resolve_existing(root: &Path, requested: &str, expected: Expected) -> Result<
             ));
         }
         current.push(segment);
+        require_on_disk_name(&current, segment)?;
         let meta = fs::symlink_metadata(&current).map_err(|e| io_error(&current, e))?;
         if meta.file_type().is_symlink() {
             return Err(DocodeError::Safety(
@@ -544,6 +546,60 @@ enum Expected {
     File,
     Directory,
 }
+/// True when a component is spelled the way Windows may rewrite before it
+/// touches the disk: an 8.3 short name (`DOCD~1`, `PROGRA~1`) or a trailing dot
+/// or space. `file~`, the ordinary editor backup suffix, is not one of these.
+fn could_be_an_alias(name: &str) -> bool {
+    if name.ends_with('.') || name.ends_with(' ') {
+        return true;
+    }
+    let bytes = name.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'~' && bytes[i + 1].is_ascii_digit() {
+            let digits = bytes[i + 1..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
+            let end = i + 1 + digits;
+            if end == bytes.len() || bytes[end] == b'.' {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Refuse a component that aliases another on-disk name. The name checks above
+/// see the spelling the caller sent, so on a volume where 8.3 names exist
+/// `DOCD~1\config.json` opens `.docode\config.json` while no check recognises
+/// it. A directory listing reports names as stored (the 8.3 alias is a separate
+/// field, never the file name), so require an entry spelled this way; a literal
+/// `notes~1.txt` has one and stays readable, an alias has none and is refused.
+fn require_on_disk_name(current: &Path, segment: &str) -> Result<()> {
+    if !could_be_an_alias(segment) {
+        return Ok(());
+    }
+    let parent = current.parent().unwrap_or(Path::new("."));
+    let spelled_as_on_disk = fs::read_dir(parent)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(segment))
+            })
+        })
+        .unwrap_or(false);
+    if !spelled_as_on_disk {
+        return Err(DocodeError::Safety(format!(
+            "{segment:?} is a Windows short-name alias and is not accepted; use the full name."
+        )));
+    }
+    Ok(())
+}
+
 fn should_skip_directory(name: &str) -> bool {
     SKIP_DIRECTORIES
         .iter()

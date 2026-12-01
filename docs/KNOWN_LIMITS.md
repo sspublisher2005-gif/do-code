@@ -54,11 +54,14 @@ Each line is checkable.
     `--unlock-tests <reason>`. It cannot stop a human, another program, a hardlink to a test outside
     the repo, or a future qualified `process.run` - a shell can rewrite any file. `docode run` has no
     unlock flag, so it can never apply a patch that touches tests.
-13. **Windows 8.3 short names are unimplemented and untested.** `file:stream` alternate data streams
-    are refused as of 2026-11-27, but a short alias such as `TESTS~1` has no explicit handling. It
-    could not be tested on this machine: 8.3 name generation is disabled on C:. Containment still
-    holds where the alias exists, because the parent is canonicalised; the sensitive-name floor
-    matches the raw request and would be the weak point on an 8.3-enabled volume.
+13. **Windows 8.3 short names are refused, but never exercised end to end.** `file:stream` alternate
+    data streams are refused as of 2026-11-27. Since 2026-12-01 a component Windows could rewrite to
+    another name (8.3 shape, trailing dot or space) is resolved against a listing of its parent and
+    must exist spelled that way, so `DOCD~1` cannot stand in for `.docode` on an 8.3-enabled volume
+    and a file really named `notes~1.txt` still reads. **UNVERIFIED:** no genuine 8.3 alias was
+    produced on this machine - 8.3 generation is disabled on both C: and D: (`dir /x` shows no short
+    name; `fsutil 8dot3name query` needs admin) - so the refusal of a real alias is reasoned, not
+    observed. Containment never depended on this: the parent is canonicalised.
 14. **`docode receipt-verify` proves the record is what was written, not that the test proved the
     change.** It re-hashes the manifest, its log and the recorded exit code, so an edited log or a
     replayed receipt fails. Judging whether the command actually exercised the change stays a human

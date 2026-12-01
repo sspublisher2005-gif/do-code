@@ -93,9 +93,9 @@ if a claim names a test that did not pass), and the qualification writer's self-
 A green gate means those checks passed **on this machine, for this commit**. It does
 not mean CI passed, the sandbox is qualified, or the product is production-ready.
 
-Last recorded run: 2026-11-30, `check.ps1` green - 225 tests (205 unit + 4 agent
-loop + 16 CLI smoke), acceptance 9 of 10 rows delivered (row i, 8.3 short-name
-alias, is open), qualification self-test 14/14. CI status for HEAD is unverified.
+Last recorded run: 2026-12-01, `check.ps1` green - 226 tests (206 unit + 4 agent
+loop + 16 CLI smoke), acceptance 10 of 10 rows delivered, qualification self-test
+14/14. CI status for HEAD is unverified.
 
 `docs/KNOWN_LIMITS.md` is the authoritative limits list; `scripts/acceptance.ps1`
 is the machine-readable claim record.

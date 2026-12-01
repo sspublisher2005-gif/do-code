@@ -63,16 +63,16 @@
     {
       "id": "i",
       "requirement": "path jail rejects absolute paths, '..', symlink/junction escapes, and Windows 8.3 short-name aliases",
-      "status": "OPEN",
-      "test": "",
-      "note": "PART BUILT: absolute, UNC and '..' refused; containment proven by canonicalising the parent; symlinks rejected per component. 8.3 short-name aliases have no implementation and cannot be tested on this host: 8.3 name generation is disabled on C: (dir /x shows no short name; fsutil 8dot3name query needs admin). Not blocked by Cargo.toml: GetLongPathNameW ships under Win32_Storage_FileSystem, already enabled."
+      "status": "DELIVERED",
+      "test": "tools::tests::acceptance_short_name_aliases_are_refused_and_literal_tilde_names_are_not",
+      "note": "absolute, UNC and '..' refused; containment proven by canonicalising the parent; symlinks rejected per component. A component Windows could rewrite to another name (8.3 shape, trailing dot or space) is resolved against a listing of its parent: the entry must exist spelled that way, so `DOCD~1` cannot stand in for `.docode` on a volume with 8.3 generation on, while a file really named `notes~1.txt` or `draft~` stays readable. Both resolvers (read and create) call the guard. UNVERIFIED: a genuine 8.3 alias was never exercised end to end, because 8.3 generation is off on both volumes of this host (dir /x shows no short name; fsutil 8dot3name query needs admin and fails with Access denied). The two outcomes that are reachable here - refusal of an alias-shaped path and acceptance of a literal `~1` name - are the passing test."
     },
     {
       "id": "i2",
       "requirement": "Windows alternate data stream (file:stream) refused",
       "status": "DELIVERED",
       "test": "tools::tests::acceptance_win32_name_variants_do_not_bypass_the_sensitive_floor",
-      "note": "Found while auditing (i): '.env::$DATA' read .env through its default stream before this fix. ':' is now refused on Windows in both resolvers. Trailing dot and space are refused as NotFound because Rust opens verbatim paths literally, so the name floor is not reached."
+      "note": "Found while auditing (i): '.env::$DATA' read .env through its default stream before this fix. ':' is now refused on Windows in both resolvers. A trailing dot or space is a refused short-name alias (`require_on_disk_name`), not a NotFound: no entry is stored under that spelling."
     }
   ]
 }

@@ -1415,8 +1415,10 @@ mod tests {
             );
         }
         // Only the stream syntax reaches the file through a verbatim path; the
-        // others are NotFound because Rust opens `\\?\` paths literally. The
-        // stream case was a real read of .env before it was refused by policy.
+        // others never open it. `.env ` is refused by the short-name policy
+        // (`require_on_disk_name`), the rest are NotFound because Rust opens
+        // `\\?\` paths literally. The stream case was a real read of .env before
+        // it was refused by policy.
         let stream = execute_with(
             dir.path(),
             "workspace.read",
@@ -1431,6 +1433,72 @@ mod tests {
             Some("safety_denied"),
             "{stream:?}"
         );
+    }
+
+    #[test]
+    fn acceptance_short_name_aliases_are_refused_and_literal_tilde_names_are_not() {
+        // 8.3 name generation is disabled on this host (`dir /x` shows no short
+        // name; `fsutil 8dot3name query` needs admin), so no alias can be
+        // created here. The policy is still testable: an alias-shaped component
+        // is resolved and must be spelled the way it exists on disk, so
+        // `DOCD~1` can never stand in for `.docode` on a volume that has 8.3 on.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("notes~1.txt"), "hello\n").unwrap();
+        std::fs::write(dir.path().join("draft~"), "backup\n").unwrap();
+        for (path, body) in [("notes~1.txt", "hello"), ("draft~", "backup")] {
+            let literal = execute_with(
+                dir.path(),
+                "workspace.read",
+                &serde_json::json!({"path": path}),
+                4096,
+                false,
+                None,
+                None,
+            );
+            assert!(
+                literal.ok,
+                "a file really named {path} must stay readable: {literal:?}"
+            );
+            assert!(literal.output.contains(body), "{literal:?}");
+        }
+
+        for variant in [
+            "./DOCD~1/config.json",
+            "PROGRA~1/x.txt",
+            "secrets~1.yml",
+            ".env ",
+        ] {
+            let refused = execute_with(
+                dir.path(),
+                "workspace.read",
+                &serde_json::json!({"path": variant}),
+                4096,
+                false,
+                None,
+                None,
+            );
+            assert!(!refused.ok, "{variant:?} must be refused: {refused:?}");
+            assert_eq!(
+                refused.error_code.as_deref(),
+                Some("safety_denied"),
+                "{variant:?} must be refused by policy, not by the filesystem"
+            );
+        }
+
+        // The create resolver walks existing parents through the same guard, so
+        // an alias cannot be used to land a file inside private state either.
+        let created = execute_with(
+            dir.path(),
+            "workspace.write",
+            &write_args("DOCD~1/injected.txt", "x"),
+            4096,
+            true,
+            None,
+            None,
+        );
+        assert!(!created.ok, "{created:?}");
+        assert_eq!(created.error_code.as_deref(), Some("safety_denied"));
+        assert!(!dir.path().join("DOCD~1").exists());
     }
 
     #[test]
