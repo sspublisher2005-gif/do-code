@@ -17,7 +17,11 @@
 use crate::error::{DocodeError, Result};
 
 pub struct CommandOutcome {
+    // Read only by the Windows self-test and caller; a non-Windows build
+    // constructs the error path and never looks at them.
+    #[allow(dead_code)]
     pub exit_code: u32,
+    #[allow(dead_code)]
     pub timed_out: bool,
     pub output: String,
     #[allow(dead_code)]
@@ -27,6 +31,7 @@ pub struct CommandOutcome {
 
 /// Append a chunk to a capture buffer, keeping at most `cap` bytes and always
 /// retaining the newest bytes. Truncated output is useful only as a tail.
+#[cfg(any(windows, test))]
 fn append_bounded(captured: &mut Vec<u8>, chunk: &[u8], cap: usize) {
     let chunk = if chunk.len() > cap {
         &chunk[chunk.len() - cap..]
@@ -38,30 +43,6 @@ fn append_bounded(captured: &mut Vec<u8>, chunk: &[u8], cap: usize) {
         captured.drain(..drop);
     }
     captured.extend_from_slice(chunk);
-}
-
-#[cfg(test)]
-mod capture_tests {
-    use super::append_bounded;
-
-    #[test]
-    fn keeps_the_newest_bytes_when_over_capacity() {
-        let mut buffer = Vec::new();
-        append_bounded(&mut buffer, b"abcdef", 4);
-        assert_eq!(buffer, b"cdef");
-        append_bounded(&mut buffer, b"ghij", 4);
-        assert_eq!(buffer, b"ghij");
-        append_bounded(&mut buffer, b"k", 4);
-        assert_eq!(buffer, b"hijk");
-    }
-
-    #[test]
-    fn keeps_everything_under_capacity() {
-        let mut buffer = Vec::new();
-        append_bounded(&mut buffer, b"ab", 4);
-        append_bounded(&mut buffer, b"cd", 4);
-        assert_eq!(buffer, b"abcd");
-    }
 }
 
 #[cfg(windows)]
@@ -1164,5 +1145,32 @@ pub fn status_text() -> String {
     } else {
         "Sandbox: not implemented on this platform; arbitrary command execution is disabled.          Windows driver exists; Linux (Bubblewrap+Landlock+seccomp) and macOS (Seatbelt) are          designed but not implemented."
             .to_string()
+    }
+}
+
+// Last item in the file on purpose: rustc rejects any item that follows a
+// `#[cfg(test)]` module in a test build, and on non-Windows builds the items
+// above it are cfg-stripped, which moved this module off the end.
+#[cfg(test)]
+mod capture_tests {
+    use super::append_bounded;
+
+    #[test]
+    fn keeps_the_newest_bytes_when_over_capacity() {
+        let mut buffer = Vec::new();
+        append_bounded(&mut buffer, b"abcdef", 4);
+        assert_eq!(buffer, b"cdef");
+        append_bounded(&mut buffer, b"ghij", 4);
+        assert_eq!(buffer, b"ghij");
+        append_bounded(&mut buffer, b"k", 4);
+        assert_eq!(buffer, b"hijk");
+    }
+
+    #[test]
+    fn keeps_everything_under_capacity() {
+        let mut buffer = Vec::new();
+        append_bounded(&mut buffer, b"ab", 4);
+        append_bounded(&mut buffer, b"cd", 4);
+        assert_eq!(buffer, b"abcd");
     }
 }

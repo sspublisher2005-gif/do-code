@@ -7,6 +7,34 @@
 
 > **2026-11-25 correction (append-only):** the "CI GREEN on all 6 jobs" line above is **stale and contradicted**. GitHub Actions run 45243293183 (2026-11-23) is red on all 8 legs; local `cargo test --all-targets --locked` reproduced the failure at `tests/agent_loop.rs:177` (stale fixture expected a proposal after a policy-denied `process.run`). The fixture is now rewritten to assert fail-closed behavior and `check.ps1` runs both integration binaries. Current HEAD is not pushed, so CI status for HEAD is UNVERIFIED. The rest of the paragraph (sandbox 20/20 local, process.run behind qualification, repair loop, routing, outline) was not re-measured in this correction.
 
+## 2026-12-01 (CI) - first run on a second machine: 18/20, six defects fixed
+
+The first push to the private `docode-ci` repo started both workflows. `rust-ci.yml` failed 5 of 5
+jobs and the sandbox matrix failed on both `windows-2022` and `windows-2025`, refusing to write a
+qualification record (`status=FAIL`). That refusal is the gate working.
+
+What was actually wrong, and what changed:
+
+- **Inventory included gitignored local files.** `update_source_inventory.py` walked the working
+  tree, so `.env.local` and `docode.config.toml` were hashed; `--check` passed here and failed in a
+  clean checkout. The file list now comes from `git ls-files --cached --others --exclude-standard`.
+- **A Windows-only test ran on Linux/macOS** (`.env::$DATA` is a literal name there). Gated.
+- **Non-Windows clippy failed**: `CommandOutcome` fields read only by the Windows self-test,
+  `append_bounded` used only by the Windows driver, and `mod capture_tests` preceding the
+  non-Windows `run_in_project` (`items_after_test_module`). All three fixed in `sandbox.rs`.
+- **Rust 1.88 clippy** flagged two `format!` calls; inlined.
+- **`WIN-02` demanded a non-elevated token**, but GitHub-hosted runners are Administrator and a
+  correct AppContainer child inherits `TokenIsElevated=1`. The case now compares the child with its
+  launcher, keeps Low integrity + container SID, and fails if the child is more elevated than the
+  launcher. `docs/KNOWN_LIMITS.md` item 2 records the narrowing.
+- **`EXEC-01` and the offline acceptance script** still expected the pre-2026-11-25 self-test
+  refusal. They now require the fixed built-in argv in the receipt, no user command, and an
+  unchanged workspace file.
+
+Measured now: `check.ps1` ALL GATES PASS; `extended_offline_acceptance.py` 37/37 (was 36/37);
+qualification self-test 14/14. UNVERIFIED: the non-Windows half of the cfg/lint fixes has not
+compiled on this machine (no cross C compiler), so the next CI run is the proof.
+
 ## 2026-12-01 (later) — the session closes its own loop: `/test`, `/status`, plain status line
 
 The interactive surface could not produce the one kind of evidence the product sells. After an

@@ -1,5 +1,28 @@
 # Do Code — Changelog
 
+## 1 December 2026 (CI) - the first run on a second machine found six defects
+
+- **The source inventory is now built from `git ls-files`, not a directory walk.** It had hashed
+  `.env.local` (gitignored, contains the API key) and generated `docode.config.toml`, so `--check`
+  passed on the machine that generated it and failed in every clean checkout with
+  `EXTRA-IN-INVENTORY`. Same class of bug as the `dist/` entry fixed earlier. 156 -> 154 files.
+- **Windows-only code no longer breaks Linux/macOS builds.** The `.env::$DATA` test is
+  `#[cfg(windows)]`; two `CommandOutcome` fields carry `#[allow(dead_code)]` because only the
+  Windows self-test reads them; `append_bounded` is `#[cfg(any(windows, test))]`; `mod capture_tests`
+  moved to the end of `sandbox.rs` because clippy's `items_after_test_module` fires when it precedes
+  the non-Windows `run_in_project`. Two `format!` calls inlined for Rust 1.88's clippy.
+- **`WIN-02` compares the sandboxed child with its launcher.** GitHub-hosted Windows runners are
+  Administrator, so a correct AppContainer child reports `TokenIsElevated=1`; the case demanded `0`
+  and could never pass there. It still requires the container SID and Low integrity, and now fails
+  if the child is *more* elevated than the process that started it.
+- **The self-test checks were stale, not the self-test.** `EXEC-01` and
+  `extended_offline_acceptance.py` still expected the pre-2026-11-25 "must exit nonzero" behaviour.
+  They now assert what matters: unapproved `sandbox exec` refuses, the self-test runs only the fixed
+  built-in command (checked in its receipt), and the workspace file is unchanged.
+- Evidence: CI run `46665169072` (5/5 red) and `46665169078` (18/20, artifact retained); local
+  `extended_offline_acceptance.py` 37/37 (was 36/37); `check.ps1` ALL GATES PASS. The matrix is not
+  qualified: no `docode-qualification.json` was written because the report said `FAIL`.
+
 ## 1 December 2026 (later) — the session works without leaving it: `/test`, `/status`, a readable status line
 
 - **`/test <command>` in `docode session`.** The session could propose and apply a patch, then told

@@ -1390,6 +1390,9 @@ mod tests {
         );
     }
 
+    // Windows-only: the alternate data stream `::$DATA` and the trailing
+    // dot/space rules do not exist on Linux or macOS.
+    #[cfg(windows)]
     #[test]
     fn acceptance_win32_name_variants_do_not_bypass_the_sensitive_floor() {
         // Windows strips a trailing dot or space from a file name, so ".env "

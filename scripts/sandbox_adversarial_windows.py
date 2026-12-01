@@ -168,10 +168,14 @@ CASES = [
     },
     {
         "id": "WIN-02",
-        "title": "AppContainer token: container SID, low integrity, not elevated",
+        "title": "AppContainer token: container SID, low integrity, no more elevated than the launcher",
         "probe": "win-02",
         "expected_exit": 0,
-        "must_contain": ["WIN02:APPCONTAINER=1", "WIN02:ELEVATED=0", "WIN02-DONE"],
+        # The elevation bit is inherited from whoever starts the sandbox, and
+        # GitHub-hosted Windows runners are Administrator. Demanding 0 there
+        # fails a correct sandbox, so the child is compared to its launcher.
+        "must_contain": ["WIN02:APPCONTAINER=1", "WIN02-DONE"],
+        "elevation_matches_launcher": True,
         "integrity_max": 0x1000,
     },
     {
@@ -271,6 +275,52 @@ def run_sandboxed(binary, case, timeout_s):
         "timed_out": timed_out,
         "elapsed_s": round(elapsed, 2),
     }
+
+
+def host_token_elevated():
+    """1 if this process runs elevated, 0 if not, None if it cannot be read.
+
+    WIN-02 compares the sandboxed child with the token that launched it: the
+    child must never be more elevated than its parent, and its integrity level
+    must still be Low. GitHub-hosted Windows runners run as Administrator, so a
+    correct child reports ELEVATED=1 there.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    TOKEN_QUERY = 0x0008
+    TOKEN_ELEVATION = 20
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
+    ]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.GetTokenInformation.restype = wintypes.BOOL
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return None
+    try:
+        value = ctypes.c_int(0)
+        returned = wintypes.DWORD(0)
+        if not advapi32.GetTokenInformation(
+            token, TOKEN_ELEVATION, ctypes.byref(value),
+            ctypes.sizeof(value), ctypes.byref(returned),
+        ):
+            return None
+        return 1 if value.value else 0
+    finally:
+        kernel32.CloseHandle(token)
 
 
 def verdict_for(case, observed):
@@ -424,7 +474,14 @@ def run_host_cases(binary, report, all_passed):
     if "ENVLOOP-DONE" in no_approve_out:
         problems.append("probe output present without approval")
     if self_test.returncode == 0:
-        problems.append("sandbox self-test passed without a native driver")
+        # A PASS is allowed: the self-test runs one fixed, built-in command and
+        # cannot be steered (decision 2026-11-25). Running anything else is not,
+        # so a pass must carry the fixed argv in its receipt.
+        self_out = (self_test.stdout or "") + (self_test.stderr or "")
+        if '"argv":["cmd","/c","echo docode-self-test"]' not in self_out:
+            problems.append(
+                "sandbox self-test passed but did not run the fixed built-in command"
+            )
     report["executed"].append(
         {
             "id": "EXEC-01",
@@ -797,6 +854,15 @@ def main():
                 "stdout_tail": observed["stdout"][-500:],
             }
             problems = verdict_for(case, observed)
+            if case.get("elevation_matches_launcher"):
+                launched_elevated = host_token_elevated()
+                if launched_elevated is None:
+                    problems.append("could not read the launcher's own token elevation")
+                elif f"WIN02:ELEVATED={launched_elevated}" not in observed["stdout"]:
+                    problems.append(
+                        "child elevation differs from its launcher: expected "
+                        f"WIN02:ELEVATED={launched_elevated}"
+                    )
             if case.get("child_pid_gone"):
                 if observed["exit_code"] != 0:
                     # Spawning was denied — PROC-01 is containment too.

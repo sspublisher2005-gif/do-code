@@ -15,8 +15,16 @@ Each line is checkable.
    your change: typing a command that passes without touching the change is a human error the tool
    cannot detect.
 2. **No sandbox qualification on any platform shipped.** The Windows driver (AppContainer + Job
-   Object) launches processes and passes its self-test, but the 26-case adversarial matrix has not
-   been run on a disposable machine. Linux and macOS have no sandbox driver at all.
+   Object) launches processes and passes its self-test, but the 20-case adversarial matrix has not
+   passed end-to-end on a disposable runner. First CI run, 2026-12-01, on both `windows-2022` and
+   `windows-2025`: 18/20 (`FS-01..05`, `NET-01/02`, `ENV-01`, `PROC-01/02`, `RES-01`, `CMD-01`,
+   `LOG-01`, `LIFE-01`, `WIN-01`, `WIN-03`, `PROOF-01`, `PKG-01`). Neither failure was a containment
+   breach: `EXEC-01` still expected the pre-2026-11-25 self-test behaviour, and `WIN-02` demanded a
+   non-elevated token while GitHub-hosted runners are Administrator, so a correct AppContainer child
+   inherits `TokenIsElevated=1`. Both cases were corrected in the same pass. The sandbox still holds
+   Low integrity and the container SID; `WIN-02` now asserts the child is never *more* elevated than
+   the launcher that started it. A green run is unproven. Linux and macOS have no sandbox driver at
+   all.
 3. **Proposal quality is measured on 34 fixtures (30 single-file, 4 two-file), one free model, n=1 per
    run.** Latest run: 33/34, 52 model requests, 8.0 minutes
    (`evals/results-2026-12-01-integrity.json`). The second 33/34 on the same binary lost a different
@@ -195,6 +203,13 @@ tampered log, FAIL on exit code 2.
 17. Long sessions, USB drives, network shares, OneDrive-synced folders, or antivirus that holds
     `.docode/` open.
 18. Real users. There are none yet.
+19. **`check.ps1` is not the CI matrix.** It runs one OS (Windows) and whichever toolchain is
+    installed. The 2026-12-01 CI run found five classes of defect it cannot see: a Windows-only test
+    executed on Linux/macOS, `dead_code` that only appears when the Windows driver is cfg-stripped,
+    clippy's `items_after_test_module` (silent on Windows because the following item is cfg'd out),
+    a Rust 1.88-only `uninlined_format_args` lint, and a source inventory built from the working tree
+    instead of the checkout. `scripts/update_source_inventory.py` now reads `git ls-files`, and the
+    other four are fixed, but only CI can prove the non-Windows half.
 
 ## The one sentence this build can defend
 

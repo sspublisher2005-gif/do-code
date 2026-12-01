@@ -161,7 +161,26 @@ def main() -> int:
         )
         before = sha256(root / "add.py")
         sandbox_selftest = invoke(root, "sandbox", "self-test")
-        check("sandbox self-test fails closed without executing commands", sandbox_selftest.returncode != 0 and "No command was executed" in sandbox_selftest.stderr and sha256(root / "add.py") == before)
+        selftest_out = (sandbox_selftest.stdout or "") + (sandbox_selftest.stderr or "")
+        # Two honest outcomes: refuse and run nothing (no Windows driver), or
+        # run exactly the built-in fixed command and say it is not a
+        # qualification. A user command is never executed, and the workspace
+        # file stays byte-identical either way.
+        check(
+            "sandbox self-test runs only the fixed built-in command",
+            sha256(root / "add.py") == before
+            and (
+                (
+                    sandbox_selftest.returncode == 0
+                    and '"argv":["cmd","/c","echo docode-self-test"]' in selftest_out
+                    and "NOT a qualification" in selftest_out
+                )
+                or (
+                    sandbox_selftest.returncode != 0
+                    and "no command was executed" in selftest_out.lower()
+                )
+            ),
+        )
 
         missions = invoke(root, "mission", "list")
         check("mission list reports initialized local state", missions.returncode == 0 and "0 mission(s)" in missions.stdout)

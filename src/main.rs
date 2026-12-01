@@ -1531,13 +1531,12 @@ fn doctor(root: &Path) -> Result<()> {
         "{}  Provider key: {}",
         if key_set { "PASS" } else { "WARN" },
         if key_set {
-            format!("{} is set (value hidden)", key_env)
+            format!("{key_env} is set (value hidden)")
         } else {
             // A fresh user hits this first. Print the exact fix for the shell
             // they are in, and name the variable rather than describe it.
             format!(
-                "{} is not set; offline commands still work. Fix: $env:{} = \"<key>\"",
-                key_env, key_env
+                "{key_env} is not set; offline commands still work. Fix: $env:{key_env} = \"<key>\""
             )
         }
     );

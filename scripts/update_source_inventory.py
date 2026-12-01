@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,9 +15,30 @@ EXCLUDED_PARTS = {".git", "target", "dist", "__pycache__", ".docode", "test-resu
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 
 
+def tracked_files(root: Path) -> list[Path]:
+    """Files a clean checkout contains: tracked, plus untracked but not ignored.
+
+    Walking the working tree also inventoried local-only artifacts such as
+    `.env.local` and `docode.config.toml`, so --check passed on the machine that
+    generated it and failed on CI (EXTRA-IN-INVENTORY).
+    """
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True,
+    )
+    if listed.returncode != 0:
+        # Fail closed: walking the tree is what let ignored files into the
+        # inventory, so refuse rather than guess.
+        raise SystemExit(
+            f"FAIL: {root} is not a git checkout; the inventory needs the tracked file set"
+        )
+    names = listed.stdout.decode("utf-8", "surrogateescape")
+    return [root / name for name in names.split("\0") if name]
+
+
 def collect(root: Path) -> list[dict[str, object]]:
     rows = []
-    for path in sorted(root.rglob("*")):
+    for path in tracked_files(root):
         if not path.is_file() or path.is_symlink():
             continue
         rel = path.relative_to(root)
@@ -24,7 +46,7 @@ def collect(root: Path) -> list[dict[str, object]]:
             continue
         if any(part in EXCLUDED_PARTS for part in rel.parts):
             continue
-        if path.suffix in EXCLUDED_SUFFIXES or path.name.endswith(".env"):
+        if path.suffix in EXCLUDED_SUFFIXES:
             continue
         raw = path.read_bytes()
         # Normalize CRLF to LF so hashes match across Windows checkouts
