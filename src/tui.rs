@@ -9,6 +9,17 @@
 use crate::{error::Result, evidence::EvidenceTier};
 use std::io::{IsTerminal, Write};
 
+/// The path a user recognises. `canonicalize` returns a verbatim path on
+/// Windows (`\\?\C:\proj`, `\\?\UNC\srv\share`), which nobody types and which
+/// reads as a broken network path.
+pub fn display_path(root: &std::path::Path) -> String {
+    let text = root.to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
     /// Low glare: dim labels, one accent colour.
@@ -117,13 +128,14 @@ impl Ui {
 
     /// Intro banner plus the evidence tier. The tier is repeated on every task
     /// summary as well, because it is the one thing a user must not forget.
-    pub fn banner(&self, tier: EvidenceTier) {
+    pub fn banner(&self, tier: EvidenceTier, root: &str) {
         println!(
             "{}",
-            self.accent("Do Code session. One task per line. /help for commands, /quit to exit.")
+            self.accent("Do Code session - one task per line. /help for commands, /quit to exit.")
         );
+        println!("Repo: {root} (its files are sent to the model)");
         println!(
-            "Evidence tier: {} ({}).\nTests run only when you ask: `docode record-test <mission> -- <command>` records a real run as LOCAL_UNSANDBOXED (not sandboxed). Until then every patch is UNVERIFIED.\n",
+            "Evidence: {} ({}).\nNo test runs unless you ask: /test <command> records one as LOCAL_UNSANDBOXED, outside any sandbox.\n",
             self.dim(tier.as_str()),
             tier.meaning()
         );
@@ -131,6 +143,13 @@ impl Ui {
 
     pub fn prompt(&self) -> Result<()> {
         print!("{}", self.accent("docode> "));
+        self.flush()
+    }
+
+    /// A question the user answers, e.g. the apply confirmation. Printed raw so
+    /// it stays readable on any terminal and identical on a pipe.
+    pub fn question(&self, text: &str) -> Result<()> {
+        print!("{text}");
         self.flush()
     }
 
@@ -143,14 +162,20 @@ impl Ui {
         tools: &str,
     ) {
         println!(
-            "{} {} [{}] mission {} - status {} - {} model request(s) - tools: {}",
+            "{} mission {} - {} - {} model request(s) - tools: {}",
             self.accent("::"),
-            self.dim("session"),
-            self.dim(tier.as_str()),
             mission_id,
             status,
             requests,
             tools
+        );
+        println!(
+            "{}",
+            self.dim(&format!(
+                "   evidence: {} ({})",
+                tier.as_str(),
+                tier.meaning()
+            ))
         );
     }
 
@@ -245,6 +270,19 @@ mod tests {
             theme: Theme::Contrast,
         };
         assert!(!ui.paint(ui.theme.dim(), "label").contains("\x1b[2m"));
+    }
+
+    #[test]
+    fn verbatim_paths_are_shown_the_way_a_user_types_them() {
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\C:\proj")),
+            r"C:\proj"
+        );
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\UNC\srv\share")),
+            r"\\srv\share"
+        );
+        assert_eq!(display_path(std::path::Path::new("/home/u/p")), "/home/u/p");
     }
 
     #[test]

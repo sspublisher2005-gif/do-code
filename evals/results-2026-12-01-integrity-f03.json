@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-01",
+  "suite": "single",
+  "binary": "target\\release\\docode.exe",
+  "binary_bytes": 7091712,
+  "model": "deepseek/deepseek-v4.1-flash-1017-free via openai-compatible",
+  "tasks": 1,
+  "passed": 1,
+  "failed": 0,
+  "errors": 0,
+  "pass_rate": 1.0,
+  "false_success": 0,
+  "false_success_note": "structural: the agent cannot claim a passing test without qualified sandbox evidence, so a false success is not expressible in this build",
+  "wall_minutes": 0.3,
+  "results": [
+    {
+      "id": "F03",
+      "kind": "feature",
+      "status": "pass",
+      "root": "C:\\Users\\shash\\AppData\\Local\\Temp\\docode-eval-k6_3xcl8",
+      "agent_seconds": 18.2,
+      "agent_exit": 0,
+      "mission": "a17bef7d-cab5-4d01-a71f-63e29c208590",
+      "model_requests": 1,
+      "tools": [],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 1345,
+      "tokens_out": 849
+    }
+  ]
+}

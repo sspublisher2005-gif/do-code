@@ -7,7 +7,10 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-EXCLUDED_PARTS = {".git", "target", "__pycache__", ".docode", "test-results", "node_modules"}
+EXCLUDED_PARTS = {".git", "target", "dist", "__pycache__", ".docode", "test-results", "node_modules"}
+# `dist/` is gitignored build output. Inventorying it recorded the hash of a zip
+# that is not in the repo, so --check failed (EXTRA-IN-INVENTORY) on every
+# checkout except the one that had just been packaged.
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 
 

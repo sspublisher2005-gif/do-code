@@ -213,6 +213,55 @@ fn session_requires_consent_and_exits_on_quit() {
 }
 
 #[test]
+fn session_help_and_status_work_without_a_model_or_a_mission() {
+    // The commands a stuck user types first. They must answer without any
+    // model call, must name the commands that exist, and must stay plain text
+    // on a pipe (the same rule the whole session follows).
+    let root = tempdir().unwrap();
+    assert!(
+        docode()
+            .args(["--root", root.path().to_str().unwrap(), "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    let mut child = docode()
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "session",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"/help\n/status\n/test cargo test\n/quit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("/test <command>"), "{stdout}");
+    assert!(stdout.contains("/status"), "{stdout}");
+    // /status before any task, and /test with no mission, must say so instead
+    // of failing or inventing a mission.
+    assert!(stdout.contains("no mission to report on"), "{stdout}");
+    assert!(stdout.contains("no mission to attach"), "{stdout}");
+    assert!(
+        !stdout.contains("\x1b["),
+        "a pipe must get no ANSI: {stdout}"
+    );
+}
+
+#[test]
 fn bare_docode_points_at_the_session() {
     // A user who types just `docode` must learn how to use it, not read a
     // clap error about a missing subcommand.

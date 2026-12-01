@@ -17,10 +17,18 @@ Each line is checkable.
 2. **No sandbox qualification on any platform shipped.** The Windows driver (AppContainer + Job
    Object) launches processes and passes its self-test, but the 26-case adversarial matrix has not
    been run on a disposable machine. Linux and macOS have no sandbox driver at all.
-3. **Proposal quality is measured on 30 single-file fixtures, one free model, two runs.** 57/60.
-   It does not transfer: 16 of this repo's 35 Rust files exceed one 4096-token model reply, and the
-   eval never asks for a multi-file change.
-4. **No MCP client, no LSP, no resume after compaction, no symbol outline, no full-screen TUI.**
+3. **Proposal quality is measured on 34 fixtures (30 single-file, 4 two-file), one free model, n=1 per
+   run.** Latest run: 33/34, 52 model requests, 8.0 minutes
+   (`evals/results-2026-12-01-integrity.json`). The second 33/34 on the same binary lost a different
+   task: `F04` died after 3.4 s with `Access is denied (os error 5)` writing the mission state file -
+   an environment fault, not a model failure - while the earlier run of the same suite lost `F03`,
+   whose proposal did not parse. Two failure modes remain: a whole-file rewrite that drops the named
+   function (now refused at proposal time, so it costs a repair turn instead of a silent bad patch)
+   and output that does not parse, which nothing catches before `apply` because the agent cannot run
+   a parser or a test on this build. The result does not transfer to real repos: 16 of this repo's 35
+   Rust files exceed one 4096-token model reply, and the fixtures never ask for a change across three
+   or more files.
+4. **No MCP client, no LSP, no resume after compaction, no full-screen TUI.**
    `docode acp` speaks Agent Client Protocol v1 on stdio, so an editor can drive a mission; stdout
    carries protocol messages only. Not implemented in ACP v1: `session/load` (history replay),
    streaming `tool_call` updates (one text message per task instead), MCP servers from the client
@@ -34,6 +42,16 @@ Each line is checkable.
    `docode session` stays line mode on purpose: a full-screen UI hides the diff a user
    must read before approving a patch. On a real terminal it adds colour, a `/theme dark|contrast`
    command and one status line; piped input or output gets the plain text unchanged.
+   In-session `/test <command>` and `/status` are thin fronts for `localtest::record` and
+   `workflow::verify`: the command is split on whitespace (no shell, so `sh -c "..."` must be
+   passed as `sh -c ...`), it is stopped after 900 s, it attaches to the **last mission this
+   session created** (a failed turn does not change that), and it has exactly `record-test`'s
+   trust level - the human typed it, so it is evidence of execution, never of isolation.
+   When the model answers without proposing a patch, the session prints that nothing was written
+   but **does not show the model's own summary text**: `final.summary` is parsed
+   (`agent_loop.rs:201`) and used for the proposal, then dropped - `AgentOutcome` has no field for
+   it. So "it asked me a question" and "it had nothing to say" look the same. A one-field change,
+   not built.
 5. **No cost cap in USD.** Deliberate: only provider-reported usage is shown, never a guessed price.
    Adding `--max-usd` reverses a founder decision and must be recorded as one.
 6. **The binary is unsigned.** SmartScreen warns. There is no public release.
@@ -102,6 +120,23 @@ unpatched import path gives 36 failed. A run that does not say which tree it imp
 The same `record-test` invocation with the same evidence file also proves the new
 `docode receipt-verify`: PASS with the matching `--binary`, FAIL on an appended byte, FAIL on a
 tampered log, FAIL on exit code 2.
+
+## Proposal integrity: measured 2026-12-01
+
+- **A whole-file replacement that drops a declared symbol is refused, not applied.** The only measured
+  proposal defect (4 of 136 eval task-executions) was a rewrite that landed cleanly while the function
+  the task named was gone. `build_patch_changes` compares the symbols of the current file with the
+  replacement, using the same per-language scan as `docode outline`; a missing name is a repairable
+  rejection that names what went missing. It is a line heuristic: a legitimate rename or removal must
+  be sent as a substring edit (`old`/`new`), it ignores languages the outline scan does not know, and
+  it says nothing about whether the remaining code is correct - only a test record does that.
+- **The agent budget depends on a keyword classifier.** Complex gets double turns, steps and wall
+  clock (`src/dispatch.rs`, `LoopPolicy::scaled_for`), never less than the configured floor. The
+  classifier is a word-count and context-size heuristic, so a subtle four-file task can still be
+  filed Standard and keep today's ceiling. No fixture here needs the larger budget, so this is
+  policy, not a measured need.
+- **Route fallback has never switched on this machine.** Only one model endpoint is reachable, so
+  `agent.route_fallback` is proven by a decision-level test, not observed in a live mission.
 
 ## Sandbox: measured 2026-11-28 (fixture spot check, not a qualification)
 

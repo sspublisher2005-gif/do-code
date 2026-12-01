@@ -220,10 +220,29 @@ fn symbols(content: &str, ext: &str) -> Vec<(usize, &'static str, String)> {
     result
 }
 
+/// Declared symbol names in `content` for the given file extension. Used to
+/// refuse a whole-file replacement that silently drops a function or type the
+/// model never mentioned.
+pub fn declared_names(content: &str, ext: &str) -> std::collections::BTreeSet<String> {
+    symbols(content, ext)
+        .into_iter()
+        .map(|(_, _, name)| name)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn declared_names_are_extracted_per_language() {
+        let py = declared_names("def a():\n    pass\nclass B:\n    pass\n", "py");
+        assert!(py.contains("a") && py.contains("B"));
+        let rs = declared_names("pub fn go() {}\nstruct S;\n", "rs");
+        assert!(rs.contains("go") && rs.contains("S"));
+        assert!(declared_names("x = 1\n", "py").is_empty());
+    }
 
     #[test]
     fn extracts_rust_symbols() {

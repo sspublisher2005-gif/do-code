@@ -1,5 +1,57 @@
 # Do Code — Changelog
 
+## 1 December 2026 (later) — the session works without leaving it: `/test`, `/status`, a readable status line
+
+- **`/test <command>` in `docode session`.** The session could propose and apply a patch, then told
+  the user to run `docode record-test <mission> -- ...` in another process - so the one guarantee
+  the product sells was unreachable from the surface that produced the change. It now calls the same
+  `localtest::record` (whitespace argv, no shell, 900 s cap) on the last mission this session
+  created, prints the verdict, and names the next command. The model still cannot invoke it; the
+  human types it. Test: `cli_smoke::session_help_and_status_work_without_a_model_or_a_mission`.
+- **`/status`** reuses `workflow::verify`, so "what does this mission still need" is answered in the
+  session instead of by scrolling to a status line.
+- **The status line reads like English.** `:: mission <id> - needs review: run the test - 1 model
+  request(s) - tools: none`, with the evidence tier explained on the next line, instead of
+  `[NONE] ... status NeedsReview` (a Rust identifier) on one dense line. `MissionStatus` is mapped
+  in `plain_status`.
+- **The silence is gone.** One `working... one task can take several minutes` line on stderr, only
+  when stderr is a terminal, so a pipe keeps byte-identical output.
+- **The banner says which directory is uploaded** (`Repo: C:\... (its files are sent to the model)`)
+  and `\\?\` verbatim paths are printed the way a user types them (`tui::display_path`, tested).
+- Live proof, one session, `python -m unittest` fixture: proposal, `y`, `Applied 1 file(s)`,
+  `/test python -m unittest -q` -> `exit code 0 (passing)`, `/status` -> `Completion allowed: true`,
+  then `docode complete` -> Completed on `LOCAL_UNSANDBOXED`.
+- Gates: ALL GATES PASS, 211 + 4 + 17 = 232 tests, acceptance 10/10, qualification 14/14.
+- Eval re-run on the same binary: 33/34, 52 requests, 8.0 min; the loss moved from `F03`
+  (unparseable proposal) to `F04` (`Access is denied` writing a mission file - environment).
+  The re-run overwrote the earlier record; both numbers are now stated in `evals/README.md`.
+- Not fixed: the model's `final.summary` is still dropped when it proposes no patch.
+- **The committed source inventory no longer hashes `dist/`.** It recorded the gitignored zip and
+  `SHA256SUMS.txt`, so `update_source_inventory.py --check` - the CI integrity gate - passed only on
+  the machine that had just packaged and failed on any clean checkout. `dist` is now excluded as
+  build output: 156 source files, `--check` PASS.
+
+## 1 December 2026 — proposal integrity, task-scaled budget, route fallback
+
+- **A whole-file replacement that drops a declared function is refused.** The only measured proposal
+  defect was a rewrite that applied cleanly while the function the task named was gone (4 of 136 eval
+  task-executions). `build_patch_changes` now compares the top-level symbols of the file with the
+  replacement (same per-language scan as `docode outline`) and returns a repairable rejection naming
+  the missing symbols. A substring edit is never checked, which is also how a real deletion is
+  expressed. Tests: `workflow::tests::whole_file_replacement_that_drops_a_function_is_refused`,
+  `outline::tests::declared_names_are_extracted_per_language`.
+- **The single-agent loop scales its budget with the task.** `dispatch::classify_task` (already used
+  by `docode run`) now sets the agent budget too: Complex gets double turns, steps and wall clock,
+  never below the configured floor. Both the agent and the multi-role pipeline use the same policy.
+- **`docode agent` can switch model route.** A provider failure escalates through the ordered
+  `[routing] fallback` chain once per route, with an `agent.route_fallback` audit event. It never
+  switches on a proposal that already passes, and never on a safety or config error.
+  Tests: `loopctl::tests::budgets_scale_up_for_complex_tasks_only`,
+  `agent_loop::tests::a_route_failure_retries_then_escalates_then_fails_closed`.
+- Gates: `check.ps1` ALL GATES PASS, 210 + 4 + 16 tests, acceptance 10/10, qualification self-test
+  14/14. Eval: 33/34, unchanged headline; the dropped-function mode is now a repair instead of a
+  silent bad patch, and the remaining failure was output that did not parse.
+
 ## 30 October 2026 — Competitor-driven hardening round (rate limits, patch ops, AGENTS.md, supply chain)
 
 Researched the October 2026 competitor round (Claude Code 2.1.x, Codex 0.101-0.122, OpenCode 2.0-2.2, Antigravity) and adopted the changes that matter for Do Code's users:

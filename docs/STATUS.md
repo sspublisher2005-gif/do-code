@@ -7,6 +7,62 @@
 
 > **2026-11-25 correction (append-only):** the "CI GREEN on all 6 jobs" line above is **stale and contradicted**. GitHub Actions run 45243293183 (2026-11-23) is red on all 8 legs; local `cargo test --all-targets --locked` reproduced the failure at `tests/agent_loop.rs:177` (stale fixture expected a proposal after a policy-denied `process.run`). The fixture is now rewritten to assert fail-closed behavior and `check.ps1` runs both integration binaries. Current HEAD is not pushed, so CI status for HEAD is UNVERIFIED. The rest of the paragraph (sandbox 20/20 local, process.run behind qualification, repair loop, routing, outline) was not re-measured in this correction.
 
+## 2026-12-01 (later) — the session closes its own loop: `/test`, `/status`, plain status line
+
+The interactive surface could not produce the one kind of evidence the product sells. After an
+apply it printed "No test was run, so this change remains unverified" and named a command to type
+in a *different* process, while the mission id sat mid-line in a dense status line. A task that
+took minutes printed nothing between the prompt and the result. The banner never said which
+directory was being sent to the model. `/help` listed `/theme` and `/quit`.
+
+What changed, all in `src/session.rs` and `src/tui.rs`:
+
+- `/test <command>` runs the command in the project with the same `localtest::record` the CLI uses
+  (whitespace argv, no shell, 900 s cap), stores the run as `LOCAL_UNSANDBOXED`, and prints the
+  verdict plus the exact next command. `/status` reuses `workflow::verify`.
+- The apply block ends with `Next: /test <your test command>`; the banner prints the canonical repo
+  path and says its files are sent to the model; one `working...` line goes to stderr only when
+  stderr is a terminal, so a pipe keeps its bytes.
+- The status line is `mission <id> - needs review: run the test - 1 model request(s) - tools: none`
+  followed by the tier explained in words; `MissionStatus`'s Debug spelling no longer leaks.
+- `\\?\C:\...` verbatim paths are displayed as `C:\...` (and `\\?\UNC\srv\share` as
+  `\\srv\share`), because that is what a user types.
+
+Measured in one session on a two-file Python fixture (`add.py` returns `a - b`, one failing
+`unittest` case), debug build, free model: task -> proposal -> `y` -> `Applied 1 file(s)` ->
+`/test python -m unittest -q` -> `exit code 0 (passing)`, evidence `c9167e93` -> `/status` ->
+`Completion allowed: true` -> `docode complete` marked the mission Completed on
+`LOCAL_UNSANDBOXED`. One process held the mission through proposal, apply and test.
+
+Gates: `check.ps1` ALL GATES PASS, **211 + 4 + 17 = 232 tests** (was 210 + 4 + 16), acceptance
+**10/10**, qualification self-test 14/14. New test:
+`cli_smoke::session_help_and_status_work_without_a_model_or_a_mission` (help text, `/status` and
+`/test` with no mission yet, and no ANSI on a pipe).
+
+Eval, same binary as the 2026-12-01 run (`7091712` bytes): **33/34 again**, 52 requests, 8.0 min.
+This time the loss was `F04` - `Access is denied (os error 5)` writing a mission file after 3.4 s,
+an environment fault rather than a model failure. That re-run overwrote the earlier record, whose
+single loss was `F03` (unparseable proposal). Two runs, two different single losses: the tail is
+flaky, and 33/34 must not be quoted as a stable ordering. The session change does not touch
+`agent_loop`, `workflow` or `provider`, so the eval still describes this binary's loop; it says
+nothing about the new session commands - those are covered by the live run above.
+
+Not fixed, and written down: when the model answers without proposing a patch, its own summary
+text is still dropped (`AgentOutcome` has no field for `final.summary`), so "it asked a question"
+and "it had nothing to say" look alike.
+
+## 2026-12-01 — proposal integrity, adaptive budget, route fallback
+
+`docode agent` could apply a whole-file rewrite that silently dropped the function the task named. That was the only measured defect in proposal correctness: 4 failures in 136 eval task-executions (`F05`, `F10`, `M04`, `F09`), each one "patch applied, function gone". `workflow::build_patch_changes` now compares the top-level symbols of the file it is replacing (reusing the per-language scan in `src/outline.rs`) and refuses a whole-file edit that loses one, naming what went missing. The model gets the same bounded repair turn it already gets for a bad schema, and a substring edit is never checked - which is also how a task that really deletes a function has to be expressed.
+
+The loop also adapts instead of using one ceiling for every task: `dispatch::classify_task` (already read by `docode run`) now sets the single-agent budget, doubling turns, steps and wall clock for Complex and never going below the configured floor. A failed model route escalates through the ordered `[routing] fallback` chain once per route - the agent loop used to retry the same model three times and ignore the chain. Escalation fires only on a provider fault, never on a proposal that already passes, and never on a safety or config error another model cannot fix.
+
+Measured: `check.ps1` ALL GATES PASS, 210 + 4 + 16 = 230 tests, acceptance **10/10 delivered**, qualification self-test 14/14.
+
+Eval on the same binary: `evals/results-2026-12-01-integrity.json`, **33/34** (47 requests, 9.9 min). The one failure was `F03`, a proposal that did not parse (`SyntaxError: unmatched ')'`), and it passed on an immediate single-task re-run. The headline did not move: the dropped-function mode is now refused instead of applied, and the remaining mode is unparseable output, which nothing can catch before `apply` while the agent cannot run a parser or a test.
+
+Honest limit: the budget and fallback changes are policy with tests, not measured wins - no fixture here needs more than 24 turns or a second provider. The symbol check is a line heuristic per file extension; a legitimate symbol rename must be sent as a substring edit, and the check never judges semantics.
+
 ## 2026-11-28 — mutating tools journal their hashes and pass the risk gate
 
 Task #1 rows g and h were open because the file tools were outside two systems that already existed:

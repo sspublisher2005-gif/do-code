@@ -10,17 +10,42 @@
 use crate::{
     agent_loop,
     error::{DocodeError, Result},
+    localtest,
+    mission::MissionStatus,
     patches, redaction,
-    tui::{Theme, Ui},
+    tui::{Theme, Ui, display_path},
+    workflow,
 };
-use std::io::BufRead;
+use std::io::{BufRead, IsTerminal};
 use std::path::Path;
 
-const HELP: &str = "/help            show this help
-/theme dark      low-glare palette (default)
-/theme contrast  high-contrast palette
-/quit            leave the session (also /exit)
-anything else is a task";
+const HELP: &str = "/help              show this help
+/status            where this mission stands, and the next step
+/test <command>    run that command here, keep its output as evidence, and say
+                   whether it passed. No shell: /test cargo test --quiet
+/theme dark        low-glare palette (default)
+/theme contrast    high-contrast palette
+/quit              leave the session (also /exit)
+
+Anything else is a task. A task only proposes a patch; nothing is written until
+you answer y. Test files stay locked unless the session was started with
+--unlock-tests, and the file-write tools exist only with --allow-writes.";
+
+/// Mission states in words a user can act on, instead of the enum's spelling.
+fn plain_status(status: MissionStatus) -> &'static str {
+    match status {
+        MissionStatus::Draft => "draft",
+        MissionStatus::AwaitingApproval => "waiting for your approval",
+        MissionStatus::Ready => "ready, nothing applied yet",
+        MissionStatus::Running => "running",
+        MissionStatus::Verifying => "verifying",
+        MissionStatus::NeedsReview => "needs review: run the test",
+        MissionStatus::Completed => "completed",
+        MissionStatus::Failed => "failed",
+        MissionStatus::Cancelled => "cancelled",
+        MissionStatus::Interrupted => "interrupted",
+    }
+}
 
 pub async fn run(
     root: &Path,
@@ -59,11 +84,17 @@ pub async fn run_with(
 ) -> Result<()> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety(
-            "session requires --live and --approve-context-sharing: each task sends its text and the selected repository files to the configured provider. No prompt was sent.".into(),
+            "session requires --live and --approve-context-sharing: each task sends its text and the selected repository files to the configured provider. No prompt was sent.\nRun: docode session --live --approve-context-sharing".into(),
         ));
     }
     let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
-    ui.banner(crate::evidence::EvidenceTier::current());
+    ui.banner(
+        crate::evidence::EvidenceTier::current(),
+        &display_path(&root),
+    );
+    // The mission `/test` and `/status` refer to. Only a completed task turn
+    // sets it, so a failed turn cannot attach evidence to the wrong mission.
+    let mut last_mission: Option<String> = None;
 
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
@@ -85,7 +116,52 @@ pub async fn run_with(
                 ui.line(HELP);
                 continue;
             }
+            "/status" => {
+                match &last_mission {
+                    Some(id) => match workflow::verify(&root, id) {
+                        Ok(report) => ui.line(&report),
+                        Err(error) => ui.error(&format!("status unavailable: {error}")),
+                    },
+                    None => ui.line(
+                        "No task has run in this session yet, so there is no mission to report on.",
+                    ),
+                }
+                continue;
+            }
             _ => {}
+        }
+        if task == "/test" || task.starts_with("/test ") {
+            // Whitespace splitting is the documented contract: no shell, so a
+            // quoted string would be passed as one literal argument.
+            let argv: Vec<String> = task["/test".len()..]
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            let Some(mission_id) = last_mission.clone() else {
+                ui.line(
+                    "No task has run in this session yet, so there is no mission to attach a test result to.",
+                );
+                continue;
+            };
+            if argv.is_empty() {
+                ui.line("Usage: /test <command>   e.g. /test cargo test --quiet");
+                continue;
+            }
+            ui.line(&format!(
+                "Running in {} with no shell: {}",
+                display_path(&root),
+                argv.join(" ")
+            ));
+            match localtest::record(&root, &mission_id, &argv, 900) {
+                Ok(report) => {
+                    ui.line(&report);
+                    ui.line(&format!(
+                        "Next: docode complete {mission_id}   (it refuses unless the run above passed)\n"
+                    ));
+                }
+                Err(error) => ui.error(&format!("test not recorded: {error}\n")),
+            }
+            continue;
         }
         if let Some(rest) = task.strip_prefix("/theme") {
             match Theme::parse(rest) {
@@ -96,6 +172,12 @@ pub async fn run_with(
                 None => ui.line("Usage: /theme dark | /theme contrast"),
             }
             continue;
+        }
+        // One line of liveness on a real terminal: a single task can take
+        // minutes, and silence reads as a hang. stderr keeps stdout's pipe
+        // contract untouched.
+        if std::io::stderr().is_terminal() {
+            eprintln!("working... one task can take several minutes. Ctrl-C ends the session.");
         }
         let outcome = match agent_loop::agent_with(
             &root,
@@ -117,13 +199,14 @@ pub async fn run_with(
                 continue;
             }
         };
+        last_mission = Some(outcome.mission_id.clone());
         ui.status(
             crate::evidence::EvidenceTier::current(),
             &outcome.mission_id,
-            &format!("{:?}", outcome.status),
+            plain_status(outcome.status),
             outcome.model_requests,
             &if outcome.tools_called.is_empty() {
-                "(none)".to_owned()
+                "none".to_owned()
             } else {
                 outcome.tools_called.join(", ")
             },
@@ -156,8 +239,7 @@ pub async fn run_with(
                 "\nPATCH PROPOSAL (stored; not applied)\n{preview}"
             ));
         }
-        print!("apply this patch? [y/N] ");
-        ui.flush()?;
+        ui.question("apply this patch? [y/N] ")?;
         let answer = match lines.next() {
             Some(Ok(answer)) => answer,
             Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
@@ -180,7 +262,10 @@ pub async fn run_with(
                     "Undo: docode undo {} {checkpoint} --approve",
                     outcome.mission_id
                 ));
-                ui.line("No test was run, so this change remains unverified.\n");
+                ui.line(&format!(
+                    "Next: /test <your test command>   records the run for mission {}\n",
+                    outcome.mission_id
+                ));
             }
             Ok((None, _)) => ui.line("Nothing was applied.\n"),
             Err(error) => ui.error(&format!("apply failed: {error}\n")),

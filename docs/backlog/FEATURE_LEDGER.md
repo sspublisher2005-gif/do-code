@@ -46,7 +46,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-016 | Approval gates + checkpoints + tamper-evident audit | HAVE | — | `patches.rs` checkpoints; `evidence.rs` |
 | A-017 | Cryptographic/SCITT action receipts | DELETED | — | no demand signal; our SHA-256 manifests suffice |
 | A-018 | "Crypto audit trail" as a marketed feature | DELETED | — | no primary source users want it |
-| A-019 | Evidence tier on every record and report (`SANDBOX_QUALIFIED` / `LOCAL_UNSANDBOXED` / `NONE`); only `SANDBOX_QUALIFIED` satisfies `completion_allowed` | PARTIAL | beta | Shipped 2026-11-27: `evidence::EvidenceTier`, stamped as `metadata.evidenceTier`, printed by `agent`, `session`, `verify`; `workflow.rs` `a_local_unsandboxed_test_can_never_complete_a_mission`. Local unsandboxed execution does not exist yet, by decision |
+| A-019 | Evidence tier on every record and report (`SANDBOX_QUALIFIED` / `LOCAL_UNSANDBOXED` / `NONE`), and a mission can only complete on a passing test record from one of those two tiers, never on model opinion | PARTIAL | beta | Shipped 2026-11-27: `evidence::EvidenceTier`, stamped as `metadata.evidenceTier`, printed by `agent`, `session`, `verify`, and named again in the `complete` confirmation. **Correction 2026-12-01:** the stricter rule "only `SANDBOX_QUALIFIED` satisfies `completion_allowed`" is NOT what ships - `workflow.rs:1319` accepts either tier, because `record-test` lets a human run the test when no sandbox is qualified, and no machine is qualified today. Tests: `workflow::tests::a_passing_local_run_satisfies_the_gate_and_is_never_trusted`, `...::a_failing_or_unlabelled_local_run_never_satisfies_the_gate`. The old citation `a_local_unsandboxed_test_can_never_complete_a_mission` no longer exists. Until the strict rule ships, "Completed" means "a real test run is recorded and its tier is printed", not "it ran in a sandbox" |
 | A-020 | Fixture sandbox spot check + single fail-closed qualification writer | HAVE | beta | 2026-11-28: `scripts/sandbox_spotcheck.ps1` (8/8: source read-only, outside read denied, network denied, source hash + `Cargo.lock` unchanged, writes only where granted, rustc reachable, and a real `cargo test --locked --offline` compiles, links and passes inside the sandbox); `sandbox_adversarial_windows.py --self-test` 12/12 (19/20 and failing/duplicate/unknown reports refuse, 20/20 writes a binary-bound record); `scripts/qualify.ps1` deleted. Found and fixed: inherited read ACE silently blocked the `target/` write grant; toolchain unreadable; linker/toolset not discoverable without a Developer Prompt. Still not a qualification |
 | A-021 | Mutating tools journal before/after hashes and pass the risk/approval gate | HAVE | beta | 2026-11-28: `tools::MutationContext`; every create/overwrite/delete/rename writes to `MutationJournal` (rename records both paths); `risk::score_mutation` makes delete/overwrite Reviewable, and Ask is fail-closed in a tool call (refused with `approval_required` until `docode approvals allow <action>`). Tests: `mutations_are_journaled_with_before_and_after_hashes`, `mutating_tools_ask_before_deleting_or_overwriting`, `cli_smoke::approvals_allow_persists_a_project_approval`. Closes Task #1 rows g and h |
 
@@ -54,10 +54,10 @@ If any fails → do not publish. This is the honest version of "full".
 
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
-| B-001 | Bounded agent loop (24 turns, 40 steps / 3 stalls / 30 min) | HAVE | — | `agent_loop.rs:20-21,166-170`; `loopctl.rs:16-33,66-105` |
+| B-001 | Bounded agent loop: 24 turns / 40 steps / 3 stalls / 30 min, doubled for tasks the classifier calls Complex (48 / 80 / 3 / 60) and never reduced below the configured floor | HAVE | — | `agent_loop.rs:20-21,307-322`; `loopctl.rs:16-33,66-105`; `LoopPolicy::scaled_for` + `loopctl::tests::budgets_scale_up_for_complex_tasks_only`. Policy choice, not a measured need: no fixture yet requires the extra room |
 | B-002 | Typed tools: validate → policy → audit | HAVE | — | `tools.rs`; integration test in `tests/agent_loop.rs` |
 | B-003 | Parallel independent tool calls; sequential edit/verify | PLANNED | V1.0 | Bullet spec (16% fewer round trips — vendor, UNVERIFIED but cheap to test) |
-| B-004 | Bounded repair loop ≤2 with fail→fix→rerun | HAVE | — | `agent_loop.rs` `REPAIR_LIMIT=2`; policy denials, invalid arguments and failed tools all count; unit + integration tests |
+| B-004 | Bounded repair loop ≤2 with fail→fix→rerun | HAVE | — | `agent_loop.rs` `REPAIR_LIMIT=2`; policy denials, invalid arguments and failed tools all count; unit + integration tests. Since 2026-12-01 a whole-file replacement that drops a declared function is a repairable rejection, not an applied patch (`workflow::tests::whole_file_replacement_that_drops_a_function_is_refused`) |
 | B-005 | Freeform patch grammar (Codex `apply_patch.lark` spec) | PLANNED | V1.1 | Apache-2.0 spec; keep our preimage hashes |
 | B-006 | Compaction checkpoint separate from replacement history | PLANNED | V1.1 | Codex `compact.rs:75-102`; Claude #111493 |
 | B-007 | Frozen prompt prefix + tool output token limits | PLANNED | V1.1 | Claude `--system-prompt-snapshot`; jcode locked snapshot |
@@ -77,7 +77,7 @@ If any fails → do not publish. This is the honest version of "full".
 | C-001 | Bounded repo index + deterministic ranking | HAVE | — | `context.rs:21-29,199-320,237-308` |
 | C-002 | Spec-first contract gate | HAVE | — | `contract.rs:28-80`; stored as evidence `workflow.rs:560-586` |
 | C-003 | Task board per-file locks + dependency DAG | HAVE | — | `taskboard.rs` (per PDR) |
-| C-004 | Complexity classification + per-role routing | HAVE | — | `workflow.rs:400,418,616`; `router.rs:16-23,63-82` |
+| C-004 | Complexity classification + per-role routing | HAVE | — | `workflow.rs:399,419,618`; `router.rs:16-23,63-82`; since 2026-12-01 the same classifier also sets the single-agent budget (`agent_loop.rs` `classify_task` -> `LoopPolicy::scaled_for`) |
 | C-005 | Compact brace-matched repo outline (top-level symbols + ranges) | DONE | V1.0 (Module 3) | src/outline.rs; docode outline CLI |
 | C-006 | Context hygiene: clear re-fetchable tool results, file-backed state | PLANNED | V1.1 | Anthropic "context rot"; issues #17428/#27242 |
 | C-007 | Narrow in-repo memory + staleness lint (no auto-delete) | FOUNDATION | V1.1 | `memory.rs:20-40,188-201,258-266,336-352,602` |
@@ -92,7 +92,7 @@ If any fails → do not publish. This is the honest version of "full".
 
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
-| D-001 | Multi-provider router + ordered fallback | HAVE | — | `router.rs`, `provider.rs` |
+| D-001 | Multi-provider router + ordered fallback | HAVE | — | `router.rs`, `provider.rs`; both the multi-role pipeline (`workflow.rs:989`) and the single agent loop (`agent_loop.rs` `route_action`: retry an empty reply, then escalate once per configured route) walk the chain |
 | D-002 | Cost honesty: "unknown" unless provider-reported, never zero | HAVE | — | `workflow.rs:1229-1280`; our rule |
 | D-003 | Cost-tier config Cheap/Standard/Strong (configure, not build) | DONE | V1.0 (Module 2) | src/router.rs (tiers, role_tiers) |
 | D-004 | Local models (Ollama / LM Studio) | FOUNDATION | V1.1 | table stakes: OpenCode/Codex/Crush all have it; Rule 1 conditional |
@@ -137,7 +137,8 @@ If any fails → do not publish. This is the honest version of "full".
 | G-003 | Guided mode for non-coders (3–5 clarify questions, plain English) | PLANNED | V1.1 | HN 47650080; setup simplicity is the switch condition |
 | G-004 | Expert power mode | FOUNDATION | V1.0 | CLI flags; progressive disclosure |
 | G-005 | Team/enterprise policy mode | FUTURE | — | SOC2/SSO 12–18 months |
-| G-006 | TUI | HAVE | V1.0 | `src/tui.rs`: line mode with ANSI colour, one status line, `/theme dark\|contrast`, all model text redacted; piped stdin/stdout keeps the plain text byte-for-byte. Full-screen deferred: it would hide the diff that must be read before approving a patch |
+| G-006 | TUI | HAVE | V1.0 | `src/tui.rs`: line mode with ANSI colour, `/theme dark\|contrast`, all model text redacted; piped stdin/stdout keeps the plain text byte-for-byte. The banner names the repository whose files are sent to the model; a one-line `working...` note on stderr (only when stderr is a terminal) removes the multi-minute silence; the status line reads `mission <id> - needs review: run the test - 3 model requests`. Verbatim `\\?\` paths are shown the way a user types them. Full-screen deferred: it would hide the diff that must be read before approving a patch |
+| G-012 | In-session test record and mission status (`/test`, `/status`) | HAVE | V1.0 | `src/session.rs`; `/test <command>` calls the same `localtest::record` as `docode record-test` (whitespace argv, no shell, 900 s timeout) on the last mission, so the product's only claim is reachable without leaving the surface that made the change; `/status` reuses `workflow::verify`. Tests: `cli_smoke::session_help_and_status_work_without_a_model_or_a_mission` |
 | G-010 | Adaptive communication layers 1/2/3 (plain  plan  full diff/logs) | PLANNED | V1.1 | `docs/PDR.md` user requirement |
 | G-011 | `--parallel N` (1..=4) for independent read-only tool calls | HAVE | V1.0 | Founder-approved 2026-11-26, supersedes the earlier freeze. `tools::execute_batch`; process runs and writes stay serial; a turn may now return several tool calls instead of silently using only the first |
 | G-007 | Desktop (Tauri / Iced) | FUTURE | — | after stable API |

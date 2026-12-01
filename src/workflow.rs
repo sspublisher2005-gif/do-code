@@ -396,8 +396,8 @@ async fn run_coding_steps(
     let context_hash = sha256(context_text.as_bytes());
     save_context_evidence(root, store, mission_id, &context_text, &context_hash, pack)?;
     let mut count = 0;
-    let mut loop_state = crate::loopctl::LoopState::new(cfg.loop_policy.clone());
     let complexity = crate::dispatch::classify_task(task, pack);
+    let mut loop_state = crate::loopctl::LoopState::new(cfg.loop_policy.scaled_for(complexity));
     audit::append(
         root,
         "mission.dispatch_classified",
@@ -1592,6 +1592,10 @@ pub(crate) fn build_patch_changes(
                         item.path
                     )));
                 }
+                // Decode once: a substring edit needs the text, and a
+                // whole-file replacement is checked against it below.
+                let current_text = std::str::from_utf8(&current).ok();
+                let whole_file = item.old.is_none();
                 let new_content = match item.old {
                     Some(old) => {
                         let replacement = item.new.ok_or_else(|| {
@@ -1600,16 +1604,39 @@ pub(crate) fn build_patch_changes(
                                 item.path
                             ))
                         })?;
-                        let current_text = String::from_utf8(current).map_err(|_| {
+                        let current_text = current_text.ok_or_else(|| {
                             DocodeError::Safety(format!(
                                 "substring edit target '{}' is not UTF-8 text.",
                                 item.path
                             ))
                         })?;
-                        resolve_substring_edit(&item.path, &current_text, &old, &replacement)?
+                        resolve_substring_edit(&item.path, current_text, &old, &replacement)?
                     }
                     None => item.content,
                 };
+                // A whole-file replacement is the one edit shape that can drop
+                // a function the model never re-read; that is the eval's only
+                // measured proposal failure. Refuse it, so "the patch applied"
+                // never means "the function is gone": the model gets a repair
+                // turn and can resend as a substring edit.
+                if whole_file && let Some(old_text) = current_text {
+                    let ext = item
+                        .path
+                        .rsplit_once('.')
+                        .map(|(_, suffix)| suffix.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let dropped: Vec<String> = crate::outline::declared_names(old_text, &ext)
+                        .difference(&crate::outline::declared_names(&new_content, &ext))
+                        .cloned()
+                        .collect();
+                    if !dropped.is_empty() {
+                        return Err(DocodeError::Safety(format!(
+                            "whole-file replacement for '{}' drops declared symbol(s): {}. Send a substring edit ('old'+'new') instead, or keep them unchanged.",
+                            item.path,
+                            dropped.join(", ")
+                        )));
+                    }
+                }
                 changes.push(patches::PatchOpInput::edit(
                     item.path,
                     new_content,
@@ -1705,6 +1732,61 @@ mod tests {
             &MissionStatus::NeedsReview
         ));
         assert!(!completion_allowed(1, 0, true, &MissionStatus::Completed));
+    }
+
+    #[test]
+    fn whole_file_replacement_that_drops_a_function_is_refused() {
+        let dir = std::env::temp_dir().join(format!("docode-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = "def run_length(text):\n    raise NotImplementedError\n";
+        std::fs::write(dir.join("app.py"), original).unwrap();
+        let pack = ContextPack {
+            files: vec![crate::context::ContextFile {
+                path: "app.py".into(),
+                sha256: sha256(original.as_bytes()),
+                content: original.into(),
+                relevance: 1,
+                complete: true,
+            }],
+            total_bytes: original.len(),
+            index_file_count: 1,
+            skipped_secret_like: 0,
+        };
+        let contract = crate::contract::MissionContract::derive("fix the bug in app.py", &pack, "");
+        let editable = BTreeSet::from(["app.py".to_string()]);
+
+        // The measured failure mode: a rewrite that loses the function the
+        // task is about is refused, and the message names it so the model can
+        // repair instead of shipping a file with the function gone.
+        let dropped = parse_patch_json(
+            r#"{"summary":"fix","files":[{"path":"app.py","content":"def other():\n    pass\n","reason":"rewrite"}]}"#,
+        )
+        .unwrap();
+        let error = build_patch_changes(&dir, 262144, &pack, &contract, &editable, dropped)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("run_length"), "{error}");
+
+        // A whole-file rewrite that keeps the symbol is still allowed.
+        let rewrite = parse_patch_json(
+            r#"{"summary":"fix","files":[{"path":"app.py","content":"def run_length(text):\n    return 1\n","reason":"rewrite"}]}"#,
+        )
+        .unwrap();
+        assert!(build_patch_changes(&dir, 262144, &pack, &contract, &editable, rewrite).is_ok());
+
+        // A substring edit is never subjected to the whole-file rule.
+        let kept = parse_patch_json(
+            r#"{"summary":"fix","files":[{"path":"app.py","old":"raise NotImplementedError","new":"return 1","reason":"fix"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            build_patch_changes(&dir, 262144, &pack, &contract, &editable, kept)
+                .unwrap()
+                .len(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn test_log(tier: Option<&str>, exit_code: i64) -> evidence::EvidenceManifest {

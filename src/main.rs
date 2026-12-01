@@ -1508,7 +1508,7 @@ fn doctor(root: &Path) -> Result<()> {
     let rust_version = option_env!("RUSTC_VERSION").unwrap_or("not embedded");
     println!(
         "PASS  Workspace: {}",
-        redaction::safe_terminal(&root.display().to_string())
+        redaction::safe_terminal(&crate::tui::display_path(root))
     );
     println!(
         "{}  Config: {}",

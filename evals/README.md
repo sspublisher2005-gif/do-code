@@ -81,6 +81,8 @@ If this fails, every number produced here is meaningless. The selftest is the ga
 | `results-2026-12-01-multi-r2.json` | 2026-12-01 | 4/4 | 0 | 6 | 2.0 min |
 | `results-2026-12-01-multi-r3.json` | 2026-12-01 | 4/4 | 0 | 4 | 1.1 min |
 | `results-2026-12-01-alias.json` (both) | 2026-12-01 | 33/34 | 0 | 49 | 7.4 min |
+| `results-2026-12-01-integrity.json` (both) | 2026-12-01 | 33/34 | 1 | 52 | 8.0 min |
+| `results-2026-12-01-integrity-f03.json` (single) | 2026-12-01 | 1/1 | 0 | 1 | 0.3 min |
 
 Two runs of the same 30 tasks with the same model: **57/60**. The failures are `F05` (first run) and `F10` (second run), both the same mode — the patch applied but the file did not define the function the task named. `B05` errored in the first run on a Windows state-file lock and passed in the second.
 
@@ -91,5 +93,9 @@ Two runs of the same 30 tasks with the same model: **57/60**. The failures are `
 That mode is the one to watch. It is not fixable by a prompt tweak; the real fix is an edit format that replaces a function instead of the whole file, which is not built. It has now fired four times in 136 task-executions across five runs (`F05`, `F10`, `M04`, `F09` — about 3%), and never twice in the same run. Until it is fixed it stays a named, counted failure mode. **Recommended next build: the function-level edit format.** It is the only measured defect left in proposal correctness, and it is the prerequisite for multi-file work at real repo scale.
 
 `results-2026-12-01-alias.json` ran both suites on the binary that fixed the 8.3 alias path (`5009D266…34FF`): 33/34, the one failure being `F09`, which passed on an immediate single-task re-run.
+
+`results-2026-12-01-integrity.json` ran both suites on the binary that refuses a whole-file replacement dropping a declared symbol (2026-12-01): 33/34, 52 requests, 8.0 min. It is the **second** run of that binary; the first (same 33/34, 47 requests) lost `F03`, a proposal that did not parse (`SyntaxError: unmatched ')'`), which then passed on a targeted re-run (`results-2026-12-01-integrity-f03.json`). This record replaced the first, and it lost a different task: `F04` errored after 3.4 s with `Access is denied (os error 5)` writing the mission state file - an environment fault, not a model failure. Two runs, same binary, two different single losses: the tail is flaky and 33/34 is not a stable ordering. So the guard did not change the headline: it converts one counted failure mode into a repair, and the model still ships syntactically broken code on roughly one task in thirty at n=1. Do not read either run as an improvement.
+
+That leaves two named, measured proposal modes: (a) a rewrite that loses the function the task named — now refused by `build_patch_changes`, so it costs a repair turn instead of a silent bad patch; (b) output that does not parse, which nothing catches before `apply` because the agent cannot run a parser or a test on this build. Mode (b) is the honest reason 33/34 is still the number.
 
 Neither suite measures verification: `process.run` is denied on this build.

@@ -32,6 +32,26 @@ impl Default for LoopPolicy {
     }
 }
 
+impl LoopPolicy {
+    /// Budget for a task the classifier called Complex: double the step and
+    /// wall-clock ceilings. Never below the configured values, so a
+    /// misclassified hard task cannot die sooner than it does today. Policy,
+    /// not measurement: no fixture yet shows a task that needs the extra room.
+    pub fn scaled_for(&self, complexity: crate::dispatch::TaskComplexity) -> Self {
+        let factor: usize = match complexity {
+            crate::dispatch::TaskComplexity::Simple | crate::dispatch::TaskComplexity::Standard => {
+                1
+            }
+            crate::dispatch::TaskComplexity::Complex => 2,
+        };
+        Self {
+            max_steps: self.max_steps.saturating_mul(factor),
+            stall_limit: self.stall_limit,
+            max_wall_minutes: self.max_wall_minutes.saturating_mul(factor as u64),
+        }
+    }
+}
+
 /// What the workflow must do next at a safe boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoopDecision {
@@ -179,6 +199,32 @@ mod tests {
             stall_limit: 2,
             max_wall_minutes: 30,
         }
+    }
+
+    #[test]
+    fn budgets_scale_up_for_complex_tasks_only() {
+        use crate::dispatch::TaskComplexity;
+        let base = LoopPolicy::default();
+        for simple in [TaskComplexity::Simple, TaskComplexity::Standard] {
+            let scaled = base.scaled_for(simple);
+            assert_eq!(scaled.max_steps, base.max_steps);
+            assert_eq!(scaled.max_wall_minutes, base.max_wall_minutes);
+            assert_eq!(scaled.stall_limit, base.stall_limit);
+        }
+        let scaled = base.scaled_for(TaskComplexity::Complex);
+        assert_eq!(scaled.max_steps, base.max_steps * 2);
+        assert_eq!(scaled.max_wall_minutes, base.max_wall_minutes * 2);
+        assert_eq!(scaled.stall_limit, base.stall_limit);
+        // The floor is the configured value, whatever the operator set.
+        let tight = LoopPolicy {
+            max_steps: 5,
+            stall_limit: 1,
+            max_wall_minutes: 2,
+        };
+        assert!(tight.scaled_for(TaskComplexity::Complex).max_steps >= tight.max_steps);
+        assert!(
+            tight.scaled_for(TaskComplexity::Complex).max_wall_minutes >= tight.max_wall_minutes
+        );
     }
 
     #[test]

@@ -48,6 +48,9 @@ docode acp --live --approve-context-sharing
 
 `docode agent` proposes patches; nothing is written until you approve. `docode session`
 is the interactive line-mode version: one task per line, diff shown, explicit `y` to apply.
+It also closes the loop without leaving: `/test cargo test` runs the command in the project,
+records the real exit code, and tells you whether it passed; `/status` says what the last
+mission still needs. `/help` lists every command.
 
 ## What works today
 
@@ -62,7 +65,8 @@ is the interactive line-mode version: one task per line, diff shown, explicit `y
   environment; no key is ever written to disk.
 - `docode record-test`: runs the command you type, stores its output and exit code
   as `LOCAL_UNSANDBOXED` evidence, and opens completion only on exit 0. The model
-  cannot invoke it.
+  cannot invoke it. In `docode session`, `/test <command>` does the same thing
+  without leaving the session.
 - `docode receipt-verify`: re-hashes a saved receipt and its log offline, so a
   reviewer who does not trust the agent can check it with no project and no network.
 - `docode acp`: an Agent Client Protocol v1 server on stdin/stdout, so an editor
@@ -93,7 +97,7 @@ if a claim names a test that did not pass), and the qualification writer's self-
 A green gate means those checks passed **on this machine, for this commit**. It does
 not mean CI passed, the sandbox is qualified, or the product is production-ready.
 
-Last recorded run: 2026-12-01, `check.ps1` green - 226 tests (206 unit + 4 agent
+Last recorded run: 2026-12-01, `check.ps1` green - 230 tests (210 unit + 4 agent
 loop + 16 CLI smoke), acceptance 10 of 10 rows delivered, qualification self-test
 14/14. CI status for HEAD is unverified.
 
