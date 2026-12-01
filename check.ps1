@@ -20,6 +20,13 @@ Write-Host "== test (all targets; matches CI) ==" -ForegroundColor Cyan
 cargo test --all-targets --locked
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "TEST FAILED" -ForegroundColor Red }
 
+Write-Host "== source inventory (checks the tracked set, not the working tree) ==" -ForegroundColor Cyan
+# CI validates a clean checkout. Reading `git ls-files` here makes the local
+# check fail for the same reasons CI would, instead of passing on a tree that
+# contains ignored files such as .env.local.
+python (Join-Path $PSScriptRoot "scripts\update_source_inventory.py") --check
+if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "INVENTORY FAILED - run scripts\update_source_inventory.py" -ForegroundColor Red }
+
 Write-Host "== acceptance (claims must name passing tests) ==" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot "scripts\acceptance.ps1")
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "ACCEPTANCE FAILED" -ForegroundColor Red }

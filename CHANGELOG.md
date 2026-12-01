@@ -19,6 +19,10 @@
   `extended_offline_acceptance.py` still expected the pre-2026-11-25 "must exit nonzero" behaviour.
   They now assert what matters: unapproved `sandbox exec` refuses, the self-test runs only the fixed
   built-in command (checked in its receipt), and the workspace file is unchanged.
+- **The local gate now validates the tracked set, not the working tree.** `check.ps1` runs
+  `update_source_inventory.py --check`, so a stale inventory fails here for the same reason CI
+  fails, instead of passing on a tree that also contains ignored files. Proven non-vacuous: it
+  failed with `MISMATCH: check.ps1` before the inventory was regenerated.
 - Evidence: CI run `46665169072` (5/5 red) and `46665169078` (18/20, artifact retained); local
   `extended_offline_acceptance.py` 37/37 (was 36/37); `check.ps1` ALL GATES PASS. The matrix is not
   qualified: no `docode-qualification.json` was written because the report said `FAIL`.

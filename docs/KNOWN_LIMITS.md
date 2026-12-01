@@ -208,8 +208,9 @@ tampered log, FAIL on exit code 2.
     executed on Linux/macOS, `dead_code` that only appears when the Windows driver is cfg-stripped,
     clippy's `items_after_test_module` (silent on Windows because the following item is cfg'd out),
     a Rust 1.88-only `uninlined_format_args` lint, and a source inventory built from the working tree
-    instead of the checkout. `scripts/update_source_inventory.py` now reads `git ls-files`, and the
-    other four are fixed, but only CI can prove the non-Windows half.
+    instead of the checkout. `scripts/update_source_inventory.py` now reads `git ls-files` and
+    `check.ps1` runs it, so a dirty tree can no longer pass locally; the other four are fixed, but
+    only CI can prove the non-Windows half.
 
 ## The one sentence this build can defend
 
