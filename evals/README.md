@@ -80,6 +80,7 @@ If this fails, every number produced here is meaningless. The selftest is the ga
 | `results-2026-12-01-multi.json` | 2026-12-01 | 3/4 | 0 | 8 | 2.3 min |
 | `results-2026-12-01-multi-r2.json` | 2026-12-01 | 4/4 | 0 | 6 | 2.0 min |
 | `results-2026-12-01-multi-r3.json` | 2026-12-01 | 4/4 | 0 | 4 | 1.1 min |
+| `results-2026-12-01-alias.json` (both) | 2026-12-01 | 33/34 | 0 | 49 | 7.4 min |
 
 Two runs of the same 30 tasks with the same model: **57/60**. The failures are `F05` (first run) and `F10` (second run), both the same mode — the patch applied but the file did not define the function the task named. `B05` errored in the first run on a Windows state-file lock and passed in the second.
 
@@ -87,6 +88,8 @@ Two runs of the same 30 tasks with the same model: **57/60**. The failures are `
 
 **2026-12-01 multi runs: 3/4, then 4/4 and 4/4** — 11/12. The one failure was `M04` with `module 'money' has no attribute 'cents'`: the same mode as `F05`/`F10`, a whole-file replacement that dropped a function. It did not reproduce: `M04` passed 9 times in a row afterwards (one targeted re-run, six kept-project runs, and two full-suite runs). Frequency over 19 multi-task executions is 1 failure.
 
-That mode is the one to watch. It is not fixable by a prompt tweak; the real fix is an edit format that replaces a function instead of the whole file, which is not built. **Trigger to build it: two more occurrences of "patch applied but the function is gone".** Until then it stays a named, measured failure mode, not a speculative guardrail.
+That mode is the one to watch. It is not fixable by a prompt tweak; the real fix is an edit format that replaces a function instead of the whole file, which is not built. It has now fired four times in 136 task-executions across five runs (`F05`, `F10`, `M04`, `F09` — about 3%), and never twice in the same run. Until it is fixed it stays a named, counted failure mode. **Recommended next build: the function-level edit format.** It is the only measured defect left in proposal correctness, and it is the prerequisite for multi-file work at real repo scale.
+
+`results-2026-12-01-alias.json` ran both suites on the binary that fixed the 8.3 alias path (`5009D266…34FF`): 33/34, the one failure being `F09`, which passed on an immediate single-task re-run.
 
 Neither suite measures verification: `process.run` is denied on this build.
