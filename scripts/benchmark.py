@@ -122,7 +122,12 @@ def run_task(binary: Path, tasks_file: Path, task: dict, base_url: str, fixture_
     config_path.write_text(config_text, encoding="utf-8")
 
     agent = subprocess.run(
-        [str(binary), "--root", str(root), "agent", task["prompt"], "--live", "--approve-context-sharing"],
+        # `--allow-unverified-proposal` (ADR-001) is the documented way to ask for
+        # a proposal with no test evidence. Without it the false-success gate
+        # refuses the final turn, which this harness would report as a broken
+        # tool loop. What the flag does NOT do: apply the patch or call it done.
+        [str(binary), "--root", str(root), "agent", task["prompt"], "--live",
+         "--approve-context-sharing", "--allow-unverified-proposal"],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
 
     out = (agent.stdout or "") + (agent.stderr or "")

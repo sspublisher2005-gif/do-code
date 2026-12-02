@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-01T18:34:20.136601+00:00",
+  "generated_at_utc": "2026-12-02T04:20:48.291186+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 154,
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 18108,
-      "sha256": "bc5f3e4ca8dcdf4537d08e834c7e90fb616c32e83dad7333d3a2fa77dceb3fc0"
+      "bytes": 19478,
+      "sha256": "2c589913d69082e2f7fd08c6fa3ff8cd3aa9b17c343520d4686cece082a0b88e"
     },
     {
       "path": "CLAUDE.md",
@@ -112,8 +112,8 @@
     },
     {
       "path": "check.ps1",
-      "bytes": 3282,
-      "sha256": "62c51b7919672b86080481f99fb178b930facf2360fe3e052596b6711575dec1"
+      "bytes": 3929,
+      "sha256": "3339d8299bac3d15005f5de0e993aee5dbac1ab66db19cda80b758ffade07780"
     },
     {
       "path": "docode-cdx.json",
@@ -177,8 +177,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 17491,
-      "sha256": "bca62957131f7dcd010915f7688079a8c3046d028dce5ffdc0f64c6faecd24c5"
+      "bytes": 18078,
+      "sha256": "2b939481335455ee143084c4d62f300e74fa44c8f4b0ef01d521d493aca2f612"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 35268,
-      "sha256": "f3b04f9b5c991b5eaccdcacd1e88203f4524b401d09affb03130359eb552179d"
+      "bytes": 36151,
+      "sha256": "22fcee0ce610e0decd19c3929e77e323c8d4fcdc9ac1ad15f88f3dbe2ee52dc8"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
@@ -477,8 +477,8 @@
     },
     {
       "path": "scripts/benchmark.py",
-      "bytes": 10394,
-      "sha256": "05f15406fb563fbe3ae44ebd1548dff73f8f69f367dbb5a96b99c2628a260af0"
+      "bytes": 10754,
+      "sha256": "c23a7ff0aaca2973eb4d92417124e113ecb480c0f5f5361bd58e8865304786e2"
     },
     {
       "path": "scripts/cargo_aware_sbom.py",

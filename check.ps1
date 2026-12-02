@@ -42,6 +42,14 @@ Write-Host "== source inventory (checks the tracked set, not the working tree) =
 python (Join-Path $PSScriptRoot "scripts\update_source_inventory.py") --check
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "INVENTORY FAILED - run scripts\update_source_inventory.py" -ForegroundColor Red }
 
+Write-Host "== golden-task benchmark (scripted provider, loopback only, no model) ==" -ForegroundColor Cyan
+# Nothing ran this before 2026-12-02: it had silently gone red when the
+# false-success gate (ADR-001) started refusing proposals without test evidence.
+$benchBinary = Join-Path $PSScriptRoot "target\debug\docode.exe"
+if (-not (Test-Path $benchBinary)) { cargo build --locked | Out-Null }
+python (Join-Path $PSScriptRoot "scripts\benchmark.py") --binary $benchBinary --report (Join-Path $PSScriptRoot "test-results\golden-tasks-local.json")
+if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "BENCHMARK FAILED" -ForegroundColor Red }
+
 Write-Host "== acceptance (claims must name passing tests) ==" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot "scripts\acceptance.ps1")
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "ACCEPTANCE FAILED" -ForegroundColor Red }

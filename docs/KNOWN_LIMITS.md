@@ -212,6 +212,12 @@ tampered log, FAIL on exit code 2.
     `check.ps1` runs it, so a dirty tree can no longer pass locally; the other four are fixed, but
     only CI can prove the non-Windows half. `check.ps1` also runs clippy on the `rust-version` from
     `Cargo.toml` now, so the 1.88-only lint cannot come back unnoticed.
+20. **The black-box suite passes only when nothing was skipped.** `scripts/verify_cli.py` exits
+    nonzero when a security case is skipped, on purpose. On this non-admin Windows account symlink
+    creation is denied (`WinError 1314`), so it reports 23 passed / 1 skipped and exit 1 here, while
+    CI runs as Administrator and records 24 passed / 0 skipped. The skipped case is "symlink escape
+    rejection where OS permissions allow"; it is not counted as a pass. The golden-task benchmark
+    (6 scripted tasks, loopback fixture, no model) is what `check.ps1` runs on every change.
 
 ## The one sentence this build can defend
 

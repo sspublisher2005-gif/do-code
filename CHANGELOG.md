@@ -1,5 +1,24 @@
 # Do Code — Changelog
 
+## 2 December 2026 — the golden benchmark had been red since the evidence gate landed
+
+- **`scripts/benchmark.py` reported 2/6 and no gate noticed.** `evals/run_eval.py` was given
+  `--allow-unverified-proposal` when ADR-001 made the false-success gate refuse a final turn with no
+  test evidence; the benchmark harness kept calling `docode agent` without it. Every task then hit
+  the bounded-repair path and finally a fixture HTTP 500, which reads like a broken tool loop. One
+  documented flag later: **6/6**.
+- **It is a gate now.** `check.ps1` runs the golden benchmark against the debug binary with a
+  loopback fixture (seconds, no network, no model). A benchmark no gate runs is a benchmark that
+  rots - this one had been red for days.
+- **Not a product pass.** The flag lets the *harness* request a proposal with no test evidence,
+  exactly as `evals/run_eval.py` does. The false-success gate still refuses, nothing is applied
+  without `docode apply --approve`, and the six tasks test mechanics (read, multi-file edit,
+  sensitive-path refusal, undo restoring exact bytes, invalid-output recovery, traversal refusal),
+  not model quality.
+- Measured this run: golden tasks 6/6, `evals/run_eval.py --selftest` 34 tasks / 0 problems,
+  `cargo test` 211 + 4 + 17, acceptance 10/10, qualification 14/14, inventory 154/154, clippy on
+  1.99.1 and 1.88.0 clean.
+
 ## 1 December 2026 (CI) - the first run on a second machine found six defects
 
 - **The source inventory is now built from `git ls-files`, not a directory walk.** It had hashed
