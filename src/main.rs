@@ -1553,7 +1553,7 @@ fn doctor(root: &Path) -> Result<()> {
         _ => println!("PASS  Emergency freeze: inactive"),
     }
     println!(
-        "WARN  Sandbox: OS primitives implemented (restricted token + AppContainer + Job Object + sanitized env + OS network deny), but NOT qualified — no adversarial acceptance tests have run on a disposable runner; no untrusted command execution is available"
+        "WARN  Sandbox: OS primitives implemented (restricted token + AppContainer + Job Object + sanitized env + OS network deny), but NOT qualified — no adversarial acceptance tests have run on a disposable runner; no untrusted command execution is available. Fix: download the docode-qualified-* CI artifact, which ships docode-qualification.json next to docode.exe"
     );
     #[cfg(unix)]
     println!(
