@@ -98,17 +98,21 @@ pub enum ToolPolicy {
     Deny,
 }
 
-/// Policy table. The OS sandbox is not qualified, so no tool that
-/// spawns a process is allowed — not even to "check it denies".
+/// Policy table. Process execution needs either a qualified sandbox driver or
+/// the explicit per-run opt-in, so an unqualified build stays fail-closed.
 pub fn tool_policy(name: &str) -> ToolPolicy {
+    tool_policy_with(name, crate::sandbox::exec_enabled())
+}
+
+/// Pure form of [`tool_policy`]: no globals, so the decision is testable
+/// without changing process-wide state that other tests share.
+pub fn tool_policy_with(name: &str, exec_enabled: bool) -> ToolPolicy {
     match name {
         "workspace.list" | "workspace.read" | "workspace.search" => ToolPolicy::Execute,
         // Mutations are policy-allowed, but `execute` also requires
         // `allow_writes` (off by default) before it touches the disk.
         "workspace.write" | "workspace.delete" | "workspace.rename" => ToolPolicy::Execute,
-        // Process execution is only available when the OS sandbox is qualified;
-        // on an unqualified build it stays denied, fail-closed.
-        "process.run" if crate::sandbox::is_qualified() => ToolPolicy::Execute,
+        "process.run" if exec_enabled => ToolPolicy::Execute,
         _ => ToolPolicy::Deny,
     }
 }
@@ -792,6 +796,25 @@ fn opt_bounded_u64(obj: &Map<String, Value>, key: &str, default: u64, max: u64) 
 mod tests {
     use super::*;
 
+    /// The opt-in is process-wide, so the two tests that observe it must not
+    /// overlap; tests run in parallel threads by default.
+    static GATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(windows)]
+    #[test]
+    fn opt_in_runs_a_command_through_the_containment_driver() {
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::sandbox::set_untested_exec_allowed(true);
+        let args = serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]});
+        let normalized = validate_tool_call("process.run", &args).expect("schema parses");
+        let dir = tempfile::tempdir().unwrap();
+        let result = execute(dir.path(), "process.run", &normalized, 1024, false);
+        crate::sandbox::set_untested_exec_allowed(false);
+        assert!(result.ok, "{}", result.output);
+        // The receipt is the proof the command ran, not the output text.
+        assert!(result.output.contains("[receipt] "), "{}", result.output);
+    }
+
     #[test]
     fn unknown_tool_is_rejected() {
         let args = serde_json::json!({});
@@ -816,6 +839,7 @@ mod tests {
 
     #[test]
     fn process_run_validates_but_is_policy_denied() {
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let args = serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]});
         let normalized = validate_tool_call("process.run", &args).expect("schema parses");
         assert_eq!(
@@ -829,6 +853,22 @@ mod tests {
         let result = execute(Path::new("."), "process.run", &normalized, 1024, false);
         assert!(!result.ok);
         assert_eq!(result.error_code.as_deref(), Some("policy_denied"));
+    }
+
+    #[test]
+    fn process_run_needs_a_qualified_driver_or_an_explicit_opt_in() {
+        assert_eq!(tool_policy_with("process.run", false), ToolPolicy::Deny);
+        assert_eq!(tool_policy_with("process.run", true), ToolPolicy::Execute);
+        // The live gate must follow the process-wide state, never a wish.
+        assert_eq!(
+            tool_policy("process.run"),
+            tool_policy_with("process.run", crate::sandbox::exec_enabled())
+        );
+        // Reads never need either.
+        assert_eq!(
+            tool_policy_with("workspace.read", false),
+            ToolPolicy::Execute
+        );
     }
 
     #[test]

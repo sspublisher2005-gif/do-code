@@ -1,5 +1,25 @@
 # Do Code — Changelog
 
+## 14 December 2026 — the agent can run a command again, and still cannot certify itself
+
+- **`process.run` no longer requires a qualification record to be *useful*.** It required one to be
+  *allowed at all*, which made the product look broken: no shell, no tests, no way to see a failure
+  before iterating. The containment driver was already complete (AppContainer + Job Object + DACL +
+  network deny); only the evidence gate was closed.
+- **`--allow-untested-sandbox` opens it per run, explicitly.** Not config, not a default: a flag on
+  `agent` and `session`. Commands run in the containment driver, and their results are feedback only —
+  **no test evidence is written**, so `docode complete` stays closed and the agent cannot certify its
+  own work. The strong path is unchanged: a qualification record still gates the trusted tier.
+- **What this buys:** the loop the others have. Run the tests, read the failure, edit, rerun. What it
+  does not buy: the proof. That still needs one hardcoded human run (`docode record-test`) or a
+  qualified build. Recorded as KNOWN_LIMITS item 21.
+- **The lock now names its key.** `sandbox status` and `doctor` print how to unlock instead of only
+  that execution is disabled.
+- Measured this run: `cargo test` **214 + 4 + 17 = 235** (was 232; three new tests), including a real
+  `cmd.exe /c echo hi` executed through the containment driver and a receipt produced. Full
+  `check.ps1` gates, acceptance 10/10, qualification 14/14, benchmark 6/6, inventory 154/154,
+  clippy on 1.99.1 and 1.88.0.
+
 ## 2 December 2026 — the golden benchmark had been red since the evidence gate landed
 
 - **`scripts/benchmark.py` reported 2/6 and no gate noticed.** `evals/run_eval.py` was given

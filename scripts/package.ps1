@@ -7,8 +7,9 @@
 # stated in the release notes, not hidden.
 #
 # If a qualification record exists next to the binary it is included, because
-# that record is what turns `process.run` on. Without it the build stays
-# proposal-only, which is the honest default.
+# that record is what turns the trusted `process.run` path on. Without it the
+# build can still run commands only under an explicit --allow-untested-sandbox
+# opt-in, which records no evidence and cannot complete a mission.
 
 param(
     [string]$OutDir = "dist"
@@ -39,7 +40,7 @@ foreach ($file in @("README.md", "LICENSE", "CHANGELOG.md")) {
 # A qualification record must sit next to the binary at run time; include it
 # only when it is present, and never invent one.
 $record = Join-Path $root "target\release\docode-qualification.json"
-$recordState = "absent (process.run stays denied: proposals only)"
+$recordState = "absent (process.run denied unless --allow-untested-sandbox, which writes no evidence)"
 if (Test-Path $record) {
     Copy-Item $record (Join-Path $stage "docode-qualification.json")
     $recordState = "included, sha256 " + (Get-FileHash $record -Algorithm SHA256).Hash

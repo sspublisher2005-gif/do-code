@@ -1130,6 +1130,22 @@ pub fn is_qualified() -> bool {
     crate::qualification::is_qualified()
 }
 
+/// Per-process opt-in for `process.run` while the containment driver is not
+/// qualified. Set only from an explicit CLI flag, never from config, so the
+/// default stays fail-closed and every unvetted run is a deliberate choice.
+static UNTESTED_EXEC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_untested_exec_allowed(allowed: bool) {
+    UNTESTED_EXEC.store(allowed, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// True when a command may run at all. Qualification is the strong path; the
+/// opt-in path is containment that has not been adversarially vetted, so its
+/// results can never be marked sandbox-qualified evidence.
+pub fn exec_enabled() -> bool {
+    is_qualified() || UNTESTED_EXEC.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 pub fn status_text() -> String {
     if is_qualified() {
         "Sandbox: available (qualified)".to_string()

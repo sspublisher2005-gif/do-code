@@ -351,6 +351,11 @@ struct AgentArgs {
     /// change files without a diff preview, so the run must ask for them.
     #[arg(long)]
     allow_writes: bool,
+    /// Let the model run commands in the containment driver even though it has
+    /// not passed the adversarial matrix. Tests run this way are feedback only:
+    /// no evidence is written and the mission cannot be completed from them.
+    #[arg(long)]
+    allow_untested_sandbox: bool,
     /// Unlock test files for this run and record why. Without it, tool writes
     /// and patch apply refuse any test path.
     #[arg(long, value_name = "REASON")]
@@ -381,6 +386,10 @@ struct SessionArgs {
     /// Offer workspace.write/delete/rename to the model. Off by default.
     #[arg(long)]
     allow_writes: bool,
+    /// Let the model run commands through the unvetted containment driver.
+    /// Runs are feedback only: no evidence is written, completion stays closed.
+    #[arg(long)]
+    allow_untested_sandbox: bool,
     /// Unlock test files for this run and record why. Without it, tool writes
     /// and patch apply refuse any test path.
     #[arg(long, value_name = "REASON")]
@@ -836,6 +845,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Session(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
             if let Some(reason) = &unlock_tests {
                 println!("Tests are unlocked for this session. Reason: {reason}");
             }
@@ -865,6 +875,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Agent(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
             if let Some(reason) = &unlock_tests {
                 println!("Tests are unlocked for this run. Reason: {reason}");
             }
@@ -890,7 +901,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "tools": outcome.tools_called,
                         "patch_proposed": outcome.patch_preview.is_some(),
                         "unverified": outcome.unverified,
-                        "tests_executed": false,
+                        "tests_executed": outcome.tests_run,
                         "evidence_tier": tier.as_str(),
                     })
                 );
@@ -927,9 +938,20 @@ async fn run(cli: Cli) -> Result<()> {
                     );
                 }
             }
-            println!(
-                "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
-            );
+            if outcome.tests_run {
+                println!(
+                    "IMPORTANT: the agent ran at least one command. {}. This mission is not complete.",
+                    if crate::sandbox::is_qualified() {
+                        "Runs are sandbox-qualified and recorded as evidence"
+                    } else {
+                        "The containment driver is not qualified, so those runs are feedback only and no evidence was written"
+                    }
+                );
+            } else {
+                println!(
+                    "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
+                );
+            }
         }
         Command::Mission { command } => mission_command(&root, command)?,
         Command::Apply {

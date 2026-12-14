@@ -218,6 +218,14 @@ tampered log, FAIL on exit code 2.
     CI runs as Administrator and records 24 passed / 0 skipped. The skipped case is "symlink escape
     rejection where OS permissions allow"; it is not counted as a pass. The golden-task benchmark
     (6 scripted tasks, loopback fixture, no model) is what `check.ps1` runs on every change.
+21. **`--allow-untested-sandbox` runs commands in containment nobody vetted.** It exists so the agent
+    can see a failing test and iterate before a qualification record exists. The command really runs
+    inside the Windows containment driver (AppContainer, Job Object, network deny, timeout), but that
+    driver has not passed the adversarial matrix on this binary. So the run is feedback only: no test
+    evidence is written, `docode complete` stays closed, and `docode verify` still reports no trusted
+    test. The model chooses the argv, so a passing run proves the command exited 0 - it does not prove
+    the command was the project's test suite. Record the real run with `docode record-test`, or use a
+    qualified build, before believing a mission is done.
 
 ## The one sentence this build can defend
 

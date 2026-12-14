@@ -33,11 +33,12 @@ pub struct ToolCall {
 /// OpenAI-compatible function-calling tool definitions. Kept minimal and
 /// aligned with `tools::validate_tool_call` schemas.
 ///
-/// `process.run` is only advertised when the OS sandbox is qualified. Telling a
-/// model about a tool that policy denies makes it burn turns on guaranteed
-/// denials; hiding an executable tool makes the verification path unreachable.
+/// `process.run` is advertised whenever execution is enabled: a qualified
+/// driver, or the explicit unvetted opt-in. Telling a model about a tool that
+/// policy denies makes it burn turns on guaranteed denials; hiding an
+/// executable tool makes the verification path unreachable.
 /// One flag keeps the advertisement equal to the policy.
-pub fn tool_schemas(process_run_qualified: bool, allow_writes: bool) -> Vec<Value> {
+pub fn tool_schemas(process_run_enabled: bool, allow_writes: bool) -> Vec<Value> {
     let mut schemas = vec![
         json!({"type":"function","function":{
             "name":"workspace.list","description":"List files in the workspace. Use to discover the repo structure.",
@@ -87,10 +88,10 @@ pub fn tool_schemas(process_run_qualified: bool, allow_writes: bool) -> Vec<Valu
             },"required":["path","new_path"]}
         }}));
     }
-    if process_run_qualified {
+    if process_run_enabled {
         schemas.push(json!({"type":"function","function":{
             "name":"process.run",
-            "description":"Run a command in the sandboxed project workspace. Returns bounded output and a JSON receipt with the exit code. Use it to run the project's tests.",
+            "description":"Run a command in the project workspace inside the containment driver. Returns bounded output and a JSON receipt with the exit code. Use it to run the project's tests and see the failure.",
             "parameters":{"type":"object","properties":{
                 "argv":{"type":"array","items":{"type":"string"},"description":"command and arguments, e.g. [\"cargo\",\"test\"]"}
             },"required":["argv"]}
