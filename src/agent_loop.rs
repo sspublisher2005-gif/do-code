@@ -130,6 +130,49 @@ pub enum FinalGate {
     Reject,
 }
 
+/// True only when the model's argv is exactly the command the project declared
+/// in `docode.config.toml`. The human authored that command, so a passing run
+/// of it is execution evidence; every other command is feedback only.
+fn is_declared_test(argv: &serde_json::Value, declared: &[String]) -> bool {
+    if declared.is_empty() {
+        return false;
+    }
+    let Some(items) = argv.as_array() else {
+        return false;
+    };
+    let Some(given) = items
+        .iter()
+        .map(serde_json::Value::as_str)
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
+    given.len() == declared.len() && given.iter().zip(declared).all(|(a, b)| a == b)
+}
+
+/// What a passing `process.run` may be recorded as. Explicit because this is
+/// the trust decision: `Feedback` writes nothing and can never complete a
+/// mission.
+#[derive(Debug, PartialEq, Eq)]
+enum RunEvidence {
+    /// Qualified driver: trusted test_log, marked verified.
+    Trusted,
+    /// Unvetted driver, but exactly the command the project declared.
+    Local,
+    /// Anything else: the loop sees it, the evidence store does not.
+    Feedback,
+}
+
+fn run_evidence(qualified: bool, argv_is_declared: bool) -> RunEvidence {
+    if qualified {
+        RunEvidence::Trusted
+    } else if argv_is_declared {
+        RunEvidence::Local
+    } else {
+        RunEvidence::Feedback
+    }
+}
+
 pub fn final_gate(tests_run: bool, tests_passed: bool, allow_unverified: bool) -> FinalGate {
     if tests_run {
         return if tests_passed {
@@ -337,12 +380,20 @@ pub async fn agent_with(
     // model is never told about a tool whose policy differs.
     let process_run_qualified = crate::sandbox::is_qualified();
     let process_run_enabled = crate::sandbox::exec_enabled();
-    let system_prompt = agent_system(
+    // The trust anchor for agent-run evidence: the project's own test command.
+    let declared_test: Vec<String> = loaded.config.tests.command.clone();
+    let mut system_prompt = agent_system(
         process_run_enabled,
         process_run_qualified,
         allow_writes,
         unlock_tests.is_some(),
     );
+    if process_run_enabled && !declared_test.is_empty() && !process_run_qualified {
+        system_prompt.push_str(&format!(
+            "\nThe project's declared test command is `{}`. Run exactly that argv. A passing run of any other command is feedback and is never recorded as evidence.",
+            declared_test.join(" ")
+        ));
+    }
     // Approvals are read once: a mutation the risk engine scores as "ask" is
     // refused unless the user remembered it with `docode approvals allow`.
     let approvals = crate::risk::ApprovalMemory::load(&root)?;
@@ -541,7 +592,7 @@ pub async fn agent_with(
                             approvals: &approvals,
                         }),
                     );
-                    for ((call_name, _), result) in approved.into_iter().zip(results) {
+                    for ((call_name, normalized), result) in approved.into_iter().zip(results) {
                         // A tool failure that leaves no reason behind makes a
                         // failed run undebuggable; both the audit and the
                         // operator see why.
@@ -589,34 +640,76 @@ pub async fn agent_with(
                                     .unwrap_or(false);
                                 if process_exit_code == Some(0) && !process_timed_out {
                                     tests_passed = true;
-                                    // Only a qualified driver may mint trusted
-                                    // test evidence. An unvetted run is real
-                                    // feedback for the loop, but writing it as
-                                    // evidence would let the agent complete its
-                                    // own mission, so it stays out of the
-                                    // evidence store entirely.
-                                    if process_run_qualified {
-                                        let run_id = receipt
-                                            .get("output_sha256")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("")
-                                            .to_owned();
-                                        if let Ok(manifest) = evidence::put(
-                                            &root,
-                                            &mission_id,
-                                            "test_log",
-                                            "docode-sandbox",
-                                            receipt_str.trim().as_bytes(),
-                                            "application/json",
-                                            BTreeMap::new(),
-                                        ) {
-                                            let _ = evidence::mark_verified(
+                                    // The same argv can be feedback or evidence;
+                                    // `run_evidence` is the single rule.
+                                    match run_evidence(
+                                        process_run_qualified,
+                                        is_declared_test(&normalized["argv"], &declared_test),
+                                    ) {
+                                        RunEvidence::Trusted => {
+                                            let run_id = receipt
+                                                .get("output_sha256")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_owned();
+                                            if let Ok(manifest) = evidence::put(
                                                 &root,
                                                 &mission_id,
-                                                &manifest.id,
-                                                &run_id,
+                                                "test_log",
+                                                "docode-sandbox",
+                                                receipt_str.trim().as_bytes(),
+                                                "application/json",
+                                                BTreeMap::new(),
+                                            ) {
+                                                let _ = evidence::mark_verified(
+                                                    &root,
+                                                    &mission_id,
+                                                    &manifest.id,
+                                                    &run_id,
+                                                );
+                                            }
+                                        }
+                                        RunEvidence::Local => {
+                                            let metadata = BTreeMap::from([
+                                                (
+                                                    "command".to_owned(),
+                                                    serde_json::json!(declared_test.join(" ")),
+                                                ),
+                                                (
+                                                    "exitCode".to_owned(),
+                                                    serde_json::json!(process_exit_code),
+                                                ),
+                                                ("timedOut".to_owned(), serde_json::json!(false)),
+                                                ("sandboxed".to_owned(), serde_json::json!(true)),
+                                                (
+                                                    "driverQualified".to_owned(),
+                                                    serde_json::json!(false),
+                                                ),
+                                                (
+                                                    "durationMs".to_owned(),
+                                                    serde_json::json!(result.duration_ms),
+                                                ),
+                                            ]);
+                                            // The log is the command's output;
+                                            // the receipt stays in the audit log.
+                                            let log = result
+                                                .output
+                                                .split("[receipt] ")
+                                                .next()
+                                                .unwrap_or("")
+                                                .trim();
+                                            let _ = evidence::put_with_tier(
+                                                &root,
+                                                &mission_id,
+                                                "test_log",
+                                                "docode agent (declared test, unvetted containment driver)",
+                                                log.as_bytes(),
+                                                "text/plain",
+                                                metadata,
+                                                evidence::EvidenceTier::LocalUnsandboxed,
                                             );
                                         }
+                                        RunEvidence::Feedback => {}
                                     }
                                 } else {
                                     tests_passed = false;
@@ -858,6 +951,46 @@ mod tests {
         let unlocked = agent_system(false, false, true, true);
         assert!(unlocked.contains("Tests are unlocked for this run"));
         assert!(!unlocked.contains("Tests are locked for this run"));
+    }
+
+    #[test]
+    fn a_passing_run_becomes_evidence_only_under_a_known_rule() {
+        // Qualified driver: any command it ran is trusted evidence.
+        assert_eq!(run_evidence(true, false), RunEvidence::Trusted);
+        assert_eq!(run_evidence(true, true), RunEvidence::Trusted);
+        // Unvetted driver: only the project's own declared command.
+        assert_eq!(run_evidence(false, true), RunEvidence::Local);
+        // Anything else is feedback and writes nothing.
+        assert_eq!(run_evidence(false, false), RunEvidence::Feedback);
+    }
+
+    #[test]
+    fn only_the_declared_command_can_become_evidence() {
+        let declared = vec!["cargo".to_owned(), "test".to_owned()];
+        assert!(is_declared_test(
+            &serde_json::json!(["cargo", "test"]),
+            &declared
+        ));
+        // Extra flags are a different command: evidence must bind exactly.
+        assert!(!is_declared_test(
+            &serde_json::json!(["cargo", "test", "--all"]),
+            &declared
+        ));
+        // The cheat this rule exists to stop.
+        assert!(!is_declared_test(
+            &serde_json::json!(["cmd.exe", "/c", "exit 0"]),
+            &declared
+        ));
+        // No declaration means no agent-run evidence at all.
+        assert!(!is_declared_test(
+            &serde_json::json!(["cargo", "test"]),
+            &[]
+        ));
+        assert!(!is_declared_test(&serde_json::json!([]), &declared));
+        assert!(!is_declared_test(
+            &serde_json::json!("cargo test"),
+            &declared
+        ));
     }
 
     #[test]

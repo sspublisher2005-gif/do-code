@@ -34,3 +34,9 @@ telemetry = false
 max_read_bytes = 262144
 max_files = 1000
 max_search_matches = 200
+
+# Your project's test command, as argv. It is the only command that can turn an
+# agent-run passing run into evidence; any other command the agent runs is
+# feedback and writes nothing. Leave it empty to keep completion closed.
+[tests]
+# command = ["cargo", "test", "--all-targets"]

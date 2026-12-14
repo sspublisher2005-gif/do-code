@@ -21,6 +21,18 @@ pub struct DocodeConfig {
     /// Serialized as the `[loop]` TOML section.
     #[serde(rename = "loop")]
     pub loop_policy: crate::loopctl::LoopPolicy,
+    /// The project's own test command (see `[tests]`).
+    pub tests: TestsConfig,
+}
+
+/// The human-declared test command. It is the trust anchor for agent-run
+/// evidence: only this exact argv can turn a passing run into a record.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TestsConfig {
+    /// Command as argv, e.g. `["cargo", "test", "--all-targets"]`. Empty means
+    /// "not declared": agent runs stay feedback and write no evidence.
+    pub command: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -681,6 +693,28 @@ mod tests {
         set_private_permissions(directory.path()).expect("DACL enforcement should succeed");
         // Read-back: verify the directory still exists and is accessible.
         assert!(directory.path().is_dir());
+    }
+
+    #[test]
+    fn the_declared_test_command_defaults_to_none_and_parses_as_argv() {
+        // Absent section: no agent-run evidence is possible.
+        let none = toml::from_str::<DocodeConfig>("[project]\nname = \"p\"\n").unwrap();
+        assert!(none.tests.command.is_empty());
+        // Present: the human-authored argv is the trust anchor.
+        let declared = toml::from_str::<DocodeConfig>(
+            "[tests]\ncommand = [\"cargo\", \"test\", \"--all-targets\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            declared.tests.command,
+            vec![
+                "cargo".to_owned(),
+                "test".to_owned(),
+                "--all-targets".to_owned()
+            ]
+        );
+        // An unknown key in the section is still a hard error.
+        assert!(toml::from_str::<DocodeConfig>("[tests]\ncmd = [\"x\"]\n").is_err());
     }
 
     #[test]

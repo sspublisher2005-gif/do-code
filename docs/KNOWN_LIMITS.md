@@ -219,13 +219,17 @@ tampered log, FAIL on exit code 2.
     rejection where OS permissions allow"; it is not counted as a pass. The golden-task benchmark
     (6 scripted tasks, loopback fixture, no model) is what `check.ps1` runs on every change.
 21. **`--allow-untested-sandbox` runs commands in containment nobody vetted.** It exists so the agent
-    can see a failing test and iterate before a qualification record exists. The command really runs
-    inside the Windows containment driver (AppContainer, Job Object, network deny, timeout), but that
-    driver has not passed the adversarial matrix on this binary. So the run is feedback only: no test
-    evidence is written, `docode complete` stays closed, and `docode verify` still reports no trusted
-    test. The model chooses the argv, so a passing run proves the command exited 0 - it does not prove
-    the command was the project's test suite. Record the real run with `docode record-test`, or use a
-    qualified build, before believing a mission is done.
+    can run your test, see the failure and iterate before a qualification record exists. Three rules
+    keep it honest. First, the command that can become evidence is exactly the argv you declare in
+    `docode.config.toml` under `[tests].command`; any other command the model runs is feedback and
+    writes nothing. Second, the run really happens inside the Windows containment driver
+    (AppContainer, Job Object, network deny, timeout), but that driver has not passed the adversarial
+    matrix on this binary, so the record is stamped `LOCAL_UNSANDBOXED` and never `SANDBOX_QUALIFIED`.
+    Third, `evidence::put_with_tier` refuses a trusted label while `is_qualified()` is false. Without a
+    declared command the agent still cannot complete a mission; with one, it can - and the tier says
+    plainly that the driver, not the test, is what remains unproven. The record covers the working
+    tree at the moment of the run, exactly like item 14: if you apply the proposed patch afterwards,
+    the evidence predates it and does not cover the applied tree.
 
 ## The one sentence this build can defend
 

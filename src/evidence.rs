@@ -80,6 +80,13 @@ pub fn put_with_tier(
     tier: EvidenceTier,
 ) -> Result<EvidenceManifest> {
     validate_uuid(mission_id)?;
+    // A trusted label needs a qualified driver. Without this guard any caller
+    // could mint a record that reads as sandbox-qualified.
+    if tier == EvidenceTier::SandboxQualified && !crate::sandbox::is_qualified() {
+        return Err(DocodeError::Safety(
+            "sandbox-qualified evidence requires a qualified sandbox driver.".into(),
+        ));
+    }
     if kind.len() > 100
         || kind.trim().is_empty()
         || produced_by.len() > 200
@@ -387,6 +394,30 @@ mod tests {
             EvidenceTier::current() == EvidenceTier::SandboxQualified,
             crate::sandbox::is_qualified()
         );
+    }
+
+    #[test]
+    fn an_unqualified_build_cannot_mint_sandbox_qualified_evidence() {
+        let root = tempdir().unwrap();
+        let mission = Uuid::new_v4().to_string();
+        let result = put_with_tier(
+            root.path(),
+            &mission,
+            "test_log",
+            "test",
+            b"x",
+            "text/plain",
+            BTreeMap::new(),
+            EvidenceTier::SandboxQualified,
+        );
+        if crate::sandbox::is_qualified() {
+            assert!(result.is_ok());
+        } else {
+            assert!(
+                result.is_err(),
+                "an unqualified build minted sandbox-qualified evidence"
+            );
+        }
     }
 
     #[test]

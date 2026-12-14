@@ -731,3 +731,189 @@ fn an_empty_reply_is_retried_once_instead_of_failing_the_mission() {
         "expected empty, read, final: the empty reply must consume one request and be retried"
     );
 }
+
+/// The whole promise of the unvetted opt-in: the agent runs the command the
+/// project declared, the run is recorded, and the mission can be completed.
+/// Windows only: `run_in_project` is the containment driver.
+#[cfg(windows)]
+#[test]
+fn agent_runs_the_declared_test_and_the_mission_can_complete() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cargo", "--version"]}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+    ];
+    let (base_url, _bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("add.py"),
+        "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n",
+    )
+    .unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap().replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    // The human declares the test command; this is the trust anchor. `init`
+    // already writes an empty [tests] section, so replace its value.
+    let declared = config.replace(
+        "[tests]\ncommand = []",
+        "[tests]\ncommand = [\"cargo\", \"--version\"]",
+    );
+    assert!(
+        declared.contains("command = [\"cargo\", \"--version\"]"),
+        "init must write an empty [tests] section to replace: {config}"
+    );
+    fs::write(&config_path, declared).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-untested-sandbox",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        output.status.success(),
+        "the declared run should be accepted: {stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("the agent ran at least one command"),
+        "the summary must say a command ran, not that nothing did: {stdout}"
+    );
+    let mission_id = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Mission: "))
+        .expect("mission id in agent output")
+        .trim()
+        .to_owned();
+
+    // The run is recorded as execution evidence, and completion opens.
+    let verify = docode()
+        .args(["--root", root_str, "verify", &mission_id])
+        .output()
+        .unwrap();
+    let verify_out = String::from_utf8_lossy(&verify.stdout).into_owned();
+    assert!(
+        verify_out.contains("LOCAL_UNSANDBOXED")
+            && verify_out.contains("Required test step satisfied: true"),
+        "the declared run must be recorded and satisfy the test gate: {verify_out}"
+    );
+    let complete = docode()
+        .args(["--root", root_str, "complete", &mission_id])
+        .output()
+        .unwrap();
+    assert!(
+        complete.status.success(),
+        "complete must accept a passing declared run: {}\n{}",
+        String::from_utf8_lossy(&complete.stdout),
+        String::from_utf8_lossy(&complete.stderr)
+    );
+}
+
+/// The other half of the rule: with the opt-in on but no declared command, a
+/// passing run is feedback only, so the agent still cannot complete.
+#[cfg(windows)]
+#[test]
+fn an_undeclared_passing_run_is_feedback_and_never_completes() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "echo hi"]}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+    ];
+    let (base_url, _bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(root.path().join("add.py"), "def add(a, b):\n    pass\n").unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap().replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-untested-sandbox",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(output.status.success(), "{stdout}");
+    let mission_id = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Mission: "))
+        .expect("mission id in agent output")
+        .trim()
+        .to_owned();
+
+    let complete = docode()
+        .args(["--root", root_str, "complete", &mission_id])
+        .output()
+        .unwrap();
+    assert!(
+        !complete.status.success(),
+        "an undeclared command must never satisfy the gate: {}",
+        String::from_utf8_lossy(&complete.stdout)
+    );
+}

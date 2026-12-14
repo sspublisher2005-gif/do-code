@@ -1,10 +1,10 @@
-//! User-invoked, unsandboxed test execution — the only producer of
+//! User-invoked, unsandboxed test execution — the original producer of
 //! `LOCAL_UNSANDBOXED` evidence.
 //!
-//! The agent loop cannot reach this: `process.run` stays denied until a
-//! qualification record exists, and this module is reachable only from an
-//! explicit CLI subcommand the human types. The distinction matters and is
-//! printed: the command ran, but outside the operating-system sandbox.
+//! This module is reachable only from an explicit CLI subcommand the human
+//! types. The agent can now also produce `LOCAL_UNSANDBOXED` evidence, but only
+//! for the command declared in `docode.config.toml` `[tests].command`, and only
+//! through the containment driver (`agent_loop::run_evidence`).
 
 use crate::{
     error::{DocodeError, Result, io_error},

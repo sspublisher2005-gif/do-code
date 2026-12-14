@@ -40,7 +40,7 @@ foreach ($file in @("README.md", "LICENSE", "CHANGELOG.md")) {
 # A qualification record must sit next to the binary at run time; include it
 # only when it is present, and never invent one.
 $record = Join-Path $root "target\release\docode-qualification.json"
-$recordState = "absent (process.run denied unless --allow-untested-sandbox, which writes no evidence)"
+$recordState = "absent (process.run needs --allow-untested-sandbox; a passing [tests].command run is LOCAL_UNSANDBOXED evidence)"
 if (Test-Path $record) {
     Copy-Item $record (Join-Path $stage "docode-qualification.json")
     $recordState = "included, sha256 " + (Get-FileHash $record -Algorithm SHA256).Hash

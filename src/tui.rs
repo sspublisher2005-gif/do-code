@@ -135,7 +135,7 @@ impl Ui {
         );
         println!("Repo: {root} (its files are sent to the model)");
         println!(
-            "Evidence: {} ({}).\nNo test runs unless you ask: /test <command> records one as LOCAL_UNSANDBOXED, outside any sandbox.\n",
+            "Evidence: {} ({}).\n/test <command> records a run as LOCAL_UNSANDBOXED, outside any sandbox. With --allow-untested-sandbox the agent may run the [tests].command declared in docode.config.toml inside the containment driver.\n",
             self.dim(tier.as_str()),
             tier.meaning()
         );
