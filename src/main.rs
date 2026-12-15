@@ -35,6 +35,7 @@ mod teams;
 mod testlock;
 mod tools;
 mod tui;
+mod tui_full;
 mod workflow;
 mod workspace;
 
@@ -111,6 +112,9 @@ enum Command {
     Agent(AgentArgs),
     /// Interactive line-mode session: one task per line, read the diff, apply with an explicit y.
     Session(SessionArgs),
+    /// Full-screen session: scrollable transcript, one key to apply a patch,
+    /// same evidence rules as `session`. Needs a real terminal.
+    Tui(SessionArgs),
     /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
     /// drive a mission. JSON-RPC only: diagnostics go to stderr.
     Acp(SessionArgs),
@@ -347,13 +351,16 @@ struct AgentArgs {
     /// always stay serial.
     #[arg(long, default_value_t = 1)]
     parallel: usize,
-    /// Offer workspace.write/delete/rename to the model. Off by default: these
-    /// change files without a diff preview, so the run must ask for them.
+    /// Offer workspace.write/delete/rename to the model, and approve those
+    /// mutations for this run: every one is journaled with before/after hashes
+    /// and audited, and the grant dies with the process. Off by default.
     #[arg(long)]
     allow_writes: bool,
     /// Let the model run commands in the containment driver even though it has
-    /// not passed the adversarial matrix. Tests run this way are feedback only:
-    /// no evidence is written and the mission cannot be completed from them.
+    /// not passed the adversarial matrix. A passing run counts as evidence only
+    /// when the argv is exactly `[tests].command` from docode.config.toml; it is
+    /// recorded LOCAL_UNSANDBOXED. Any other command is feedback and writes
+    /// nothing.
     #[arg(long)]
     allow_untested_sandbox: bool,
     /// Unlock test files for this run and record why. Without it, tool writes
@@ -383,11 +390,14 @@ struct SessionArgs {
     /// concurrently. 1 = serial (default), max 4.
     #[arg(long, default_value_t = 1)]
     parallel: usize,
-    /// Offer workspace.write/delete/rename to the model. Off by default.
+    /// Offer workspace.write/delete/rename to the model, and approve those
+    /// mutations for this run: every one is journaled with before/after hashes
+    /// and audited, and the grant dies with the process. Off by default.
     #[arg(long)]
     allow_writes: bool,
     /// Let the model run commands through the unvetted containment driver.
-    /// Runs are feedback only: no evidence is written, completion stays closed.
+    /// Only the argv declared in `[tests].command` can become evidence; it is
+    /// recorded LOCAL_UNSANDBOXED, and every other command is feedback.
     #[arg(long)]
     allow_untested_sandbox: bool,
     /// Unlock test files for this run and record why. Without it, tool writes
@@ -655,7 +665,9 @@ async fn run(cli: Cli) -> Result<()> {
             );
             println!("Project state: initialized locally; no network used.");
             println!("Network: not used");
-            println!("Security boundary: no shell/test execution is enabled in this build.");
+            println!(
+                "Security boundary: shell/test execution is off by default; `agent --allow-untested-sandbox` opens it per run inside the containment driver."
+            );
         }
         Command::Doctor => doctor(&root)?,
         Command::Config {
@@ -860,6 +872,20 @@ async fn run(cli: Cli) -> Result<()> {
             )
             .await?;
         }
+        Command::Tui(args) => {
+            let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
+            crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
+            tui_full::run(
+                &root,
+                args.live,
+                args.approve_context_sharing,
+                args.allow_unverified_proposal,
+                args.parallel,
+                args.allow_writes,
+                unlock_tests.as_deref(),
+            )
+            .await?;
+        }
         Command::Acp(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
             acp::serve(
@@ -902,6 +928,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "patch_proposed": outcome.patch_preview.is_some(),
                         "unverified": outcome.unverified,
                         "tests_executed": outcome.tests_run,
+                        "tests_recorded": outcome.tests_recorded,
                         "evidence_tier": tier.as_str(),
                     })
                 );
@@ -939,14 +966,18 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
             if outcome.tests_run {
-                println!(
-                    "IMPORTANT: the agent ran at least one command. {}. This mission is not complete.",
-                    if crate::sandbox::is_qualified() {
-                        "Runs are sandbox-qualified and recorded as evidence"
-                    } else {
-                        "The containment driver is not qualified, so those runs are feedback only and no evidence was written"
-                    }
-                );
+                println!("IMPORTANT: the agent ran at least one command.");
+                if crate::sandbox::is_qualified() {
+                    println!("Runs are sandbox-qualified and recorded as trusted evidence.");
+                } else if outcome.tests_recorded {
+                    println!(
+                        "The run was exactly the declared [tests].command and was recorded as LOCAL_UNSANDBOXED evidence. The containment driver itself is not qualified, so isolation remains unproven."
+                    );
+                } else {
+                    println!(
+                        "The run was not the declared [tests].command, so it is feedback only and no evidence was written."
+                    );
+                }
             } else {
                 println!(
                     "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."

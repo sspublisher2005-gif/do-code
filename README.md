@@ -60,6 +60,7 @@ mission still needs. `/help` lists every command.
 - Mutation journal: every write/delete records before/after SHA-256 and binds to a
   checkpoint, so `docode undo` is exact.
 - Risk-gated approval: delete/overwrite asks once and can be remembered per project;
+  `--allow-writes` pre-approves those three mutations for that one run, in memory only;
   dangerous and critical actions are never remembered.
 - Providers: OpenAI-compatible, Ollama, Anthropic, Google. Keys come from the
   environment; no key is ever written to disk.

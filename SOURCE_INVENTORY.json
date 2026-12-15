@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-14T18:14:12.108922+00:00",
+  "generated_at_utc": "2026-12-15T16:15:15.079613+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 154,
+  "inventory_count": 155,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 21337,
-      "sha256": "70d9c50bdf51bff95117bcc6dee8af53e5cbffcb1cf2298efd5439b7cc48b173"
+      "bytes": 24864,
+      "sha256": "d96a8681e9dfe4c1628d1828269dee91d0bb59cac8c65c9e22a670119331d2f1"
     },
     {
       "path": "CLAUDE.md",
@@ -72,8 +72,8 @@
     },
     {
       "path": "Cargo.toml",
-      "bytes": 1451,
-      "sha256": "3f3a268004cde126d3281dec65696e43b30a3175d1afc21bf2a1307dbddb9e4d"
+      "bytes": 1475,
+      "sha256": "eeb44287241b46a47568f20a55d88117c721666777a4bd522734c3cb9b1f4059"
     },
     {
       "path": "DOCODE.md",
@@ -87,8 +87,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 5876,
-      "sha256": "13d187fdecaeffcca46cc1573dcf6ba21818851583f63f6a93bd1973e2c07da5"
+      "bytes": 5964,
+      "sha256": "64cdd8a75c6f45bcf8cca4a2f2c1096e585b9aa8642cd360b862e013aed21f62"
     },
     {
       "path": "artifacts-sandbox/sandbox-adversarial.json",
@@ -177,8 +177,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 19244,
-      "sha256": "883fdc48f6f451f1177714922be3e3680321a2176997d77e0d6425ba6aec655f"
+      "bytes": 20364,
+      "sha256": "81c21892bb18556fd92fd4a6a1832dfa77f8430b60051c2ff14be59e632c7368"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -267,13 +267,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 40585,
-      "sha256": "dfc9a9fed5c8633c549548fcf761da5bf7c8bb994b75a31fbc5df87c71c22453"
+      "bytes": 43750,
+      "sha256": "ea966dda4a60d9307f4e825e29e190977b731eb6703a65c49b6939be67783daa"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 19766,
-      "sha256": "73e0f585ec403d8a0b334f22ad6b7aff4fe66609fbeca29c615332db039d4ece"
+      "bytes": 20035,
+      "sha256": "5a9dde024edfb612d4c1dba43bb8f0c4f9befeb15113392449df620bf14a4f61"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -572,8 +572,8 @@
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 49991,
-      "sha256": "876b4e3479649015c35073ea5a92933ae5f10b8291151cc3263fec34f3f1a1ac"
+      "bytes": 54474,
+      "sha256": "33a181113dcde5dca24bf52a85ca6edcd643fa1958ec8cddf5a4d4456481ef1a"
     },
     {
       "path": "src/audit.rs",
@@ -647,8 +647,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 88979,
-      "sha256": "08940ce910a16bb74fb76f15818847c7d8a61345e03503ec0c4363619c6a8c83"
+      "bytes": 90539,
+      "sha256": "1cc61888179f159e2ad189a4ceedd15941708571810a713ede881f5708cd81cf"
     },
     {
       "path": "src/memory.rs",
@@ -662,8 +662,8 @@
     },
     {
       "path": "src/mission.rs",
-      "bytes": 7351,
-      "sha256": "a91a1798d710314e7359ec8576830256573eb4130a659003cbd5eb17ab190885"
+      "bytes": 7739,
+      "sha256": "b7547bb57a6504102ebcba7dc8a41e5e69aa90b399301d52056fb480d8b4351f"
     },
     {
       "path": "src/mission_store.rs",
@@ -756,9 +756,14 @@
       "sha256": "b83603cf4c5d0c66ced3b7f090bdac37cd4296e9992e8bb6948a7fd32c60c02c"
     },
     {
+      "path": "src/tui_full.rs",
+      "bytes": 29855,
+      "sha256": "76147ea74b9b751a824b7a7b61f098af1c718bfd15ec08e2f683301b2a5ac319"
+    },
+    {
       "path": "src/workflow.rs",
-      "bytes": 72683,
-      "sha256": "deb169e4bbee81aa61677eacbaf480a7968d9fdc00e77a131e0809bfb8ba386d"
+      "bytes": 74497,
+      "sha256": "77cc3f0bf4d63959effc08a01062ffd2740713ad87e97390ecdbce59b694aacf"
     },
     {
       "path": "src/workspace.rs",
@@ -772,8 +777,8 @@
     },
     {
       "path": "tests/cli_smoke.rs",
-      "bytes": 29610,
-      "sha256": "d742874aabc9cd3706c197579355ff4ebef662a6f50ac0f99b53d88c35a7b483"
+      "bytes": 30378,
+      "sha256": "f1ab2b4cf5f8417b5d63d88262571e6800d2c4c50f1e966b70c47720a0ba9001"
     }
   ]
 }

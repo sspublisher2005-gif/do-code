@@ -36,8 +36,13 @@ Each line is checkable.
    a parser or a test on this build. The result does not transfer to real repos: 16 of this repo's 35
    Rust files exceed one 4096-token model reply, and the fixtures never ask for a change across three
    or more files.
-4. **No MCP client, no LSP, no resume after compaction, no full-screen TUI.**
-   `docode acp` speaks Agent Client Protocol v1 on stdio, so an editor can drive a mission; stdout
+4. **No MCP client, no LSP, no resume after compaction.** `docode tui` is a full-screen
+   surface: alternate screen, raw keys, scrollable transcript, one key to apply a patch after the
+   diff is on screen. It does not do what a mature TUI does — no mouse, no resizable panes, no
+   scrollback of a previous process, no session resume after compaction, and one character is one
+   column, so a line of wide CJK glyphs can overflow. It also paints nothing while a model turn is in
+   flight: the per-tool lines appear when the turn ends. `docode acp` speaks Agent Client Protocol v1
+   on stdio, so an editor can drive a mission; stdout
    carries protocol messages only. Not implemented in ACP v1: `session/load` (history replay),
    streaming `tool_call` updates (one text message per task instead), MCP servers from the client
    (it would spawn a process, and `process.run` is denied until the sandbox is qualified), and
@@ -47,8 +52,10 @@ Each line is checkable.
    is instead a brace-matched outline (`src/outline.rs`). What that costs is named in
    `FEATURE_LEDGER.md:86` and `FUTURE_PARKING.md:54`: a cross-module rename or "who calls this" is
    less precise than a real language server. The capability is parked, not rejected forever.
-   `docode session` stays line mode on purpose: a full-screen UI hides the diff a user
-   must read before approving a patch. On a real terminal it adds colour, a `/theme dark|contrast`
+   `docode session` stays line mode on purpose: the diff it prints is the one a user
+   must read before approving a patch. `docode tui` keeps that rule — the patch is appended to the
+   transcript and `a` applies only after it is on screen. On a real terminal `session` adds colour, a
+   `/theme dark|contrast`
    command and one status line; piped input or output gets the plain text unchanged.
    In-session `/test <command>` and `/status` are thin fronts for `localtest::record` and
    `workflow::verify`: the command is split on whitespace (no shell, so `sh -c "..."` must be
@@ -181,6 +188,12 @@ tampered log, FAIL on exit code 2.
   approval cannot be granted from inside a non-interactive tool call - but it is coarser than the
   patch path, where `docode apply` approves one mission's diff. Narrow it by removing the approval
   (`docode approvals remove workspace.delete`) and going through a patch proposal instead.
+- **`--allow-writes` is itself that approval, for one run.** Before 2026-12-14 the flag offered the
+  write tools but left every overwrite and delete asking, and an agent has nobody to ask: it could
+  create a file but never edit one, which broke the repair loop at the first real fix. The flag now
+  grants `workspace.write/overwrite/delete` for that mission in memory only. Nothing is written to
+  `.docode/approvals.json`, the grant dies with the process, and the read-before-overwrite rule,
+  journal and audit are unchanged.
 - **A tool mutation has no checkpoint.** The journal records `reversible: false`; `docode undo`
   restores patch checkpoints, not tool writes. The before-hash is in the journal, but restoring the
   bytes is a manual act.

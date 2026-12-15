@@ -600,7 +600,7 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     let verify_out = String::from_utf8_lossy(&verify.stdout).to_string();
     assert!(verify_out.contains("Completion allowed: false"));
     assert!(verify_out.contains("Passing test evidence: 0"));
-    assert!(verify_out.contains("runs project tests only when you ask"));
+    assert!(verify_out.contains("records a test run only when it exited 0"));
     // The tier must be visible on the real command, not only in unit tests.
     // Presence is asserted, not the value: a qualified build legitimately prints
     // a different tier, and that is a fact about the binary, not the code path.
@@ -861,4 +861,24 @@ fn acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// A full-screen UI on a pipe would spray escape codes into a script's output.
+/// The refusal is the contract, and a real process is how it gets checked.
+#[test]
+fn tui_refuses_a_pipe_and_names_the_scriptable_alternative() {
+    let root = tempdir().unwrap();
+    let output = docode()
+        .args(["--root", root.path().to_str().unwrap(), "tui"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "tui must refuse a pipe");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("needs a real terminal"), "{text}");
+    assert!(text.contains("docode session"), "{text}");
 }

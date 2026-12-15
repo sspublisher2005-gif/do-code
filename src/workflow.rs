@@ -1310,6 +1310,12 @@ pub fn usage_summary(root: &Path, mission_id: &str) -> Result<String> {
 /// A sandbox-qualified passing run and a user-invoked unsandboxed run both
 /// count — the difference between them is isolation, not whether the command
 /// ran, and the report always names which one was used.
+///
+/// The status is bookkeeping, not evidence. `Running`, `Interrupted` and
+/// `Failed` mean the loop stopped (crash, rate limit, killed process, pause)
+/// rather than reached review; if the declared test passed, that record still
+/// exists and the human typing `complete` is the judge. Only `Completed` is
+/// refused: it is already done.
 fn completion_allowed(
     trusted_test_evidence: usize,
     local_passing_test_evidence: usize,
@@ -1318,7 +1324,14 @@ fn completion_allowed(
 ) -> bool {
     (trusted_test_evidence > 0 || local_passing_test_evidence > 0)
         && test_satisfied
-        && (*status == MissionStatus::NeedsReview || *status == MissionStatus::Verifying)
+        && matches!(
+            status,
+            MissionStatus::NeedsReview
+                | MissionStatus::Verifying
+                | MissionStatus::Running
+                | MissionStatus::Interrupted
+                | MissionStatus::Failed
+        )
 }
 
 /// Strongest tier present in a mission's records. Unknown labels degrade to
@@ -1394,7 +1407,7 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
         &mission.status,
     );
     Ok(format!(
-        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code runs project tests only when you ask it to (`docode record-test`); those runs are unsandboxed and stamped LOCAL_UNSANDBOXED. Model test plans and reviews are not execution evidence.",
+        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code records a test run only when it exited 0: `docode record-test` (you type the command; it is unsandboxed), or the agent running exactly the `[tests].command` declared in docode.config.toml inside the containment driver. Both are stamped LOCAL_UNSANDBOXED until a qualification record exists. Model test plans and reviews are not execution evidence.",
         mission.id,
         mission.status,
         tier.as_str(),
@@ -1455,6 +1468,15 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
             mission.status,
             mission_id
         )));
+    }
+    // A loop that was killed, rate-limited, paused or failed leaves the mission
+    // in a pre-review state even though its declared test passed. Walk the
+    // explicit edges to NeedsReview first: no status can jump into Completed.
+    if !matches!(
+        mission.status,
+        MissionStatus::NeedsReview | MissionStatus::Verifying
+    ) {
+        store.transition(mission_id, MissionStatus::NeedsReview)?;
     }
     store.transition(mission_id, MissionStatus::Completed)?;
     Ok(format!(
@@ -1732,6 +1754,23 @@ mod tests {
             &MissionStatus::NeedsReview
         ));
         assert!(!completion_allowed(1, 0, true, &MissionStatus::Completed));
+        // The loop can stop without reaching review (killed process, provider
+        // rate limit, paused budget). The passing record still exists, so the
+        // human can close the mission — the status is not evidence.
+        for status in [
+            MissionStatus::Running,
+            MissionStatus::Interrupted,
+            MissionStatus::Failed,
+        ] {
+            assert!(
+                completion_allowed(1, 0, true, &status),
+                "{status:?} with a trusted passing run must be completable"
+            );
+            assert!(
+                !completion_allowed(0, 0, true, &status),
+                "{status:?} without evidence must stay refused"
+            );
+        }
     }
 
     #[test]

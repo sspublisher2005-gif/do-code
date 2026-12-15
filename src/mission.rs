@@ -225,7 +225,7 @@ pub fn mission_transitions(from: &MissionStatus, to: &MissionStatus) -> bool {
             )
             | (Verifying, Completed | Failed | NeedsReview | Interrupted)
             | (NeedsReview, Completed | Ready | Cancelled | Failed)
-            | (Failed, Ready | Cancelled)
+            | (Failed, Ready | Cancelled | NeedsReview)
             | (Interrupted, NeedsReview | Ready | Cancelled)
     )
 }
@@ -250,5 +250,11 @@ mod tests {
             &MissionStatus::Completed,
             &MissionStatus::Running
         ));
+        // A failed or interrupted run can be re-reviewed and completed when its
+        // declared test passed; the edge exists so completion is reachable
+        // after a crash instead of requiring a rerun.
+        for from in [MissionStatus::Failed, MissionStatus::Interrupted] {
+            assert!(mission_transitions(&from, &MissionStatus::NeedsReview));
+        }
     }
 }

@@ -78,7 +78,7 @@ fn agent_system(
         );
     } else if process_run_enabled {
         lines.push(
-            "process.run is available through the unvetted containment driver (--allow-untested-sandbox). Run the project's tests to see the failure and fix it. The driver has not passed the adversarial matrix, so this run is LOCAL_UNSANDBOXED evidence, never sandbox-qualified, and a passing run here does not complete the mission: a human must record the final run with `docode record-test`."
+            "process.run is available through the unvetted containment driver (--allow-untested-sandbox). Run the project's tests to see the failure and fix it. The driver has not passed the adversarial matrix, so this run is LOCAL_UNSANDBOXED evidence, never sandbox-qualified, and it completes the mission only when it is exactly the command declared in docode.config.toml."
                 .into(),
         );
     } else {
@@ -104,6 +104,32 @@ fn agent_system(
     )
 }
 
+/// Where per-tool progress goes. A full-screen surface must not have raw
+/// `eprintln!` painted over it, so it installs a sink for the duration of a
+/// task. With no sink the line goes to stderr, exactly as before.
+pub type ProgressSink = Box<dyn Fn(&str) + Send + Sync>;
+
+static PROGRESS_SINK: std::sync::Mutex<Option<ProgressSink>> = std::sync::Mutex::new(None);
+
+pub fn set_progress_sink(sink: Option<ProgressSink>) {
+    let mut slot = PROGRESS_SINK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = sink;
+}
+
+/// The sink runs while the slot is locked: it must not call
+/// `set_progress_sink` from inside itself.
+fn progress(line: &str) {
+    let slot = PROGRESS_SINK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match slot.as_ref() {
+        Some(sink) => sink(line),
+        None => eprintln!("{line}"),
+    }
+}
+
 pub struct AgentOutcome {
     pub mission_id: String,
     pub status: MissionStatus,
@@ -115,6 +141,10 @@ pub struct AgentOutcome {
     /// True when the agent ran at least one process (feedback only unless the
     /// driver is qualified).
     pub tests_run: bool,
+    /// True when a passing run was written to the evidence store: trusted under
+    /// a qualified driver, `LOCAL_UNSANDBOXED` when it was exactly the declared
+    /// `[tests].command`.
+    pub tests_recorded: bool,
 }
 
 /// Evidence provenance for a proposal accepted with no executed test.
@@ -128,6 +158,24 @@ pub enum FinalGate {
     Accept,
     AcceptUnverified,
     Reject,
+}
+
+/// `--allow-writes` is the human's approval for project-local mutations in
+/// this run. Without it the agent cannot edit a file it did not create: the
+/// risk engine asks for every overwrite and there is nobody to answer. The
+/// grant is in-memory and mission-scoped, so it dies with the process and never
+/// widens a later run; journaling, audit and the read-before-overwrite rule are
+/// unchanged.
+fn grant_run_mutations(approvals: &mut crate::risk::ApprovalMemory, mission_id: &str) {
+    for action in ["workspace.write", "workspace.overwrite", "workspace.delete"] {
+        approvals.records.push(crate::risk::ApprovalRecord {
+            action: action.to_string(),
+            scope: crate::risk::ApprovalScope::Mission,
+            mission_id: Some(mission_id.to_string()),
+            decision: "allow".into(),
+            recorded_at: crate::storage::timestamp(),
+        });
+    }
 }
 
 /// True only when the model's argv is exactly the command the project declared
@@ -388,15 +436,24 @@ pub async fn agent_with(
         allow_writes,
         unlock_tests.is_some(),
     );
-    if process_run_enabled && !declared_test.is_empty() && !process_run_qualified {
-        system_prompt.push_str(&format!(
-            "\nThe project's declared test command is `{}`. Run exactly that argv. A passing run of any other command is feedback and is never recorded as evidence.",
-            declared_test.join(" ")
-        ));
+    if process_run_enabled && !process_run_qualified {
+        if declared_test.is_empty() {
+            system_prompt.push_str(
+                "\nNo test command is declared in docode.config.toml ([tests].command), so no run can become evidence and completion stays closed. Report the failure and the fix; the human decides.",
+            );
+        } else {
+            system_prompt.push_str(&format!(
+                "\nThe project's declared test command is `{}`. Run exactly that argv. A passing run of any other command is feedback and is never recorded as evidence.",
+                declared_test.join(" ")
+            ));
+        }
     }
     // Approvals are read once: a mutation the risk engine scores as "ask" is
     // refused unless the user remembered it with `docode approvals allow`.
-    let approvals = crate::risk::ApprovalMemory::load(&root)?;
+    let mut approvals = crate::risk::ApprovalMemory::load(&root)?;
+    if allow_writes {
+        grant_run_mutations(&mut approvals, &mission_id);
+    }
     let mut tools_called: Vec<String> = Vec::new();
     let mut transcript = String::new();
     let mut model_requests = 0usize;
@@ -405,6 +462,7 @@ pub async fn agent_with(
     // Bounded repair + false-success tracking.
     let mut consecutive_tool_failures: usize = 0;
     let mut tests_run: bool = false;
+    let mut tests_recorded: bool = false;
     let mut tests_passed: bool = false;
     let mut false_success_rejections: usize = 0;
     let mut proposal_rejections: usize = 0;
@@ -615,9 +673,12 @@ pub async fn agent_with(
                             details,
                         )?;
                         if result.ok {
-                            eprintln!("tool {call_name}: ok");
+                            progress(&format!("tool {call_name}: ok"));
                         } else {
-                            eprintln!("tool {call_name}: FAILED - {}", clip(&result.output, 300));
+                            progress(&format!(
+                                "tool {call_name}: FAILED - {}",
+                                clip(&result.output, 300)
+                            ));
                         }
                         tools_called.push(call_name.clone());
                         // Bounded repair + receipt tracking: a process.run that
@@ -667,6 +728,7 @@ pub async fn agent_with(
                                                     &manifest.id,
                                                     &run_id,
                                                 );
+                                                tests_recorded = true;
                                             }
                                         }
                                         RunEvidence::Local => {
@@ -698,7 +760,7 @@ pub async fn agent_with(
                                                 .next()
                                                 .unwrap_or("")
                                                 .trim();
-                                            let _ = evidence::put_with_tier(
+                                            if evidence::put_with_tier(
                                                 &root,
                                                 &mission_id,
                                                 "test_log",
@@ -707,7 +769,11 @@ pub async fn agent_with(
                                                 "text/plain",
                                                 metadata,
                                                 evidence::EvidenceTier::LocalUnsandboxed,
-                                            );
+                                            )
+                                            .is_ok()
+                                            {
+                                                tests_recorded = true;
+                                            }
                                         }
                                         RunEvidence::Feedback => {}
                                     }
@@ -898,6 +964,7 @@ pub async fn agent_with(
                 patch_preview: Some(preview),
                 unverified,
                 tests_run,
+                tests_recorded,
             })
         }
         Err(error) => {
@@ -954,6 +1021,51 @@ mod tests {
     }
 
     #[test]
+    fn progress_goes_to_the_installed_sink() {
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let target = captured.clone();
+        set_progress_sink(Some(Box::new(move |line: &str| {
+            if let Ok(mut lines) = target.lock() {
+                lines.push(line.to_owned());
+            }
+        })));
+        progress("tool process.run: ok");
+        set_progress_sink(None);
+        assert_eq!(
+            captured.lock().unwrap().as_slice(),
+            ["tool process.run: ok".to_owned()]
+        );
+    }
+
+    #[test]
+    fn allow_writes_approves_mutations_for_this_mission_only() {
+        let overwrite = crate::risk::score_mutation("overwrite");
+        let mut memory = crate::risk::ApprovalMemory::default();
+        assert!(
+            matches!(
+                memory.evaluate(&overwrite, "workspace.overwrite", Some("m1")),
+                crate::risk::Decision::Ask(_)
+            ),
+            "without the flag an overwrite must still ask"
+        );
+        grant_run_mutations(&mut memory, "m1");
+        assert!(
+            matches!(
+                memory.evaluate(&overwrite, "workspace.overwrite", Some("m1")),
+                crate::risk::Decision::Allow(_)
+            ),
+            "the flag must approve the overwrite it claims to allow"
+        );
+        assert!(
+            matches!(
+                memory.evaluate(&overwrite, "workspace.overwrite", Some("m2")),
+                crate::risk::Decision::Ask(_)
+            ),
+            "the grant is mission-scoped and must not leak to another mission"
+        );
+    }
+
+    #[test]
     fn a_passing_run_becomes_evidence_only_under_a_known_rule() {
         // Qualified driver: any command it ran is trusted evidence.
         assert_eq!(run_evidence(true, false), RunEvidence::Trusted);
@@ -996,11 +1108,11 @@ mod tests {
     #[test]
     fn unvetted_execution_is_advertised_without_a_qualification_claim() {
         // Enabled but not qualified: the tool is offered, and the prompt must
-        // not let the model believe its own passing run completes the mission.
+        // not let the model believe its own passing run proves the driver.
         let unvetted = agent_system(true, false, true, false);
         assert!(unvetted.contains("--allow-untested-sandbox"));
         assert!(unvetted.contains("LOCAL_UNSANDBOXED"));
-        assert!(unvetted.contains("does not complete the mission"));
+        assert!(unvetted.contains("only when it is exactly the command declared"));
         assert!(!unvetted.contains("sandbox-qualified."));
 
         // Qualified is the only wording that may claim the strong tier.

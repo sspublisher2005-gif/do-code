@@ -1,5 +1,49 @@
 # Do Code — Changelog
 
+## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
+
+- **`docode tui` is a real full-screen session**, no new crates: alternate screen, raw keys, a
+  scrollable transcript (PgUp/PgDn), input history (Up/Down), line editing, and a status line that
+  always names the evidence tier. A proposed patch is appended to the same view and `a` applies it
+  only after it is on screen — the reason the full-screen surface was deferred is removed, not
+  ignored. It refuses to start on a pipe and names `session`/`agent` instead, so scripts keep their
+  byte-identical output.
+- **Completion no longer depends on the loop finishing.** A killed process, a provider rate limit, a
+  paused budget or a failed run left the mission in `Running`/`Interrupted`/`Failed`, and `docode
+  complete` refused forever even when the declared test had passed. The evidence gate is unchanged
+  (a passing run of `[tests].command` and a satisfied test step); `complete` now walks the explicit
+  edges to `NeedsReview` and then `Completed`, and `mission_transitions` gains the one missing edge
+  `Failed -> NeedsReview`. `Completed` is still refused, and no status can jump straight to
+  `Completed`.
+- **Per-tool progress has a sink.** `agent_loop::set_progress_sink` redirects the `tool x: ok` lines;
+  with no sink they go to stderr exactly as before, which is what the full-screen surface needs to
+  stop raw stderr painting over the screen.
+- **Live proof, not a fixture:** a real model on a scratch crate ran the declared `cargo test`,
+  saw it fail, read the file, fixed it, reran to green; the run was recorded as `LOCAL_UNSANDBOXED`
+  evidence and `docode complete` then marked the mission `Completed` on that record. The same run
+  also found the `--allow-writes` approval bug fixed above.
+- Measured: `cargo test --all-targets` **226 + 6 + 17 = 249**, clippy clean with `-D warnings`,
+  acceptance 10/10, benchmark 6/6, qualification self-test 14/14, inventory 154/154.
+
+## 15 December 2026 — `--allow-writes` now actually allows the write
+
+- **Found by the first live model run, not by a test.** The agent read the failure, understood the
+  fix, and was then refused three times in a row: `workspace.write: FAILED - approval required: this
+  call will overwrite`. With `--allow-writes` the tools were offered but `risk::score_mutation`
+  scores overwrite as Reviewable, so the call asked a human who was not there. The agent could create
+  a file and never edit one, which ends the repair loop at the first real fix — and burned the repair
+  budget doing it.
+- **Fix:** `agent_loop::grant_run_mutations` adds mission-scoped, in-memory approvals for
+  `workspace.write`, `workspace.overwrite` and `workspace.delete` when `--allow-writes` is passed.
+  Nothing is written to `.docode/approvals.json`, the grant dies with the process, and the
+  read-before-overwrite rule, mutation journal and audit log are untouched.
+- **The help text no longer lies.** `--allow-writes` documents the approval it grants, the
+  `--allow-untested-sandbox` text now states the declared-command rule instead of "completion stays
+  closed", the agent prompt says a passing run completes the mission only when it is exactly
+  `[tests].command`, and `docode init` no longer claims no shell/test execution exists in this build.
+- Test: `agent_loop::tests::allow_writes_approves_mutations_for_this_mission_only` — without the flag
+  an overwrite still asks, with it the overwrite is allowed, and a different mission still asks.
+
 ## 14 December 2026 — the agent runs *your* test, and the mission can complete
 
 - **`process.run` no longer required a qualification record just to be allowed.** That gate made the
