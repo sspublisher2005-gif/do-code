@@ -9,7 +9,9 @@
 # If a qualification record exists next to the binary it is included, because
 # that record is what turns the trusted `process.run` path on. Without it the
 # build can still run commands only under an explicit --allow-untested-sandbox
-# opt-in, which records no evidence and cannot complete a mission.
+# opt-in, and only a passing run of exactly the argv declared under
+# `[tests].command` is recorded: as LOCAL_UNSANDBOXED, which does satisfy the
+# completion gate. Any other command is feedback and writes nothing.
 
 param(
     [string]$OutDir = "dist"

@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-15T16:15:15.079613+00:00",
+  "generated_at_utc": "2026-12-15T16:37:44.557038+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 155,
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 43750,
-      "sha256": "ea966dda4a60d9307f4e825e29e190977b731eb6703a65c49b6939be67783daa"
+      "bytes": 44119,
+      "sha256": "32395917bbb7dac4d274b48df7b46a7c03cf60550b0ab9a537d7cecb84c56c20"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
@@ -517,8 +517,8 @@
     },
     {
       "path": "scripts/package.ps1",
-      "bytes": 2883,
-      "sha256": "3d15b5a8ac86b02631b0844cc52ff572bff9d3b0f7eb29a7d15cffddc53f0b56"
+      "bytes": 3031,
+      "sha256": "59d3133e1b2c82f783f0f2bd2670e698f8b992779ddfc4c9d0d4ab2ef024149a"
     },
     {
       "path": "scripts/sandbox_adversarial_windows.py",
