@@ -1,5 +1,19 @@
 # Do Code — Changelog
 
+## 15 December 2026 — the prompt stops re-sending the whole conversation
+
+- **One prompt can no longer grow without bound.** The repository context was capped at 96 KB, but
+  the transcript was not, and the prompt is rebuilt from scratch on every turn with up to 24 turns
+  and up to 32 KiB per tool result — so the last turn re-sent close to a megabyte of text that the
+  provider bills for every time. `agent_loop::transcript_for_prompt` now keeps the opening turns and
+  the newest ones (two thirds of the cap go to the tail, because the failing command and its output
+  are the newest entries) with a marker that tells the model the view is partial. The transcript
+  itself is still complete in memory; only the prompt is capped. Short transcripts are passed
+  through unchanged, and the cut never lands inside a UTF-8 character. `shortcut:` a byte split can
+  still elide an older error — upgrade to per-turn retention if a real session shows the model
+  re-running a known failure.
+- Measured: `cargo test --all-targets` **229 + 6 + 18 = 253**, clippy clean with `-D warnings`.
+
 ## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
 
 - **`docode tui` is a real full-screen session**, no new crates: alternate screen, raw keys, a
