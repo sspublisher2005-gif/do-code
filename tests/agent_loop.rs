@@ -257,6 +257,27 @@ fn agent_tool_loop_fails_closed_without_test_evidence() {
         audit_log.contains("process.run"),
         "missing denied tool name: {audit_log}"
     );
+
+    // 4. The run failed, and it still left a transcript behind. Each model turn
+    // is written before it is acted on, so a crash, a rate limit or a closed
+    // console cannot erase what the agent had decided. Before this existed the
+    // loop never called `message_store` and `docode messages` returned nothing.
+    let transcript_dir = root.path().join(".docode").join("transcripts");
+    let recorded = fs::read_dir(&transcript_dir)
+        .unwrap_or_else(|e| panic!("no transcript directory at {transcript_dir:?}: {e}"))
+        .filter_map(|entry| entry.ok())
+        .map(|entry| fs::read_to_string(entry.path()).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!recorded.is_empty(), "the transcript file is empty");
+    assert!(
+        recorded.contains("workspace.list"),
+        "the first model turn is missing: {recorded}"
+    );
+    assert!(
+        recorded.contains("process.run"),
+        "the turn that asked for a denied tool is missing: {recorded}"
+    );
 }
 
 /// The agent asks the provider for the operator's configured output budget.

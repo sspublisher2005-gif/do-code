@@ -9,8 +9,8 @@
 use crate::{
     audit, config, context, contract,
     error::{DocodeError, Result},
-    evidence,
-    mission::{MissionStatus, StepStatus},
+    evidence, message_store,
+    mission::{AgentMessage, MissionStatus, StepStatus, UsageReport},
     mission_store::MissionStore,
     patches, provider, storage, tools, workflow,
 };
@@ -54,6 +54,50 @@ fn transcript_for_prompt(transcript: &str, cap: usize) -> std::borrow::Cow<'_, s
         &transcript[..head],
         &transcript[tail_start..]
     ))
+}
+
+/// One record per model turn. Written before the turn is acted on, because a
+/// crash, a rate limit or a closed console must not erase what the agent had
+/// decided: until this existed, `agent`, `session` and ACP runs persisted no
+/// transcript at all.
+fn agent_turn_message(
+    mission_id: &str,
+    turn: &provider::ModelResponse,
+    turn_number: usize,
+) -> AgentMessage {
+    // Native tool calling returns no text, so the tool names are the content.
+    let content = if turn.text.trim().is_empty() && !turn.tool_calls.is_empty() {
+        format!(
+            "turn {turn_number}: requested {}",
+            turn.tool_calls
+                .iter()
+                .map(|call| call.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    } else {
+        format!("turn {turn_number}: {}", turn.text)
+    };
+    AgentMessage {
+        id: uuid::Uuid::new_v4().to_string(),
+        mission_id: mission_id.to_owned(),
+        step_id: None,
+        role: "assistant".into(),
+        sender_id: format!("provider:{}", turn.provider),
+        recipient_id: Some("user".into()),
+        content,
+        tool_call_ids: Vec::new(),
+        evidence_ids: Vec::new(),
+        created_at: storage::timestamp(),
+        provider: Some(turn.provider.clone()),
+        model: Some(turn.model.clone()),
+        usage: Some(UsageReport {
+            input_tokens: turn.usage.input_tokens,
+            output_tokens: turn.usage.output_tokens,
+            provider_reported_cost_usd: turn.usage.provider_reported_cost_usd,
+        }),
+        redacted: false,
+    }
 }
 
 /// Keep an operator-facing message to one short line so a failed run stays
@@ -577,6 +621,18 @@ pub async fn agent_with(
             };
             model_requests += 1;
             loop_state.record_success();
+            // The append locks, hash-chains and redacts. A failure here is
+            // reported and never fatal: losing the record must not kill a run
+            // that is still working.
+            if let Err(error) = message_store::append(
+                &root,
+                agent_turn_message(&mission_id, &turn, model_requests),
+            ) {
+                progress(&format!(
+                    "transcript not saved: {}",
+                    clip(&error.to_string(), 120)
+                ));
+            }
             // Prefer native tool calls; fall back to JSON-in-text for models
             // that do not support function calling.
             // A provider may return more than one tool call in a turn. Keep
@@ -1018,6 +1074,57 @@ pub async fn agent_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_turn_becomes_one_transcript_record() {
+        let turn = fixture_turn("I will read the file.", None);
+        let message = agent_turn_message("mission-1", &turn, 3);
+        assert_eq!(message.role, "assistant");
+        assert_eq!(message.sender_id, "provider:fixture");
+        assert_eq!(message.recipient_id.as_deref(), Some("user"));
+        assert!(message.content.contains("turn 3:"), "{}", message.content);
+        assert!(message.content.contains("I will read the file."));
+        assert_eq!(
+            message.usage.as_ref().and_then(|u| u.input_tokens),
+            Some(10)
+        );
+        assert_eq!(message.model.as_deref(), Some("fixture-model"));
+    }
+
+    #[test]
+    fn a_native_tool_call_with_no_text_still_names_the_tool() {
+        let turn = fixture_turn("", Some("workspace.read"));
+        let message = agent_turn_message("mission-1", &turn, 1);
+        // Without this the record of a native-tool-calling turn would be empty.
+        assert!(
+            message.content.contains("workspace.read"),
+            "{}",
+            message.content
+        );
+    }
+
+    fn fixture_turn(text: &str, tool: Option<&str>) -> provider::ModelResponse {
+        provider::ModelResponse {
+            text: text.into(),
+            tool_calls: tool
+                .map(|name| provider::ToolCall {
+                    id: "call-1".into(),
+                    name: name.into(),
+                    arguments: "{}".into(),
+                })
+                .into_iter()
+                .collect(),
+            provider: "fixture".into(),
+            model: "fixture-model".into(),
+            request_id: None,
+            duration_ms: 1,
+            usage: provider::UsageReport {
+                input_tokens: Some(10),
+                output_tokens: Some(20),
+                provider_reported_cost_usd: None,
+            },
+        }
+    }
 
     #[test]
     fn clip_keeps_failure_reasons_readable() {

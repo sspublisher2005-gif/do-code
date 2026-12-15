@@ -1,6 +1,13 @@
 # Do Code — Changelog
 
-## 15 December 2026 — the prompt stops re-sending the whole conversation
+## 15 December 2026 — the loop stops losing and re-sending its own conversation
+
+- **`docode agent`, `docode session` and ACP runs now persist a transcript.** The loop never called
+  `message_store`, so a crash, a rate limit or a closed console erased every turn and `docode
+  messages` returned nothing for the mission. Each model turn is written before it is acted on: the
+  store locks, hash-chains and redacts, a failed append is reported on the progress line and never
+  fatal, and a turn that used native tool calling with no text records the tool names it asked for
+  instead of an empty string.
 
 - **One prompt can no longer grow without bound.** The repository context was capped at 96 KB, but
   the transcript was not, and the prompt is rebuilt from scratch on every turn with up to 24 turns
@@ -12,7 +19,7 @@
   through unchanged, and the cut never lands inside a UTF-8 character. `shortcut:` a byte split can
   still elide an older error — upgrade to per-turn retention if a real session shows the model
   re-running a known failure.
-- Measured: `cargo test --all-targets` **229 + 6 + 18 = 253**, clippy clean with `-D warnings`.
+- Measured: `cargo test --all-targets` **231 + 6 + 18 = 255**, clippy clean with `-D warnings`.
 
 ## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
 
