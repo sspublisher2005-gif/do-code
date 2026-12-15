@@ -22,7 +22,7 @@
   saw it fail, read the file, fixed it, reran to green; the run was recorded as `LOCAL_UNSANDBOXED`
   evidence and `docode complete` then marked the mission `Completed` on that record. The same run
   also found the `--allow-writes` approval bug fixed above.
-- Measured: `cargo test --all-targets` **226 + 6 + 17 = 249**, clippy clean with `-D warnings`,
+- Measured: `cargo test --all-targets` **226 + 6 + 18 = 250**, clippy clean with `-D warnings`,
   acceptance 10/10, benchmark 6/6, qualification self-test 14/14, inventory 154/154.
 
 ## 15 December 2026 — `--allow-writes` now actually allows the write
