@@ -938,3 +938,113 @@ fn an_undeclared_passing_run_is_feedback_and_never_completes() {
         String::from_utf8_lossy(&complete.stdout)
     );
 }
+
+/// A subagent is a child mission, not a second opinion on the same one. The
+/// parent must get text back, the child must own its own evidence namespace,
+/// and the parent's gate must not count anything the child produced.
+#[test]
+fn a_delegated_subtask_runs_as_its_own_mission_and_cannot_satisfy_the_parent_gate() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        // 1: the parent delegates one self-contained subtask.
+        chat_response(&serde_json::json!({
+            "subagent": {"task": "read add.py and report what it does"}
+        })),
+        // 2: the child closes with a report instead of a patch.
+        chat_response(&serde_json::json!({
+            "report": {"summary": "add.py defines add() that returns None; tests would fail"}
+        })),
+        // 3 and 4: the parent tries to finish on a proposal with no test run,
+        // which the false-success gate rejects twice and then fails closed.
+        chat_response(&serde_json::json!({
+            "final": {"summary": "done", "files": [{"path": "add.py", "content": "def add(a, b):\n    return a + b\n", "reason": "r"}]}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {"summary": "done", "files": [{"path": "add.py", "content": "def add(a, b):\n    return a + b\n", "reason": "r"}]}
+        })),
+    ];
+    let (base_url, _bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("add.py"),
+        "def add(a, b):\n    \"\"\"Add.\"\"\"\n    pass\n",
+    )
+    .unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap().replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let text = format!("{stdout}{stderr}");
+
+    // The parent still fails closed: a child's report is not evidence.
+    assert!(!output.status.success(), "parent must fail closed: {text}");
+
+    // The child's report reached the parent as untrusted text, never as proof.
+    let transcripts = root.path().join(".docode").join("transcripts");
+    let recorded = fs::read_dir(&transcripts)
+        .unwrap_or_else(|e| panic!("no transcripts at {transcripts:?}: {e}"))
+        .filter_map(|entry| entry.ok())
+        .map(|entry| fs::read_to_string(entry.path()).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // The child ran, opened its own mission and audited the delegation.
+    let audit = docode()
+        .args(["--root", root_str, "audit", "--tail", "80"])
+        .output()
+        .unwrap();
+    let audit_log = String::from_utf8_lossy(&audit.stdout).into_owned();
+    assert!(
+        audit_log.contains("agent.delegate"),
+        "missing delegation in audit: {audit_log}\n{recorded}"
+    );
+    assert!(
+        audit_log.contains("childMissionId"),
+        "the audit must name the child mission: {audit_log}\n{recorded}"
+    );
+
+    let mission_dirs = fs::read_dir(root.path().join(".docode").join("missions"))
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .count();
+    assert!(
+        mission_dirs >= 2,
+        "the child must be its own mission, saw {mission_dirs}"
+    );
+
+    assert!(
+        recorded.contains("SUBAGENT"),
+        "the parent transcript must show the delegation: {recorded}"
+    );
+    assert!(
+        recorded.contains("untrusted report"),
+        "the report must be labelled untrusted: {recorded}"
+    );
+}

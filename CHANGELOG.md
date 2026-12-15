@@ -2,6 +2,16 @@
 
 ## 15 December 2026 — the loop stops losing and re-sending its own conversation
 
+- **Subagents, sequential and evidence-isolated.** A turn may now be
+  `{"subagent": {"task": "..."}}`: the child is a full run with its own mission id, context, budget
+  and evidence namespace, using exactly the flags the human approved for the parent, so it cannot
+  widen what the parent may do. It reports back as text — `agent.delegate` in the audit names both
+  missions, and the report is persisted and labelled untrusted. Nothing the child records is counted
+  by the parent's gate, which is why delegation cannot launder a claim into acceptance. A child ends
+  with `{"report": {"summary": "..."}}`, which is refused at the top level where a summary is a claim
+  with no run behind it. Depth is capped at 2 with a drop guard, so a failed child cannot leak depth.
+  Sequential on purpose: no `LocalSet`, no new runtime, and no second writer to one mission.
+
 - **`docode agent`, `docode session` and ACP runs now persist a transcript.** The loop never called
   `message_store`, so a crash, a rate limit or a closed console erased every turn and `docode
   messages` returned nothing for the mission. Each model turn is written before it is acted on: the
@@ -19,7 +29,7 @@
   through unchanged, and the cut never lands inside a UTF-8 character. `shortcut:` a byte split can
   still elide an older error — upgrade to per-turn retention if a real session shows the model
   re-running a known failure.
-- Measured: `cargo test --all-targets` **231 + 6 + 18 = 255**, clippy clean with `-D warnings`.
+- Measured: `cargo test --all-targets` **232 + 7 + 18 = 257**, clippy clean with `-D warnings`.
 
 ## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
 
