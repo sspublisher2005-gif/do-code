@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-15T18:10:13.967603+00:00",
+  "generated_at_utc": "2026-12-15T18:49:11.015894+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 155,
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 27353,
-      "sha256": "81a62a35991b4b4ede5fe4530aeada91c12a6107abafed84dd08157be9dc2e83"
+      "bytes": 28214,
+      "sha256": "f43ab2f42b7a8c7c94e140ff73d99cd6cecebd742812948632d3868038ead7a1"
     },
     {
       "path": "CLAUDE.md",
@@ -747,8 +747,8 @@
     },
     {
       "path": "src/tools.rs",
-      "bytes": 59319,
-      "sha256": "3b3a641450bdcdce332a573f42ddeb611a75bf038a5ab977894132abaa931903"
+      "bytes": 62712,
+      "sha256": "4bf3ad5f67d49d5b08c31487ffafa3469bf17866dbb9965ca90b679b74686f21"
     },
     {
       "path": "src/tui.rs",

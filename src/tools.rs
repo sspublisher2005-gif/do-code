@@ -22,6 +22,62 @@ use std::{
 /// Hard cap on what a tool may return into the model prompt, in bytes.
 pub const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
 
+/// Keep both ends of a long tool output. The first compiler error is usually the
+/// cause and the last lines are the summary; keeping only one end threw the
+/// other away, so a failing build could hide its own root cause from the model.
+fn clip_keeping_ends(root: &Path, name: &str, text: &str) -> String {
+    if text.len() <= MAX_TOOL_OUTPUT_BYTES {
+        return text.to_owned();
+    }
+    let head_end = boundary_before(text, MAX_TOOL_OUTPUT_BYTES / 4);
+    let tail_start = boundary_after(text, text.len() - (MAX_TOOL_OUTPUT_BYTES - head_end));
+    let saved = match save_full_output(root, name, text) {
+        Some(relative) => format!("; full output: {relative}"),
+        None => String::new(),
+    };
+    format!(
+        "{}\n[... {} bytes elided{} ...]\n{}",
+        &text[..head_end],
+        tail_start - head_end,
+        saved,
+        &text[tail_start..]
+    )
+}
+
+/// A cap must never split a UTF-8 character: the replacement glyph that would
+/// produce is a silent corruption in the prompt.
+fn boundary_before(text: &str, mut index: usize) -> usize {
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+fn boundary_after(text: &str, mut index: usize) -> usize {
+    while index < text.len() && !text.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
+/// The elided middle stays readable to whoever debugs the run later, and
+/// `.docode` is already skipped by the workspace scan so this cannot be mistaken
+/// for project content or re-read by the agent.
+fn save_full_output(root: &Path, name: &str, text: &str) -> Option<String> {
+    let directory = root.join(".docode").join("tool-output");
+    fs::create_dir_all(&directory).ok()?;
+    let file = directory.join(format!(
+        "{}-{}.log",
+        name.replace('.', "-"),
+        uuid::Uuid::new_v4()
+    ));
+    fs::write(&file, text).ok()?;
+    Some(format!(
+        ".docode/tool-output/{}",
+        file.file_name()?.to_string_lossy()
+    ))
+}
+
 /// Hard cap on a single `workspace.write` body, in bytes.
 pub const MAX_WRITE_BYTES: usize = 1_048_576;
 
@@ -420,18 +476,7 @@ pub fn execute_with(
             match crate::sandbox::run_in_project(root, &argv, 300_000) {
                 Ok(outcome) => {
                     if !outcome.output.is_empty() {
-                        let output = outcome.output;
-                        let tail = if output.len() > MAX_TOOL_OUTPUT_BYTES {
-                            let start = output.len() - MAX_TOOL_OUTPUT_BYTES;
-                            let mut idx = start;
-                            while idx < output.len() && !output.is_char_boundary(idx) {
-                                idx += 1;
-                            }
-                            output[idx..].to_owned()
-                        } else {
-                            output
-                        };
-                        Ok(format!("{}\n[receipt] {}", tail, outcome.receipt))
+                        Ok(format!("{}\n[receipt] {}", outcome.output, outcome.receipt))
                     } else {
                         Ok(format!("[receipt] {}", outcome.receipt))
                     }
@@ -444,12 +489,8 @@ pub fn execute_with(
         ))),
     };
     match result {
-        Ok(mut output) => {
-            output = redaction::redact(&output);
-            if output.len() > MAX_TOOL_OUTPUT_BYTES {
-                output.truncate(MAX_TOOL_OUTPUT_BYTES);
-                output.push_str("\n[tool output truncated at 32 KiB]");
-            }
+        Ok(output) => {
+            let output = clip_keeping_ends(root, name, &redaction::redact(&output));
             let mut tool = ToolResult::ok(name, output, started);
             tool.bytes = tool.output.len();
             tool
@@ -799,6 +840,59 @@ mod tests {
     /// The opt-in is process-wide, so the two tests that observe it must not
     /// overlap; tests run in parallel threads by default.
     static GATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_long_tool_output_keeps_its_first_error_and_its_last_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        // A real failing build: the cause is the first line, the verdict is the
+        // last. Tail-only truncation dropped the cause.
+        let mut text = String::from("error[E0308]: expected i32, found &str\n");
+        text.push_str(&"note: middle of the log\n".repeat(4_000));
+        text.push_str("error: could not compile `app`\n");
+        let clipped = clip_keeping_ends(dir.path(), "process.run", &text);
+        assert!(
+            clipped.len() < MAX_TOOL_OUTPUT_BYTES + 256,
+            "{}",
+            clipped.len()
+        );
+        assert!(clipped.contains("E0308"), "the root cause was dropped");
+        assert!(
+            clipped.contains("could not compile"),
+            "the verdict was dropped"
+        );
+        assert!(clipped.contains("bytes elided"), "{}", clipped);
+        assert!(
+            clipped.contains(".docode/tool-output/"),
+            "the elided middle must be reachable on disk: {clipped}"
+        );
+        let saved = fs::read_dir(dir.path().join(".docode").join("tool-output"))
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .count();
+        assert_eq!(saved, 1, "the full output was not written once");
+    }
+
+    #[test]
+    fn a_short_output_is_returned_untouched_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(clip_keeping_ends(dir.path(), "process.run", "ok\n"), "ok\n");
+        assert!(
+            !dir.path().join(".docode").exists(),
+            "a short output must not create a log file"
+        );
+    }
+
+    #[test]
+    fn a_cap_never_splits_a_character() {
+        let dir = tempfile::tempdir().unwrap();
+        // Two bytes per character, so a naive byte cap lands mid-character.
+        let text = "é".repeat(MAX_TOOL_OUTPUT_BYTES);
+        let clipped = clip_keeping_ends(dir.path(), "workspace.read", &text);
+        assert!(
+            !clipped.contains('\u{FFFD}'),
+            "the cap split a multi-byte character"
+        );
+    }
 
     #[cfg(windows)]
     #[test]

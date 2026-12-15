@@ -1,5 +1,16 @@
 # Do Code — Changelog
 
+## 16 December 2026 — a truncated tool output no longer loses its first error
+
+- **Tool output keeps both ends, and the elided middle is saved.** `process.run` kept only the
+  newest 32 KiB and the generic cap kept only the oldest 32 KiB — so a failing `cargo build` either
+  lost the first `error[E0308]` (the root cause) or lost the summary that says the build failed, and
+  in neither case could an operator see what the model had actually been shown. Tool output is now
+  clipped head-and-tail with a marker naming the byte count, and the complete redacted text is
+  written to `.docode/tool-output/<tool>-<uuid>.log`, which the workspace scan already skips
+  (`files.rs:30`) so it can never be mistaken for project content or re-read by the agent. A short
+  output is returned byte-for-byte and writes no file. The cap never splits a UTF-8 character.
+
 ## 15 December 2026 — the loop stops losing and re-sending its own conversation
 
 - **Subagents, sequential and evidence-isolated.** A turn may now be
@@ -29,7 +40,7 @@
   through unchanged, and the cut never lands inside a UTF-8 character. `shortcut:` a byte split can
   still elide an older error — upgrade to per-turn retention if a real session shows the model
   re-running a known failure.
-- Measured: `cargo test --all-targets` **232 + 7 + 18 = 257**, clippy clean with `-D warnings`.
+- Measured: `cargo test --all-targets` **235 + 7 + 18 = 260**, clippy clean with `-D warnings`.
 
 ## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
 
