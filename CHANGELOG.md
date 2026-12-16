@@ -1,5 +1,30 @@
 # Do Code — Changelog
 
+## 17 December 2026 — zero-friction entry, XML tool fallback, read anchors, MCP client
+
+- **`docode` and `docode "<task>"` work out of the box.** Bare `docode` prints a four-line start
+  screen (the prompt shorthand, the session command, `--help`). `docode "<task>"` is the agent in one
+  argument: it creates `docode.config.toml` locally if missing, then asks **one** y/N question naming
+  the provider before anything is sent. On a pipe it refuses and names the explicit
+  `docode agent "<task>" --live --approve-context-sharing` form, so scripts never share silently. All
+  existing subcommands are unchanged.
+- **`<tool_call>` XML fallback for small models.** When a provider returns no native tool calls,
+  `{"name":…,"arguments":…}` blocks inside `<tool_call>…</tool_call>` are parsed into typed calls
+  after any text; malformed blocks stay in the text. Whenever tools are offered, the system prompt
+  carries a one-line note describing that fallback, so local Ollama / free OpenRouter models without
+  function calling still execute tools instead of stalling.
+- **Hash-anchored reads and coloured diffs.** `workspace.read` output is now `line:2hex | content`,
+  and a model that copies those lines into a patch (`old`/`new`/`content`) or `workspace.write` has
+  the prefixes stripped before matching, so `patches.rs` preconditions and raw file matching are
+  unchanged. The session prints a unified diff (`---`/`+++`/`@@`, `-`/`+` lines) for every proposal
+  and colours it green/red on a terminal only; a piped session stays byte-plain.
+- **Minimal stdio MCP client (`docode mcp list` / `docode mcp call`).** Hand-rolled JSON-RPC 2.0 over
+  newline-delimited stdio, configured with `[mcp] servers = [{ name, command, args }]` in
+  `docode.config.toml`. The child gets only `sandbox::ENV_ALLOWLIST` variables (no API keys, tokens or
+  secrets), every request has a 30 s timeout, and a tool without `readOnlyHint: true` is treated as
+  mutating and refused unless the user passes `--approve`. The agent loop does not call MCP tools
+  automatically yet.
+
 ## 16 December 2026 — continuation, turn rewind, and deterministic compaction at 75%
 
 - **`docode resume <id> --continue`.** A stored mission can now be continued in the agent loop instead of

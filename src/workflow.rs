@@ -1629,9 +1629,11 @@ pub(crate) fn build_patch_changes(
                                 item.path
                             ))
                         })?;
+                        let old = crate::tools::strip_read_anchors(&old);
+                        let replacement = crate::tools::strip_read_anchors(&replacement);
                         resolve_substring_edit(&item.path, current_text, &old, &replacement)?
                     }
-                    None => item.content,
+                    None => crate::tools::strip_read_anchors(&item.content),
                 };
                 // A whole-file replacement is the one edit shape that can drop
                 // a function the model never re-read; that is the eval's only
@@ -1671,7 +1673,7 @@ pub(crate) fn build_patch_changes(
                 }
                 changes.push(patches::PatchOpInput::create(
                     item.path,
-                    item.content,
+                    crate::tools::strip_read_anchors(&item.content),
                     item.reason,
                 ));
             }

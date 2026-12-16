@@ -62,6 +62,71 @@ fn boundary_before(text: &str, mut index: usize) -> usize {
     index
 }
 
+/// FNV-1a low byte: a stable 2-hex-digit anchor for one line. It only tells a
+/// model "this is the line you read"; the file on disk is never changed.
+fn line_hash(line: &str) -> u8 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in line.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    (hash & 0xff) as u8
+}
+
+/// Render a read as `line:2hex | content` so the model can cite a line by its
+/// number and hash instead of counting newlines.
+fn annotate_read(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 16);
+    for (index, line) in text.lines().enumerate() {
+        out.push_str(&format!(
+            "{}:{:02x} | {}\n",
+            index + 1,
+            line_hash(line),
+            line
+        ));
+    }
+    out
+}
+
+/// Reverse of `annotate_read`. Strips `line:2hex | ` prefixes only when every
+/// non-empty line carries one, so a model that copies read output into a patch
+/// or write still matches the raw file; mixed or plain text is returned as-is.
+pub(crate) fn strip_read_anchors(text: &str) -> String {
+    fn anchor_len(line: &str) -> Option<usize> {
+        let (number, rest) = line.split_once(':')?;
+        if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let (hash, rest) = rest.split_once(" | ")?;
+        if hash.len() != 2 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let _ = rest;
+        Some(line.len() - rest.len())
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let non_empty: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| !line.is_empty())
+        .collect();
+    if non_empty.is_empty() || !non_empty.iter().all(|line| anchor_len(line).is_some()) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in &lines {
+        match anchor_len(line) {
+            Some(prefix) => out.push_str(&line[prefix..]),
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    if !text.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
 fn boundary_after(text: &str, mut index: usize) -> usize {
     while index < text.len() && !text.is_char_boundary(index) {
         index += 1;
@@ -399,11 +464,13 @@ pub fn execute_with(
         }
         "workspace.read" => {
             let path = args["path"].as_str().unwrap_or("");
-            files::read(root, path, max_read_bytes).inspect(|_| {
-                if let Ok(resolved) = files::resolve_workspace_file(root, path) {
-                    mark_seen(&resolved);
-                }
-            })
+            files::read(root, path, max_read_bytes)
+                .map(|text| annotate_read(&text))
+                .inspect(|_| {
+                    if let Ok(resolved) = files::resolve_workspace_file(root, path) {
+                        mark_seen(&resolved);
+                    }
+                })
         }
         "workspace.search" => files::search(
             root,
@@ -435,7 +502,7 @@ pub fn execute_with(
                 "workspace.write" => write_tool(
                     root,
                     args["path"].as_str().unwrap_or(""),
-                    args["content"].as_str().unwrap_or(""),
+                    &strip_read_anchors(args["content"].as_str().unwrap_or("")),
                     unlock_tests,
                     mutation,
                 ),
@@ -1707,5 +1774,39 @@ mod tests {
         );
         assert!(!missing.ok, "{missing:?}");
         assert!(!dir.path().join("nodir").exists());
+    }
+
+    #[test]
+    fn read_output_carries_line_hash_anchors_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = "fn main() {\n    println!(\"hi\");\n}\n";
+        std::fs::write(dir.path().join("a.rs"), raw).unwrap();
+        let read = execute(
+            dir.path(),
+            "workspace.read",
+            &serde_json::json!({"path": "a.rs"}),
+            8_192,
+            false,
+        );
+        assert!(read.ok, "{}", read.output);
+        let lines: Vec<&str> = read.output.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("1:"), "{}", lines[0]);
+        assert!(lines[0].ends_with(" | fn main() {"), "{}", lines[0]);
+        assert_eq!(lines[1].split(" | ").nth(1), Some("    println!(\"hi\");"));
+        // The anchor is two lowercase hex digits between number and bar.
+        let anchor = lines[0].split(' ').next().unwrap();
+        let (number, hash) = anchor.split_once(':').unwrap();
+        assert_eq!(number, "1");
+        assert_eq!(hash.len(), 2);
+        assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+        // A model copying read output straight into a patch/write is stripped
+        // back to the exact raw bytes, and plain text is never touched.
+        assert_eq!(strip_read_anchors(&read.output), raw);
+        assert_eq!(strip_read_anchors(raw), raw);
+        assert_eq!(
+            strip_read_anchors("1:ab | mixed\nplain line\n"),
+            "1:ab | mixed\nplain line\n"
+        );
     }
 }

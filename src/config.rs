@@ -23,6 +23,10 @@ pub struct DocodeConfig {
     pub loop_policy: crate::loopctl::LoopPolicy,
     /// The project's own test command (see `[tests]`).
     pub tests: TestsConfig,
+    /// Optional stdio MCP servers (see `[mcp]`); empty by default and left out
+    /// of the generated config until a server is configured.
+    #[serde(skip_serializing_if = "crate::mcp::McpConfig::is_empty")]
+    pub mcp: crate::mcp::McpConfig,
 }
 
 /// The human-declared test command. It is the trust anchor for agent-run
@@ -223,6 +227,7 @@ pub fn validate(config: &DocodeConfig) -> Result<()> {
             "model.context_window must be between 8000 and 2000000 tokens.".into(),
         ));
     }
+    crate::mcp::validate(&config.mcp)?;
     if config.privacy.telemetry {
         return Err(DocodeError::Config(
             "telemetry is disabled by the Do Code product policy in this version.".into(),

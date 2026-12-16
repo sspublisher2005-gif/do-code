@@ -316,14 +316,21 @@ pub async fn run_with(
             continue;
         };
         let preview = redaction::safe_terminal(&redaction::redact(preview));
+        let diff = patches::load_patch(&root, &outcome.mission_id)
+            .map(|patch| {
+                redaction::safe_terminal(&redaction::redact(&patches::unified_diff(&root, &patch)))
+            })
+            .unwrap_or_default();
         if outcome.unverified {
-            ui.unverified(&format!(
-                "PATCH PROPOSAL (UNVERIFIED - no test was executed)\n{preview}"
-            ));
+            ui.unverified("PATCH PROPOSAL (UNVERIFIED - no test was executed)");
+            ui.line(&preview);
         } else {
-            ui.line(&format!(
-                "\nPATCH PROPOSAL (stored; not applied)\n{preview}"
-            ));
+            ui.line("\nPATCH PROPOSAL (stored; not applied)");
+            ui.line(&preview);
+        }
+        if !diff.is_empty() {
+            ui.line("\nDIFF (unified)");
+            ui.line(&ui.diff(diff.trim_end_matches('\n')));
         }
         ui.question("apply this patch? [y/N] ")?;
         let answer = match lines.next() {

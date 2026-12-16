@@ -458,6 +458,57 @@ fn parse_native_tool_calls(payload: &Value, provider: &str) -> Vec<ToolCall> {
         .unwrap_or_default()
 }
 
+/// No-tools prompt fallback: appended to the system prompt whenever tools are
+/// offered, so a model without native function calling can still call tools.
+const TOOL_CALL_FALLBACK_HINT: &str = "Tool fallback: if you cannot use native tool calls, emit each tool call as <tool_call>{\"name\":\"<tool name>\",\"arguments\":{...}}</tool_call> (one block per call).";
+
+/// Parse `<tool_call>{"name":"...","arguments":{...}}</tool_call>` blocks that
+/// small local models emit when native tool calling is unavailable. Valid
+/// blocks are removed from the text and become typed calls; malformed blocks
+/// stay in the text so nothing is silently lost.
+fn xml_tool_calls(text: &str) -> (String, Vec<ToolCall>) {
+    const OPEN: &str = "<tool_call>";
+    const CLOSE: &str = "</tool_call>";
+    let mut remaining = String::with_capacity(text.len());
+    let mut calls = Vec::new();
+    let mut cursor = text;
+    while let Some(open) = cursor.find(OPEN) {
+        let after_open = &cursor[open + OPEN.len()..];
+        let Some(close) = after_open.find(CLOSE) else {
+            break;
+        };
+        let end = open + OPEN.len() + close + CLOSE.len();
+        let raw = after_open[..close].trim();
+        let raw = raw
+            .strip_prefix("```json")
+            .or_else(|| raw.strip_prefix("```"))
+            .unwrap_or(raw);
+        let body = raw.strip_suffix("```").unwrap_or(raw).trim();
+        let parsed = serde_json::from_str::<Value>(body).ok().and_then(|value| {
+            let name = value.get("name").and_then(Value::as_str)?.to_owned();
+            let arguments = match value.get("arguments").or_else(|| value.get("parameters")) {
+                Some(Value::String(text)) => text.clone(),
+                Some(other) => other.to_string(),
+                None => "{}".to_owned(),
+            };
+            Some((name, arguments))
+        });
+        if let Some((name, arguments)) = parsed {
+            remaining.push_str(&cursor[..open]);
+            calls.push(ToolCall {
+                id: format!("xml-{}", calls.len() + 1),
+                name,
+                arguments,
+            });
+        } else {
+            remaining.push_str(&cursor[..end]);
+        }
+        cursor = &cursor[end..];
+    }
+    remaining.push_str(cursor);
+    (remaining.trim().to_owned(), calls)
+}
+
 /// Pure parser for OpenAI-compatible SSE frames. Assembles text and tool-call
 /// fragments from raw bytes; the live path still requests `stream: false`.
 #[allow(dead_code)]
@@ -572,6 +623,18 @@ async fn generate_text_with_key(
         )));
     }
     let model_name = validate_model_name(&config.model.model)?;
+
+    // No-tools prompt fallback: providers here add the protocol hint whenever
+    // tools are offered, so models without native function calling still call
+    // tools through <tool_call> blocks instead of stalling.
+    let prompted_system;
+    let system_prompt = match tools {
+        Some(_) => {
+            prompted_system = format!("{system_prompt}\n\n{TOOL_CALL_FALLBACK_HINT}");
+            prompted_system.as_str()
+        }
+        None => system_prompt,
+    };
 
     let (endpoint, body) = match config.model.provider.as_str() {
         "openai-compatible" | "ollama" => {
@@ -866,7 +929,15 @@ async fn generate_text_with_key(
             ("networkUsed", json!(true)),
         ]),
     )?;
-    let tool_calls = parse_native_tool_calls(&payload, &config.model.provider);
+    let mut text = text;
+    let mut tool_calls = parse_native_tool_calls(&payload, &config.model.provider);
+    if tool_calls.is_empty() {
+        let (without, parsed) = xml_tool_calls(&text);
+        if !parsed.is_empty() {
+            text = without;
+            tool_calls = parsed;
+        }
+    }
 
     Ok(ModelResponse {
         text,
@@ -1547,5 +1618,40 @@ mod tests {
         let serialized = serde_json::to_string(&mission).unwrap();
         assert!(!serialized.contains("cost"));
         assert!(!serialized.contains("budget"));
+    }
+
+    #[test]
+    fn xml_tool_call_blocks_become_typed_calls_and_leave_the_text() {
+        let text = "Let me read the file.\n<tool_call>{\"name\":\"workspace.read\",\"arguments\":{\"path\":\"src/main.rs\"}}</tool_call>";
+        let (remaining, calls) = xml_tool_calls(text);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "workspace.read");
+        assert_eq!(calls[0].arguments, "{\"path\":\"src/main.rs\"}");
+        assert_eq!(calls[0].id, "xml-1");
+        assert_eq!(remaining, "Let me read the file.");
+    }
+
+    #[test]
+    fn xml_tool_calls_support_multiple_blocks_fences_and_string_arguments() {
+        let text = "```json\n<tool_call>\n{\"name\":\"workspace.list\",\"arguments\":{\"path\":\".\"}}\n</tool_call>\n<tool_call>{\"name\":\"process.run\",\"arguments\":\"{\\\"argv\\\":[\\\"cargo\\\",\\\"test\\\"]}\"}</tool_call>\n```";
+        let (_, calls) = xml_tool_calls(text);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "workspace.list");
+        assert_eq!(calls[0].id, "xml-1");
+        assert_eq!(calls[1].name, "process.run");
+        assert_eq!(calls[1].arguments, "{\"argv\":[\"cargo\",\"test\"]}");
+        assert_eq!(calls[1].id, "xml-2");
+    }
+
+    #[test]
+    fn a_malformed_xml_tool_call_stays_in_the_text() {
+        let text = "before <tool_call>{not json}</tool_call> after";
+        let (remaining, calls) = xml_tool_calls(text);
+        assert!(calls.is_empty());
+        assert_eq!(remaining, text);
+        // Plain text and an unclosed block are untouched.
+        let (remaining, calls) = xml_tool_calls("just text <tool_call>{\"name\":\"x\"");
+        assert!(calls.is_empty());
+        assert_eq!(remaining, "just text <tool_call>{\"name\":\"x\"");
     }
 }

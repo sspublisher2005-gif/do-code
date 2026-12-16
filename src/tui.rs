@@ -188,6 +188,30 @@ impl Ui {
         );
     }
 
+    /// Colour a unified diff for a terminal: additions green, removals red,
+    /// file and hunk headers in the accent colour. Piped output gets the exact
+    /// plain text.
+    pub fn diff(&self, text: &str) -> String {
+        if !self.color {
+            return text.to_owned();
+        }
+        let accent = self.theme.accent();
+        text.split('\n')
+            .map(|line| {
+                if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") {
+                    self.paint(accent, line)
+                } else if line.starts_with('+') {
+                    self.paint(GREEN, line)
+                } else if line.starts_with('-') {
+                    self.paint(RED, line)
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub fn unverified(&self, text: &str) {
         println!("\n{}", self.yellow(text));
     }
@@ -300,5 +324,23 @@ mod tests {
         assert_eq!(Theme::parse(" Dark "), Some(Theme::Dark));
         assert_eq!(Theme::parse("neon"), None);
         assert_eq!(Theme::Dark.name(), "dark");
+    }
+
+    #[test]
+    fn diff_colors_additions_green_and_removals_red_only_when_colored() {
+        let diff = "--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n-old line\n+new line\n same line\n";
+        let colored = Ui {
+            color: true,
+            theme: Theme::Dark,
+        }
+        .diff(diff);
+        assert!(colored.contains("\x1b[32m+new line"), "{colored:?}");
+        assert!(colored.contains("\x1b[31m-old line"), "{colored:?}");
+        assert!(colored.contains("\x1b[36m@@ -1,1 +1,1 @@"), "{colored:?}");
+        assert!(colored.contains("\n same line"), "{colored:?}");
+        // A pipe or NO_COLOR sees the exact plain diff, no escapes at all.
+        let plain = Ui::plain().diff(diff);
+        assert_eq!(plain, diff);
+        assert!(!plain.contains('\x1b'));
     }
 }

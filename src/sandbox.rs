@@ -103,6 +103,40 @@ fn executable_read_root(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     Some(directory.to_path_buf())
 }
 
+/// Environment variable names a child process may inherit. One list for the
+/// AppContainer driver and for stdio MCP servers: credential variables
+/// (OPENAI_API_KEY, GH_PAT, AWS_SESSION_TOKEN, ...) are never named here and
+/// are therefore never inherited.
+pub const ENV_ALLOWLIST: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    // TEMP and TMP are overridden by the sandbox driver to point at the
+    // writable workspace so the child never touches the user's temp root.
+    "PATHEXT",
+    "COMPUTERNAME",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_IDENTIFIER",
+    "PROCESSOR_REVISION",
+    "OS",
+    "NUMBER_OF_PROCESSORS",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PSModulePath",
+    "PATH",
+    // A Developer Prompt supplies these; they name the compiler and linker
+    // toolset, so the linker must receive them untouched.
+    "LIB",
+    "INCLUDE",
+    "VCToolsInstallDir",
+    "VCINSTALLDIR",
+    "VSINSTALLDIR",
+    "WindowsSdkDir",
+    "WindowsSDKVersion",
+];
+
 #[cfg(windows)]
 mod windows_impl {
     #![allow(dead_code)]
@@ -403,38 +437,9 @@ mod windows_impl {
     /// SystemRoot/TEMP/TMP/SystemDrive + runtime essentials that AppContainer
     /// needs to spawn without ERROR 203.
     pub fn sanitized_environment(workspace: &std::path::Path) -> Vec<u16> {
-        const ALLOWLIST: &[&str] = &[
-            "SystemRoot",
-            "SystemDrive",
-            // TEMP and TMP are overridden below to point at the writable
-            // workspace so the child never touches the user's temp root.
-            "PATHEXT",
-            "COMPUTERNAME",
-            "PROCESSOR_ARCHITECTURE",
-            "PROCESSOR_IDENTIFIER",
-            "PROCESSOR_REVISION",
-            "OS",
-            "NUMBER_OF_PROCESSORS",
-            "USERPROFILE",
-            "HOMEDRIVE",
-            "HOMEPATH",
-            "LOCALAPPDATA",
-            "APPDATA",
-            "PSModulePath",
-            "PATH",
-            // A Developer Prompt supplies these; they name the compiler and
-            // linker toolset, so the linker must receive them untouched.
-            "LIB",
-            "INCLUDE",
-            "VCToolsInstallDir",
-            "VCINSTALLDIR",
-            "VSINSTALLDIR",
-            "WindowsSdkDir",
-            "WindowsSDKVersion",
-        ];
         let mut block: Vec<u16> = Vec::new();
         let toolchain = find_toolchain();
-        for key in ALLOWLIST {
+        for key in super::ENV_ALLOWLIST {
             if let Ok(value) = std::env::var(key) {
                 if crate::redaction::redact(&value) != value {
                     continue;

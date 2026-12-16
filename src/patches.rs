@@ -383,6 +383,104 @@ pub fn preview(patch: &ProposedPatch) -> String {
     text
 }
 
+const MAX_UNIFIED_DIFF_LINES: usize = 80;
+
+/// Unified-diff view of a patch against the files currently on disk. Read-only
+/// preview for the session (which colours additions and removals); `apply`
+/// still enforces the sha256 preconditions unchanged.
+pub fn unified_diff(root: &Path, patch: &ProposedPatch) -> String {
+    let mut out = String::new();
+    for change in &patch.files {
+        match change.op.as_str() {
+            "rename" => out.push_str(&format!(
+                "--- a/{}\n+++ b/{}\n",
+                change.path,
+                change
+                    .new_path
+                    .as_deref()
+                    .unwrap_or("<destination missing>")
+            )),
+            "create" => push_unified_diff(
+                &mut out,
+                "/dev/null",
+                &format!("b/{}", change.path),
+                "",
+                &change.new_content,
+            ),
+            "delete" => {
+                let old =
+                    crate::files::read(root, &change.path, 2 * 1024 * 1024).unwrap_or_default();
+                push_unified_diff(
+                    &mut out,
+                    &format!("a/{}", change.path),
+                    "/dev/null",
+                    &old,
+                    "",
+                );
+            }
+            _ => {
+                let old =
+                    crate::files::read(root, &change.path, 2 * 1024 * 1024).unwrap_or_default();
+                push_unified_diff(
+                    &mut out,
+                    &format!("a/{}", change.path),
+                    &format!("b/{}", change.path),
+                    &old,
+                    &change.new_content,
+                );
+            }
+        }
+    }
+    out
+}
+
+fn push_unified_diff(out: &mut String, old_name: &str, new_name: &str, old: &str, new: &str) {
+    let old_lines: Vec<&str> = old.lines().collect();
+    let new_lines: Vec<&str> = new.lines().collect();
+    let mut prefix = 0;
+    while prefix < old_lines.len()
+        && prefix < new_lines.len()
+        && old_lines[prefix] == new_lines[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_lines.len() - prefix
+        && suffix < new_lines.len() - prefix
+        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let removed = &old_lines[prefix..old_lines.len() - suffix];
+    let added = &new_lines[prefix..new_lines.len() - suffix];
+    if removed.is_empty() && added.is_empty() {
+        return;
+    }
+    let old_start = if removed.is_empty() {
+        prefix
+    } else {
+        prefix + 1
+    };
+    let new_start = if added.is_empty() { prefix } else { prefix + 1 };
+    out.push_str(&format!("--- {old_name}\n+++ {new_name}\n"));
+    out.push_str(&format!(
+        "@@ -{},{} +{},{} @@\n",
+        old_start,
+        removed.len(),
+        new_start,
+        added.len()
+    ));
+    for line in removed.iter().take(MAX_UNIFIED_DIFF_LINES) {
+        out.push_str(&format!("-{line}\n"));
+    }
+    for line in added.iter().take(MAX_UNIFIED_DIFF_LINES) {
+        out.push_str(&format!("+{line}\n"));
+    }
+    if removed.len() + added.len() > MAX_UNIFIED_DIFF_LINES {
+        out.push_str("... diff truncated ...\n");
+    }
+}
+
 pub fn apply(
     root: &Path,
     mission_id: &str,
@@ -1698,5 +1796,46 @@ mod tests {
         );
         assert!(checkpoint_for_turn(root.path(), &mission_id, 3).is_err());
         assert!(checkpoint_for_turn(root.path(), &mission_id, 0).is_err());
+    }
+
+    #[test]
+    fn unified_diff_shows_removed_and_added_lines_for_an_edit() {
+        let root = tempdir().unwrap();
+        std::fs::write(root.path().join("lib.rs"), "fn a() {}\nfn old() {}\n").unwrap();
+        let patch = ProposedPatch {
+            schema_version: 1,
+            id: Uuid::new_v4().to_string(),
+            mission_id: Uuid::new_v4().to_string(),
+            created_at: "2026-12-16T00:00:00Z".into(),
+            summary: "Rename the helper".into(),
+            files: vec![ProposedFileChange {
+                path: "lib.rs".into(),
+                expected_sha256: hash(b"fn a() {}\nfn old() {}\n"),
+                new_content: "fn a() {}\nfn new() {}\n".into(),
+                reason: "clearer name".into(),
+                op: "edit".into(),
+                new_path: None,
+            }],
+        };
+        let diff = unified_diff(root.path(), &patch);
+        assert!(diff.contains("--- a/lib.rs"), "{diff}");
+        assert!(diff.contains("+++ b/lib.rs"), "{diff}");
+        assert!(diff.contains("-fn old() {}\n"), "{diff}");
+        assert!(diff.contains("+fn new() {}\n"), "{diff}");
+        assert!(!diff.contains(" fn a() {}"), "{diff}");
+        // Creating a file is all additions; deleting one is all removals.
+        let create = ProposedPatch {
+            files: vec![ProposedFileChange {
+                path: "new.rs".into(),
+                expected_sha256: hash(b""),
+                new_content: "fn fresh() {}\n".into(),
+                reason: "create".into(),
+                op: "create".into(),
+                new_path: None,
+            }],
+            ..patch
+        };
+        let diff = unified_diff(root.path(), &create);
+        assert!(diff.contains("+fn fresh() {}\n"), "{diff}");
     }
 }

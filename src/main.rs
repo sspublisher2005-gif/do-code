@@ -14,6 +14,7 @@ mod freeze;
 mod gitignore;
 mod localtest;
 mod loopctl;
+mod mcp;
 mod memory;
 mod message_store;
 mod mission;
@@ -63,6 +64,10 @@ struct Cli {
     /// After `agent`, list the evidence receipts this mission recorded.
     #[arg(long, global = true)]
     receipt: bool,
+    /// Zero-friction shorthand: `docode "fix the failing test"` asks for
+    /// consent in a terminal and runs the agent. Subcommands still work.
+    #[arg(value_name = "PROMPT")]
+    prompt: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -168,6 +173,11 @@ enum Command {
         #[arg(long)]
         binary: Option<PathBuf>,
     },
+    /// List and call tools exposed by configured stdio MCP servers.
+    Mcp {
+        #[command(subcommand)]
+        command: McpCommand,
+    },
     /// Inspect a saved mission's state and the next safe action. With
     /// --continue, re-enter the agent loop on the same mission instead.
     Resume {
@@ -258,6 +268,25 @@ enum Command {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum McpCommand {
+    /// List tools from every configured stdio MCP server.
+    List,
+    /// Call one MCP tool. Mutating tools (no readOnlyHint) require --approve.
+    Call {
+        server: String,
+        tool: String,
+        /// Tool arguments as a JSON object.
+        #[arg(long, default_value = "{}")]
+        args: String,
+        /// Approve a tool that is not marked read-only.
+        #[arg(long)]
+        approve: bool,
+    },
+    /// Internal mock stdio MCP server used by the test suite.
+    #[command(hide = true)]
+    Fixture,
+}
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
     Show,
@@ -638,6 +667,89 @@ async fn main() {
     }
 }
 
+/// `docode "<task>"`: zero-friction agent entry. It never sends anything
+/// silently: in a terminal it asks one y/N question naming the provider; on a
+/// pipe it points at the explicit `docode agent … --live
+/// --approve-context-sharing` form. A missing docode.config.toml is created
+/// locally first (no network).
+async fn run_prompt_shorthand(root: &std::path::Path, prompt: &str, json: bool) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err(DocodeError::Message(
+            "empty task; usage: docode \"<task>\"".into(),
+        ));
+    }
+    if !root.join("docode.config.toml").exists() {
+        let (config_created, memory_created) = config::initialize(root)?;
+        eprintln!(
+            "Initialized local Do Code files (config {} , DOCODE.md {}); no network used.",
+            if config_created { "created" } else { "present" },
+            if memory_created { "created" } else { "present" }
+        );
+    }
+    let loaded = config::load(root)?;
+    let target = format!(
+        "{}/{}",
+        loaded.config.model.provider, loaded.config.model.model
+    );
+    if !std::io::stdin().is_terminal() {
+        return Err(DocodeError::Safety(format!(
+            "docode \"<task>\" asks for confirmation in a terminal because it sends the task and the selected repository files to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing"
+        )));
+    }
+    eprint!("Send this task and the selected repository files to {target}? [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    std::io::stdin()
+        .read_line(&mut answer)
+        .map_err(|error| DocodeError::Message(format!("could not read confirmation: {error}")))?;
+    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        println!("Not sent.");
+        return Ok(());
+    }
+    let outcome = agent_loop::agent_with(root, prompt, true, true, false, 1, false, None).await?;
+    let tier = crate::evidence::EvidenceTier::current();
+    if json {
+        println!(
+            "{}",
+            json!({
+                "mission": outcome.mission_id,
+                "status": format!("{:?}", outcome.status),
+                "model_requests": outcome.model_requests,
+                "tools": outcome.tools_called,
+                "patch_proposed": outcome.patch_preview.is_some(),
+                "unverified": outcome.unverified,
+                "tests_executed": outcome.tests_run,
+                "tests_recorded": outcome.tests_recorded,
+                "evidence_tier": tier.as_str(),
+            })
+        );
+    } else {
+        println!(
+            "Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}\nEvidence tier: {} ({})",
+            outcome.mission_id,
+            outcome.status,
+            outcome.model_requests,
+            if outcome.tools_called.is_empty() {
+                "(none)".to_owned()
+            } else {
+                outcome.tools_called.join(", ")
+            },
+            tier.as_str(),
+            tier.meaning()
+        );
+        if let Some(preview) = &outcome.patch_preview {
+            println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
+            println!(
+                "Preview again: docode apply {0}\nTo approve writes after review: docode apply {0} --approve",
+                outcome.mission_id
+            );
+        }
+    }
+    Ok(())
+}
+
 async fn run(cli: Cli) -> Result<()> {
     // Probes are internal containment checks and use no project root. They must
     // not canonicalize "." first: an AppContainer child can be refused an open
@@ -657,12 +769,20 @@ async fn run(cli: Cli) -> Result<()> {
     // it. Printing the exact consent flags beats a clap "requires a
     // subcommand" error.
     let Some(command) = cli.command else {
+        if let Some(prompt) = cli.prompt {
+            return run_prompt_shorthand(&root, &prompt, json).await;
+        }
         println!("Do Code - the evidence-first AI coding agent");
+        println!("One task:         docode \"<task>\"        (asks before sending anything)");
         println!("Start a session:  docode session --live --approve-context-sharing");
-        println!("One task:         docode agent \"<task>\" --live --approve-context-sharing");
         println!("All commands:     docode --help");
         return Ok(());
     };
+    if cli.prompt.is_some() {
+        return Err(DocodeError::Message(
+            "a bare prompt cannot be combined with a subcommand; use docode \"<task>\" alone or docode agent \"<task>\".".into(),
+        ));
+    }
     match command {
         Command::Init => {
             let (config_created, memory_created) = config::initialize(&root)?;
@@ -1210,6 +1330,16 @@ async fn run(cli: Cli) -> Result<()> {
                 "  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\""
             );
         }
+        Command::Mcp { command } => match command {
+            McpCommand::List => print!("{}", mcp::list(&root)?),
+            McpCommand::Call {
+                server,
+                tool,
+                args,
+                approve,
+            } => println!("{}", mcp::call(&root, &server, &tool, &args, approve)?),
+            McpCommand::Fixture => std::process::exit(mcp::serve_fixture()),
+        },
         Command::Resume {
             mission_id,
             continue_run,
