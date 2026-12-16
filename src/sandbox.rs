@@ -1316,7 +1316,7 @@ pub fn status_text() -> String {
             "no qualification record is present"
         };
         format!(
-            "Sandbox: primitives implemented (AppContainer + Job Object + private workspace DACL + sanitized env + OS network deny), but NOT qualified — {record}. Arbitrary command execution is disabled. To unlock: let the sandbox matrix run on a disposable runner (.github/workflows/sandbox-matrix-windows.yml), download the docode-qualified-* artifact, and keep docode-qualification.json next to docode.exe."
+            "Sandbox: primitives implemented (AppContainer + Job Object + private workspace DACL + sanitized env + OS network deny), but NOT qualified — {record}. Agent tool execution (process.run) is off until qualification, except --allow-untested-sandbox, which lets the loop run only the declared [tests].command as LOCAL_UNSANDBOXED evidence. A human can still run one explicit command with `docode sandbox exec --approve -- <exe> [args...]`: the containment driver runs it, it is not qualified evidence, and no isolation claim is made. To unlock: let the sandbox matrix run on a disposable runner (.github/workflows/sandbox-matrix-windows.yml), download the docode-qualified-* artifact, and keep docode-qualification.json next to docode.exe."
         )
     } else {
         "Sandbox: not implemented on this platform; arbitrary command execution is disabled.          Windows driver exists; Linux (Bubblewrap+Landlock+seccomp) and macOS (Seatbelt) are          designed but not implemented."
@@ -1334,6 +1334,15 @@ mod capture_tests {
         executable_read_root,
     };
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn status_text_names_the_opt_in_instead_of_claiming_execution_is_disabled() {
+        if cfg!(windows) && !super::is_qualified() {
+            let text = super::status_text();
+            assert!(!text.contains("Arbitrary command execution is disabled"));
+            assert!(text.contains("--approve"));
+        }
+    }
 
     /// Stream `chunks` through the two-ended capture and report the capture
     /// plus the numbers it must be checked against.

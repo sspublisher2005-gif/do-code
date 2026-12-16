@@ -181,6 +181,23 @@ If any fails → do not publish. This is the honest version of "full".
 
 Known gap kept on purpose: `ContextFile.relevance` is still written and never read (`context.rs:49-53`), and the LSP/MCP/line-hash-edit/daemon items stay in their existing rows — none of them is claimed as done here.
 
+### v0.8 — named, deferred, NOT built (2026-12-16)
+
+These were in the 3-day plan's "not now" list. They are recorded here as deferred, not done, with the reason and the condition that unparks each.
+
+| ID | Item | Status | Why not in this build / unpark condition |
+|---|---|---|---|
+| V8-001 | LSP / compiler diagnostic gate (push compiler errors into the loop) | DEFERRED | A language server is a per-language daemon and user install; `process.run` already feeds raw `cargo test` output back and a compiler is deterministic. Unpark: a measured run where the loop fails without diagnostics. |
+| V8-002 | MCP stdio client + skills loader | DEFERRED | New JSON-RPC transport, schema loader and permission surface; `process.run` denied until qualified means a server process has no safe home yet. See E-006. Unpark: after E-006's policy path is designed. |
+| V8-003 | Line-hash anchored edits | DEFERRED | Changes the patch envelope every stored proposal and `apply` depends on; needs a migration plan. Unpark: a measured edit-mismatch failure rate on real repos. |
+| V8-004 | AST / tree-sitter repo map | DEFERRED | Adds a parser per language and a dependency; the current map is brace-matched outline + ranked pack. See C-010. Unpark: outline misroutes measured on a multi-language repo. |
+| V8-005 | Daemon warm state / worktree swarm | DEFERRED | A daemon contradicts the lightweight single-binary rule; worktree swarm is parallel writes, and the loop is serial writes by design. Unpark: a measured task where serial repair is the bottleneck. |
+| V8-006 | XML tool-call fallback | DEFERRED | `provider.rs:359` already recovers JSON in text; no measured provider failing it. Unpark: a real provider run that returns neither native tools nor parseable JSON. |
+| V8-007 | Auto-compaction model call | DEFERRED | Prompt caps are deterministic today (pack + transcript cap); a model call to compact spends tokens and can lose facts. Unpark: a run where the deterministic cap loses required context. |
+| V8-008 | Price tables / multi-provider OAuth / session import | DEFERRED | No measured cost failure; OAuth and session import are new auth and schema surfaces per provider. Unpark: a user request naming the provider and the import source. |
+
+What that means for the release: none of V8-001..V8-008 is claimed as shipped, and "better than jcode / CodeWhale / OpenCode" stays unwritten until a measured head-to-head exists.
+
 ## Rules for maintaining this ledger
 1. New idea → add a row with ID, status, target, evidence. Never start coding from chat alone.
 2. Status changes → append to `/docs/backlog/DECISION_LOG.md` with date and reason.

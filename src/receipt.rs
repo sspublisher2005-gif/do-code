@@ -25,6 +25,8 @@ pub struct Report {
     pub id: String,
     pub kind: String,
     pub tier: EvidenceTier,
+    /// What produced the record (`docode-sandbox`, `docode record-test`, ...).
+    pub driver: String,
     pub checks: Vec<Check>,
 }
 
@@ -41,6 +43,7 @@ impl Report {
             self.tier.as_str(),
             self.tier.meaning()
         );
+        out.push_str(&format!("Driver: {}\n", self.driver));
         for check in &self.checks {
             out.push_str(&format!(
                 "  {}  {}: {}\n",
@@ -213,6 +216,7 @@ pub fn verify(manifest_path: &Path, binary: Option<&Path>) -> Result<Report> {
         id: manifest.id.clone(),
         kind: manifest.kind.clone(),
         tier: manifest.tier(),
+        driver: manifest.produced_by.clone(),
         checks,
     })
 }

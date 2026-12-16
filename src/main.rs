@@ -187,7 +187,7 @@ enum Command {
         #[arg(long)]
         approve: bool,
     },
-    /// Inspect native sandbox readiness. No arbitrary command execution is enabled in this build.
+    /// Inspect native sandbox readiness and what stays off without a qualification record.
     Sandbox {
         #[command(subcommand)]
         command: SandboxCommand,
@@ -1284,7 +1284,7 @@ async fn run(cli: Cli) -> Result<()> {
                 SandboxCommand::Status => {
                     println!("{}", sandbox::status_text());
                     println!(
-                        "Arbitrary shell/test/build/browser execution is disabled; no isolation claim is made."
+                        "Agent tool execution is off without a qualification record (--allow-untested-sandbox runs only the declared [tests].command); `docode sandbox exec --approve` runs one explicit command in the unqualified driver, with no isolation claim."
                     );
                     println!("Windows DACL enforcement: implemented (owner-only protected DACL).");
                     println!(
