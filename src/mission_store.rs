@@ -20,6 +20,16 @@ const STORE_VERSION: u8 = 1;
 const MAX_MISSION_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_OBJECTIVE_BYTES: usize = 20_000;
 
+/// One message for both call sites. "must be 8..20000 bytes" never named the
+/// number the caller had typed, so a short prompt in the TUI looked like an
+/// unexplained failure instead of a task that was simply too short.
+pub(crate) fn task_length_error(task: &str) -> DocodeError {
+    DocodeError::Message(format!(
+        "the task is {} bytes and must be 8..20000. Describe what to do, for example: fix add.py so add(1, 2) returns 3",
+        task.trim().len()
+    ))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct MissionEnvelope {
     store_version: u8,
@@ -48,9 +58,7 @@ impl MissionStore {
     pub fn create(&self, objective: &str) -> Result<Mission> {
         let objective = objective.trim();
         if objective.len() < 8 || objective.len() > MAX_OBJECTIVE_BYTES {
-            return Err(DocodeError::Message(
-                "task description must be 8..20000 bytes.".into(),
-            ));
+            return Err(task_length_error(objective));
         }
         if crate::redaction::redact(objective) != objective {
             return Err(DocodeError::Safety("task description appears to contain a credential. Remove it before creating a mission.".into()));

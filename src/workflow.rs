@@ -1042,9 +1042,7 @@ fn role_name(role: &AgentRole) -> &'static str {
 }
 pub(crate) fn validate_task(task: &str) -> Result<()> {
     if task.trim().len() < 8 || task.len() > 20_000 {
-        return Err(DocodeError::Message(
-            "task description must be 8..20000 bytes.".into(),
-        ));
+        return Err(crate::mission_store::task_length_error(task));
     }
     if crate::redaction::redact(task) != task {
         return Err(DocodeError::Safety(
@@ -1728,6 +1726,16 @@ mod tests {
     fn tasks_with_secret_like_assignments_are_blocked() {
         assert!(validate_task("fix the API_KEY=long secret text").is_err());
         assert!(validate_task("fix the greeting output").is_ok());
+    }
+
+    #[test]
+    fn a_too_short_task_says_how_short_it_was() {
+        // The TUI showed only "must be 8..20000 bytes" for the input "hi", so a
+        // user could not tell a length rule from a broken app.
+        let error = validate_task("hi").unwrap_err().to_string();
+        assert!(error.contains("2 bytes"), "{error}");
+        assert!(error.contains("8..20000"), "{error}");
+        assert!(error.contains("for example"), "{error}");
     }
 
     #[test]

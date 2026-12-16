@@ -473,9 +473,10 @@ impl Drop for Terminal {
 
 /// One line of session help for the full-screen surface.
 pub const HELP: &str = "/help  /status  /test <command>  /clear  /quit
-Anything else is a task. Every task runs the agent loop and proposes a patch you
-apply with `a`, or dismiss with `d`. PgUp/PgDn scroll, Up/Down recall history,
-Ctrl-C quits. /theme is line mode only.";
+Anything else is a task and must be at least 8 bytes - a bare \"hi\" is refused
+before the model is called. Every task runs the agent loop and proposes a patch
+you apply with `a`, or dismiss with `d`. PgUp/PgDn scroll, Up/Down recall
+history, Ctrl-C quits. /theme is line mode only.";
 
 struct App {
     screen: Screen,

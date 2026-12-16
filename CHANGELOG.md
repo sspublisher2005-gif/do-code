@@ -1,5 +1,15 @@
 # Do Code — Changelog
 
+## 16 December 2026 — a short task says how short it is
+
+- **The task-length refusal now names the number you typed.** `docode tui` rendered, accepted input
+  and reported errors correctly, but every prompt containing fewer than 8 bytes came back as
+  `error: task description must be 8..20000 bytes.` — a rule stated without the fact that made it
+  apply, so a two-byte prompt looked like a broken app rather than a task that was too short. Both
+  call sites (`mission_store::create`, `workflow::validate_task`) now share one message that reports
+  the actual length and shows what a valid task looks like, and `/help` states the minimum before
+  you hit it.
+
 ## 16 December 2026 — a truncated tool output no longer loses its first error
 
 - **Tool output keeps both ends, and the elided middle is saved.** `process.run` kept only the
@@ -40,7 +50,7 @@
   through unchanged, and the cut never lands inside a UTF-8 character. `shortcut:` a byte split can
   still elide an older error — upgrade to per-turn retention if a real session shows the model
   re-running a known failure.
-- Measured: `cargo test --all-targets` **235 + 7 + 18 = 260**, clippy clean with `-D warnings`.
+- Measured: `cargo test --all-targets` **236 + 7 + 18 = 261**, clippy clean with `-D warnings`.
 
 ## 15 December 2026 — a full-screen surface, and completion that survives a dead loop
 
