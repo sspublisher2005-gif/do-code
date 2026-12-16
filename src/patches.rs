@@ -874,6 +874,24 @@ pub fn checkpoints(root: &Path, mission_id: &str) -> Result<Vec<String>> {
         .collect())
 }
 
+/// The checkpoint written by turn `turn` (1-based, oldest first). Turn numbers
+/// are just the order the checkpoints already sit in on disk; no second index
+/// or backup is created.
+pub fn checkpoint_for_turn(root: &Path, mission_id: &str, turn: usize) -> Result<String> {
+    if turn == 0 {
+        return Err(DocodeError::Message(
+            "turn numbers start at 1; /rewind lists them.".into(),
+        ));
+    }
+    let ids = checkpoints(root, mission_id)?;
+    ids.get(turn - 1).cloned().ok_or_else(|| {
+        DocodeError::Message(format!(
+            "no checkpoint for turn {turn}: mission {mission_id} has {} checkpoint(s).",
+            ids.len()
+        ))
+    })
+}
+
 /// What `undo` would put back for one checkpoint, without touching a file.
 pub fn checkpoint_preview(root: &Path, mission_id: &str, checkpoint_id: &str) -> Result<String> {
     let (_, envelope) = load_checkpoint(root, mission_id, Some(checkpoint_id))?;
@@ -1625,5 +1643,60 @@ mod tests {
             text.contains("move src/new_name.rs back to src/old_name.rs"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn rewind_turns_follow_the_existing_checkpoint_order() {
+        let root = tempdir().unwrap();
+        let mission_id = Uuid::new_v4().to_string();
+        let home = storage::ensure_project_home(root.path()).unwrap();
+        let dir = home.join("checkpoints").join(&mission_id);
+        fs::create_dir_all(&dir).unwrap();
+        let mut ids = Vec::new();
+        for turn in 0..2 {
+            let id = Uuid::new_v4().to_string();
+            let checkpoint = Checkpoint {
+                schema_version: 1,
+                id: id.clone(),
+                mission_id: mission_id.clone(),
+                root: fs::canonicalize(root.path())
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+                created_at: format!("2026-12-16T00:00:0{turn}Z"),
+                files: vec![CheckpointFile {
+                    path: "src/lib.rs".into(),
+                    before_content: format!("fn v{turn}() {{}}\n"),
+                    before_sha256: hash(format!("fn v{turn}() {{}}\n").as_bytes()),
+                    after_sha256: hash(b"fn v() {}\n"),
+                    mode: 0o644,
+                    op: "edit".into(),
+                    new_path: None,
+                }],
+            };
+            let envelope = CheckpointEnvelope {
+                store_version: 1,
+                sha256: hash(&serde_json::to_vec(&checkpoint).unwrap()),
+                checkpoint,
+            };
+            fs::write(
+                dir.join(format!("{id}.json")),
+                serde_json::to_vec(&envelope).unwrap(),
+            )
+            .unwrap();
+            ids.push(id);
+            // The directory listing orders by mtime; keep the two writes apart.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        assert_eq!(
+            checkpoint_for_turn(root.path(), &mission_id, 1).unwrap(),
+            ids[0]
+        );
+        assert_eq!(
+            checkpoint_for_turn(root.path(), &mission_id, 2).unwrap(),
+            ids[1]
+        );
+        assert!(checkpoint_for_turn(root.path(), &mission_id, 3).is_err());
+        assert!(checkpoint_for_turn(root.path(), &mission_id, 0).is_err());
     }
 }

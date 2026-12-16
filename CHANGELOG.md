@@ -1,5 +1,30 @@
 # Do Code — Changelog
 
+## 16 December 2026 — continuation, turn rewind, and deterministic compaction at 75%
+
+- **`docode resume <id> --continue`.** A stored mission can now be continued in the agent loop instead of
+  only inspected: same mission id, same stored objective, same evidence namespace, and the persisted
+  message record is seeded as the opening transcript. The mission moves to `Running` through the state
+  machine's own edges (`Failed`/`Interrupted`/`NeedsReview`/`Ready` and friends are accepted; `Completed`,
+  `Cancelled` and `Verifying` are refused with the reason). It still requires `--live
+  --approve-context-sharing`, and `--allow-writes` is opt-in. Live: missing consent and missing mission
+  both exit non-zero with the exact reason (`tests/stage4_cli.rs`).
+- **`/rewind <turn>`.** `/rewind` now lists checkpoints as `turn 1`, `turn 2`, … in the order
+  `patches::checkpoints` already stores them, and `/rewind 2` resolves straight through
+  `patches::checkpoint_for_turn` to the same checkpoint id `/rewind <id>` accepts — no second index, no
+  second backup. Restore still goes through `patches::undo` and asks `y/N`.
+- **Live context % per turn and deterministic compaction at 75%.** The agent loop prints
+  `context: N% of the <window> token window` before every model request. When the prompt crosses 75% of
+  `model.context_window` and the transcript is longer than half the cap, the in-memory transcript is
+  compacted to the head, one elision marker and the newest turns, and `agent.context_compacted` is
+  appended to the audit log. No model call, no change to the persisted message record.
+- **The transcript cap is no longer a magic 64 KiB.** `ModelConfig::transcript_prompt_bytes()` derives it
+  from `model.context_window` (a quarter of the same 4-bytes-per-token estimate, clamped to 4 KiB..64 KiB),
+  so the default 128000-token window still gives 64 KiB and a smaller window shrinks the transcript.
+- **Dead code removed.** `ContextFile::relevance` was written and never read; it is gone (the score still
+  ranks files). `append_bounded` — test-only since the two-ended capture landed — is deleted; the
+  capture behaviour it described is pinned by the `capture_chunk`/`assemble_capture` tests.
+
 ## 16 December 2026 — the sandbox, the context pack, and the surface that was deleted
 
 - **A large output no longer loses its first error.** The containment driver kept only the newest

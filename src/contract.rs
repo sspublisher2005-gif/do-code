@@ -117,7 +117,6 @@ mod tests {
                     path: (*p).into(),
                     sha256: "x".into(),
                     content: "fn main() {}".into(),
-                    relevance: 1,
                     complete: true,
                 })
                 .collect(),

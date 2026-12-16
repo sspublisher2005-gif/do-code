@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-16T15:08:25.283857+00:00",
+  "generated_at_utc": "2026-12-16T16:25:54.577337+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 153,
+  "inventory_count": 154,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 32840,
-      "sha256": "7c8b88913de80b040a3d75b3f848cfc4481d302c74b74ddcb0587030d93f5e5c"
+      "bytes": 35065,
+      "sha256": "76274e449ee8021754b17ba66f4a50c4664e8a60f103e029775d27ad632d2295"
     },
     {
       "path": "CLAUDE.md",
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 23293,
-      "sha256": "368754db149d6676e3b6ae9f5834717f53c41f97832abba689a3991d20d9e5a3"
+      "bytes": 26846,
+      "sha256": "080f27af3b76d6609e12a9bcc92fb1d3a6d004bef521aaea4734f4b9cbb889de"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -567,8 +567,8 @@
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 75306,
-      "sha256": "f343bb342eb85ff41fb20dc5c88b5c4446c9c3a2a28b7167b00e9908234e3cdc"
+      "bytes": 84738,
+      "sha256": "d733aedb003587d6e8ba5bf27df5688d31aa83e7a2ce56d7baa3139e1159a5fb"
     },
     {
       "path": "src/audit.rs",
@@ -582,18 +582,18 @@
     },
     {
       "path": "src/config.rs",
-      "bytes": 30694,
-      "sha256": "f151e3fac315f3659a5ac0ffd325ecce3ebda831e27ba56b836f2a030549c216"
+      "bytes": 31091,
+      "sha256": "3c76c178f1984aa1330e93fd1625a3a45d49f18be0734729633e20002ed4cb7b"
     },
     {
       "path": "src/context.rs",
-      "bytes": 24208,
-      "sha256": "aedaa6176890b72a05dfb23d8b48f188de77c5a63104c566879373c6286707f5"
+      "bytes": 23952,
+      "sha256": "ca768aa410c17be8d9da136b928afdb4fc7b80d6d3f8358c394200a740624d75"
     },
     {
       "path": "src/contract.rs",
-      "bytes": 5636,
-      "sha256": "10bb7f3ef7e72e071f74ca3962883ceaddadf84f622b7c21cdce5508efe585d6"
+      "bytes": 5602,
+      "sha256": "71bc86c4763e00ff9d3b281df65f3bf747dd269ec9c203e73a0c870a8e546442"
     },
     {
       "path": "src/decision_arena.rs",
@@ -602,8 +602,8 @@
     },
     {
       "path": "src/dispatch.rs",
-      "bytes": 5180,
-      "sha256": "7ab6123d2119c57fd2b345b507c09074af3097d20e9fd3fb0efaec0426cfc3db"
+      "bytes": 5150,
+      "sha256": "8e554145a4c8c991a91b24ebe29f154427a6f001bc8b39477463ab8e8a11bf78"
     },
     {
       "path": "src/error.rs",
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 91262,
-      "sha256": "628db6c71f61fb3b6a8d60eb2d5f5f99be895eb9e190c66bd0f475e8ae1d682e"
+      "bytes": 94584,
+      "sha256": "3e8085e77b6e56c227876ee397a9880303c08e03f3d54ad7bf809dd26c01be15"
     },
     {
       "path": "src/memory.rs",
@@ -672,8 +672,8 @@
     },
     {
       "path": "src/patches.rs",
-      "bytes": 62604,
-      "sha256": "915e85922329d670ebbe343bca42db61c726ed02ee7bb68435501538a190bdb9"
+      "bytes": 65511,
+      "sha256": "b4c080ec0d46511c6e05622a416b3c799bb502a524029174fd85ccfc71a9ccf5"
     },
     {
       "path": "src/probe.rs",
@@ -692,8 +692,8 @@
     },
     {
       "path": "src/receipt.rs",
-      "bytes": 12926,
-      "sha256": "7a39864490b7dc6588a544e9570b8118288c9d2acff17e8cb62e4917c2e97aec"
+      "bytes": 13137,
+      "sha256": "6393d268afa241911c582bfcba6d340c09a5bb3a7dbc762e10e8838f62bb7a1f"
     },
     {
       "path": "src/redaction.rs",
@@ -712,13 +712,13 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 60454,
-      "sha256": "7a68abed71b3d3d711e7ca73ad87a562635ebd038e60f7d537ae2954d029edae"
+      "bytes": 59889,
+      "sha256": "dc14a546dd0ee64b993edde9f4755233783d73e6821e411a72c0f854027a5b45"
     },
     {
       "path": "src/session.rs",
-      "bytes": 13537,
-      "sha256": "05cfc1000624d247c852f4f72a9699c187c1c7c6333b81308731b94120e0c166"
+      "bytes": 14349,
+      "sha256": "292ee746c74524dfdb584d7c23c503d15d9a2c2f125429ac1e410ef6ff92f9f8"
     },
     {
       "path": "src/storage.rs",
@@ -752,8 +752,8 @@
     },
     {
       "path": "src/workflow.rs",
-      "bytes": 74900,
-      "sha256": "3a1490aa98bd4d5dcd02ff1405c4f5de947ac86055f01e166c11c3af8e8df8be"
+      "bytes": 74870,
+      "sha256": "980de1b9e1cd0b5b0363405d48e1b80e2d6770e17bd0aedf5b6bae4f0c30d4af"
     },
     {
       "path": "src/workspace.rs",
@@ -769,6 +769,11 @@
       "path": "tests/cli_smoke.rs",
       "bytes": 30515,
       "sha256": "4761e0145f344fad4e15462ab5e6b4b96fe5355b8e75232e88e1498dfc15b1f3"
+    },
+    {
+      "path": "tests/stage4_cli.rs",
+      "bytes": 3077,
+      "sha256": "be212e34912b969574bff5246998bf92cf05f1255d6aa43fd1365413f2ef89bb"
     }
   ]
 }

@@ -178,8 +178,12 @@ If any fails → do not publish. This is the honest version of "full".
 | C-002 | Unknown `/command` is an error, never a paid model call; `/help`, `/status`, `/rewind` work without `--live`; `/rewind` restores through `patches::undo` | HAVE | `session.rs:173-243`; live: `/compact` and `/rewinder` rejected, `/rewind` → `no mission yet`, exit 0 |
 | C-003 | Rename preview prints `path -> destination` | HAVE | `patches.rs:355-362` + unit test |
 | C-004 | `docode-cdx.json` (235 KB, regenerable) deleted from the tree | DELETED | `scripts/generate_sbom.py` regenerates it; no reference in any script or doc |
+| C-005 | `docode resume <id> --continue` re-enters the loop on the same mission, with the persisted message record as opening transcript | HAVE | `agent_loop.rs` `continue_mission`/`resumable_status`/`transcript_from_messages`; `main.rs` `Command::Resume`; unit tests + `tests/stage4_cli.rs` (missing consent / missing mission) |
+| C-006 | `/rewind <turn>` resolves to the existing `patches::checkpoints` order (`checkpoint_for_turn`), listing shows turn numbers | HAVE | `patches.rs` `checkpoint_for_turn` + test `rewind_turns_follow_the_existing_checkpoint_order`; `session.rs` /rewind handler; CLI test `session_rewind_turn_without_a_mission_says_so` |
+| C-007 | Transcript cap derived from `model.context_window`; live per-turn context %; deterministic compaction at 75% with audit entry | HAVE | `config.rs` `transcript_prompt_bytes`; `agent_loop.rs` `compact_transcript_for_window` + prompt loop; tests `compaction_triggers_only_at_seventy_five_percent`, `the_cap_never_splits_a_utf8_character` |
+| C-008 | Dead code removed: `ContextFile::relevance` field; test-only `append_bounded` helper | DELETED | `context.rs` struct; `sandbox.rs`; capture tests still pin head+tail behaviour |
 
-Known gap kept on purpose: `ContextFile.relevance` is still written and never read (`context.rs:49-53`), and the LSP/MCP/line-hash-edit/daemon items stay in their existing rows — none of them is claimed as done here.
+Known gap kept on purpose: the LSP/MCP/line-hash-edit/daemon items stay in their existing rows and the v0.8 table — none of them is claimed as done here.
 
 ### v0.8 — named, deferred, NOT built (2026-12-16)
 

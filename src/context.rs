@@ -44,11 +44,6 @@ pub struct ContextFile {
     pub path: String,
     pub sha256: String,
     pub content: String,
-    /// Ranking score from the last selection. Written by the selector and kept
-    /// on the record so a future caller can explain a choice; nothing reads it
-    /// back yet.
-    #[allow(dead_code)]
-    pub relevance: u32,
     pub complete: bool,
 }
 #[derive(Clone, Debug)]
@@ -318,7 +313,6 @@ pub fn build_context(
             path: entry.path,
             sha256: hash(&content.as_bytes()[..raw_len]),
             content: excerpt,
-            relevance: score,
             complete,
         });
     }

@@ -168,8 +168,26 @@ enum Command {
         #[arg(long)]
         binary: Option<PathBuf>,
     },
-    /// Inspect a saved mission's state and the next safe action.
-    Resume { mission_id: String },
+    /// Inspect a saved mission's state and the next safe action. With
+    /// --continue, re-enter the agent loop on the same mission instead.
+    Resume {
+        mission_id: String,
+        /// Continue the stored mission in a live agent loop instead of only
+        /// inspecting it. Requires --live --approve-context-sharing.
+        #[arg(long = "continue")]
+        continue_run: bool,
+        /// Explicitly allow a live model request for the continued mission.
+        #[arg(long)]
+        live: bool,
+        /// Allow the mission objective and selected repository context to be
+        /// shared with the configured provider.
+        #[arg(long)]
+        approve_context_sharing: bool,
+        /// Offer workspace.read/write/delete/rename and approve those
+        /// mutations for the continued run.
+        #[arg(long)]
+        allow_writes: bool,
+    },
     /// Restore a prior checkpoint only with explicit approval and conflict checks.
     Undo {
         mission_id: String,
@@ -1192,7 +1210,62 @@ async fn run(cli: Cli) -> Result<()> {
                 "  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\""
             );
         }
-        Command::Resume { mission_id } => {
+        Command::Resume {
+            mission_id,
+            continue_run,
+            live,
+            approve_context_sharing,
+            allow_writes,
+        } => {
+            if continue_run {
+                let outcome = agent_loop::continue_mission(
+                    &root,
+                    &mission_id,
+                    live,
+                    approve_context_sharing,
+                    allow_writes,
+                )
+                .await?;
+                let tier = crate::evidence::EvidenceTier::current();
+                if json {
+                    println!(
+                        "{}",
+                        json!({
+                            "mission": outcome.mission_id,
+                            "status": format!("{:?}", outcome.status),
+                            "model_requests": outcome.model_requests,
+                            "tools": outcome.tools_called,
+                            "patch_proposed": outcome.patch_preview.is_some(),
+                            "unverified": outcome.unverified,
+                            "tests_executed": outcome.tests_run,
+                            "tests_recorded": outcome.tests_recorded,
+                            "evidence_tier": tier.as_str(),
+                        })
+                    );
+                } else {
+                    println!(
+                        "Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}\nEvidence tier: {} ({})",
+                        outcome.mission_id,
+                        outcome.status,
+                        outcome.model_requests,
+                        if outcome.tools_called.is_empty() {
+                            "(none)".to_owned()
+                        } else {
+                            outcome.tools_called.join(", ")
+                        },
+                        tier.as_str(),
+                        tier.meaning()
+                    );
+                    if let Some(preview) = &outcome.patch_preview {
+                        println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
+                        println!(
+                            "Preview again: docode apply {0}\nTo approve writes after review: docode apply {0} --approve",
+                            outcome.mission_id
+                        );
+                    }
+                }
+                return Ok(());
+            }
             let store = mission_store::MissionStore::open(&root)?;
             // Recover from any crash/interruption first.
             let recovered = store.recover()?;
@@ -1216,7 +1289,8 @@ async fn run(cli: Cli) -> Result<()> {
                     println!("Evidence IDs: {}", mission.evidence_ids.join(", "));
                     println!("\nNext safe action: {action}");
                     println!(
-                        "\nResume is inspection-only: it does not repeat model calls or re-run commands automatically. Use 'docode run' for a new proposal or 'docode verify' to check evidence."
+                        "\nTo continue this mission in the agent loop: docode resume {} --continue --live --approve-context-sharing\nUse 'docode run' for a new proposal or 'docode verify' to check evidence.",
+                        mission.id
                     );
                 }
                 None => {

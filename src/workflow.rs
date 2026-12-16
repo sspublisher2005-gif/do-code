@@ -1792,7 +1792,6 @@ mod tests {
                 path: "app.py".into(),
                 sha256: sha256(original.as_bytes()),
                 content: original.into(),
-                relevance: 1,
                 complete: true,
             }],
             total_bytes: original.len(),

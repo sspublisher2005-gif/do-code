@@ -171,13 +171,12 @@ pub async fn run_with(
             continue;
         }
         if task == "/rewind" || task.starts_with("/rewind ") {
-            let rest = &task["/rewind".len()..];
+            let rest = task["/rewind".len()..].trim().to_owned();
             let Some(mission_id) = last_mission.clone() else {
                 ui.line("no mission yet");
                 continue;
             };
-            let checkpoint_id = rest.trim();
-            if checkpoint_id.is_empty() {
+            if rest.is_empty() {
                 match patches::checkpoints(&root, &mission_id) {
                     Ok(ids) if ids.is_empty() => ui.line(&format!(
                         "No checkpoint exists for mission {mission_id}: nothing was applied in this session."
@@ -186,16 +185,33 @@ pub async fn run_with(
                         ui.line(&format!(
                             "Checkpoints for mission {mission_id} (oldest first):"
                         ));
-                        for id in ids {
-                            ui.line(&format!("  {id}"));
+                        for (index, id) in ids.iter().enumerate() {
+                            ui.line(&format!("  turn {}  {id}", index + 1));
                         }
-                        ui.line("Restore one: /rewind <checkpoint-id>");
+                        ui.line("Restore one: /rewind <turn> or /rewind <checkpoint-id>");
                     }
                     Err(error) => ui.error(&format!("checkpoints unavailable: {error}")),
                 }
                 continue;
             }
-            match patches::checkpoint_preview(&root, &mission_id, checkpoint_id) {
+            // A plain number is a turn in the checkpoints already stored for
+            // this mission; anything else is treated as a checkpoint id.
+            let checkpoint_id = if rest.chars().all(|c| c.is_ascii_digit()) {
+                let Some(turn) = rest.parse::<usize>().ok() else {
+                    ui.error(&format!("rewind failed: invalid turn number {rest}"));
+                    continue;
+                };
+                match patches::checkpoint_for_turn(&root, &mission_id, turn) {
+                    Ok(id) => id,
+                    Err(error) => {
+                        ui.error(&format!("rewind failed: {error}"));
+                        continue;
+                    }
+                }
+            } else {
+                rest
+            };
+            match patches::checkpoint_preview(&root, &mission_id, &checkpoint_id) {
                 Ok(text) => ui.line(&text),
                 Err(error) => {
                     ui.error(&format!("rewind failed: {error}"));
@@ -215,7 +231,7 @@ pub async fn run_with(
                 continue;
             }
             // The same restore the `undo` subcommand runs: no model call.
-            match patches::undo(&root, &mission_id, Some(checkpoint_id), true) {
+            match patches::undo(&root, &mission_id, Some(&checkpoint_id), true) {
                 Ok(paths) => ui.line(&format!(
                     "Restored {} file(s): {}\n",
                     paths.len(),

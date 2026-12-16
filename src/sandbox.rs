@@ -103,23 +103,6 @@ fn executable_read_root(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     Some(directory.to_path_buf())
 }
 
-/// Append a chunk to a capture buffer, keeping at most `cap` bytes and always
-/// retaining the newest bytes. Superseded by [`capture_chunk`] in the driver;
-/// kept because it still documents the tail-window idiom its tests pin down.
-#[cfg(test)]
-fn append_bounded(captured: &mut Vec<u8>, chunk: &[u8], cap: usize) {
-    let chunk = if chunk.len() > cap {
-        &chunk[chunk.len() - cap..]
-    } else {
-        chunk
-    };
-    if captured.len() + chunk.len() > cap {
-        let drop = (captured.len() + chunk.len() - cap).min(captured.len());
-        captured.drain(..drop);
-    }
-    captured.extend_from_slice(chunk);
-}
-
 #[cfg(windows)]
 mod windows_impl {
     #![allow(dead_code)]
@@ -1330,7 +1313,7 @@ pub fn status_text() -> String {
 #[cfg(test)]
 mod capture_tests {
     use super::{
-        CAPTURE_HEAD_BYTES, CAPTURE_TAIL_BYTES, append_bounded, assemble_capture, capture_chunk,
+        CAPTURE_HEAD_BYTES, CAPTURE_TAIL_BYTES, assemble_capture, capture_chunk,
         executable_read_root,
     };
     use std::path::{Path, PathBuf};
@@ -1357,25 +1340,6 @@ mod capture_tests {
         assert_eq!(total as usize, streamed, "the byte count must be exact");
         let (captured, truncated) = assemble_capture(&head, &tail, total);
         (captured, truncated, streamed, head.len(), tail.len())
-    }
-
-    #[test]
-    fn keeps_the_newest_bytes_when_over_capacity() {
-        let mut buffer = Vec::new();
-        append_bounded(&mut buffer, b"abcdef", 4);
-        assert_eq!(buffer, b"cdef");
-        append_bounded(&mut buffer, b"ghij", 4);
-        assert_eq!(buffer, b"ghij");
-        append_bounded(&mut buffer, b"k", 4);
-        assert_eq!(buffer, b"hijk");
-    }
-
-    #[test]
-    fn keeps_everything_under_capacity() {
-        let mut buffer = Vec::new();
-        append_bounded(&mut buffer, b"ab", 4);
-        append_bounded(&mut buffer, b"cd", 4);
-        assert_eq!(buffer, b"abcd");
     }
 
     #[test]

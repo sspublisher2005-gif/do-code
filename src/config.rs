@@ -65,6 +65,17 @@ impl ModelConfig {
             .saturating_div(2)
             .clamp(1024, CEILING)
     }
+
+    /// Bytes of prior transcript one prompt may re-send: a quarter of the same
+    /// window estimate, never above today's 64 KiB ceiling and never below
+    /// 4 KiB.
+    pub fn transcript_prompt_bytes(&self) -> usize {
+        const CEILING: usize = 64 * 1024;
+        self.context_window
+            .saturating_mul(4)
+            .saturating_div(4)
+            .clamp(4096, CEILING)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
