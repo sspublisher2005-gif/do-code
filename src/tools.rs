@@ -25,15 +25,19 @@ pub const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
 /// Keep both ends of a long tool output. The first compiler error is usually the
 /// cause and the last lines are the summary; keeping only one end threw the
 /// other away, so a failing build could hide its own root cause from the model.
-fn clip_keeping_ends(root: &Path, name: &str, text: &str) -> String {
+/// `saved` names a log the caller already streamed, so nothing new is written.
+fn clip_keeping_ends(root: &Path, name: &str, text: &str, saved: Option<&str>) -> String {
     if text.len() <= MAX_TOOL_OUTPUT_BYTES {
         return text.to_owned();
     }
     let head_end = boundary_before(text, MAX_TOOL_OUTPUT_BYTES / 4);
     let tail_start = boundary_after(text, text.len() - (MAX_TOOL_OUTPUT_BYTES - head_end));
-    let saved = match save_full_output(root, name, text) {
+    let saved = match saved {
         Some(relative) => format!("; full output: {relative}"),
-        None => String::new(),
+        None => match save_full_output(root, name, text) {
+            Some(relative) => format!("; full output: {relative}"),
+            None => String::new(),
+        },
     };
     format!(
         "{}\n[... {} bytes elided{} ...]\n{}",
@@ -374,6 +378,7 @@ pub fn execute_with(
             started,
         );
     }
+    let mut saved_log: Option<String> = None;
     let result: Result<String> = match name {
         "workspace.list" => {
             let path = args["path"].as_str().unwrap_or(".");
@@ -475,6 +480,9 @@ pub fn execute_with(
             };
             match crate::sandbox::run_in_project(root, &argv, 300_000) {
                 Ok(outcome) => {
+                    // The driver streamed the untruncated output before the run
+                    // finished; point the elision marker at that log.
+                    saved_log = outcome.log.clone();
                     if !outcome.output.is_empty() {
                         Ok(format!("{}\n[receipt] {}", outcome.output, outcome.receipt))
                     } else {
@@ -490,7 +498,12 @@ pub fn execute_with(
     };
     match result {
         Ok(output) => {
-            let output = clip_keeping_ends(root, name, &redaction::redact(&output));
+            let output = clip_keeping_ends(
+                root,
+                name,
+                &redaction::redact(&output),
+                saved_log.as_deref(),
+            );
             let mut tool = ToolResult::ok(name, output, started);
             tool.bytes = tool.output.len();
             tool
@@ -849,7 +862,7 @@ mod tests {
         let mut text = String::from("error[E0308]: expected i32, found &str\n");
         text.push_str(&"note: middle of the log\n".repeat(4_000));
         text.push_str("error: could not compile `app`\n");
-        let clipped = clip_keeping_ends(dir.path(), "process.run", &text);
+        let clipped = clip_keeping_ends(dir.path(), "process.run", &text, None);
         assert!(
             clipped.len() < MAX_TOOL_OUTPUT_BYTES + 256,
             "{}",
@@ -875,7 +888,10 @@ mod tests {
     #[test]
     fn a_short_output_is_returned_untouched_and_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(clip_keeping_ends(dir.path(), "process.run", "ok\n"), "ok\n");
+        assert_eq!(
+            clip_keeping_ends(dir.path(), "process.run", "ok\n", None),
+            "ok\n"
+        );
         assert!(
             !dir.path().join(".docode").exists(),
             "a short output must not create a log file"
@@ -887,10 +903,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // Two bytes per character, so a naive byte cap lands mid-character.
         let text = "é".repeat(MAX_TOOL_OUTPUT_BYTES);
-        let clipped = clip_keeping_ends(dir.path(), "workspace.read", &text);
+        let clipped = clip_keeping_ends(dir.path(), "workspace.read", &text, None);
         assert!(
             !clipped.contains('\u{FFFD}'),
             "the cap split a multi-byte character"
+        );
+    }
+
+    #[test]
+    fn a_streamed_log_is_named_in_the_marker_and_not_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "first error\n".to_string() + &"middle\n".repeat(10_000) + "last verdict\n";
+        let path = ".docode/tool-output/process-abc.log";
+        let clipped = clip_keeping_ends(dir.path(), "process.run", &text, Some(path));
+        assert!(clipped.contains(path), "{}", clipped);
+        assert!(clipped.contains("first error"), "the head was dropped");
+        assert!(clipped.contains("last verdict"), "the tail was dropped");
+        assert!(
+            !dir.path().join(".docode").exists(),
+            "the caller streamed the log; it must not be written twice"
         );
     }
 

@@ -27,11 +27,86 @@ pub struct CommandOutcome {
     #[allow(dead_code)]
     pub output_sha256: String,
     pub receipt: String,
+    /// Relative path of the untruncated output log, when one was written.
+    #[allow(dead_code)]
+    pub log: Option<String>,
+}
+
+/// How much of the beginning of a child's output is kept verbatim.
+pub const CAPTURE_HEAD_BYTES: usize = 256 * 1024;
+/// How much of the end is kept verbatim.
+pub const CAPTURE_TAIL_BYTES: usize = 768 * 1024;
+
+/// Feed one chunk into the two-ended capture: the head fills first, then a
+/// sliding window keeps the newest bytes. The first error in a large log is
+/// usually the root cause and the last lines are the verdict; tail-only
+/// capture kept the verdict and threw the cause away.
+#[cfg(any(windows, test))]
+fn capture_chunk(head: &mut Vec<u8>, tail: &mut Vec<u8>, total: &mut u64, chunk: &[u8]) {
+    *total += chunk.len() as u64;
+    let mut rest = chunk;
+    if head.len() < CAPTURE_HEAD_BYTES {
+        let take = (CAPTURE_HEAD_BYTES - head.len()).min(rest.len());
+        head.extend_from_slice(&rest[..take]);
+        rest = &rest[take..];
+    }
+    if rest.is_empty() {
+        return;
+    }
+    if rest.len() >= CAPTURE_TAIL_BYTES {
+        tail.clear();
+        tail.extend_from_slice(&rest[rest.len() - CAPTURE_TAIL_BYTES..]);
+        return;
+    }
+    let overflow = (tail.len() + rest.len()).saturating_sub(CAPTURE_TAIL_BYTES);
+    if overflow > 0 {
+        tail.drain(..overflow);
+    }
+    tail.extend_from_slice(rest);
+}
+
+/// Join the kept ends. Nothing dropped means the exact bytes, no marker and no
+/// duplication; otherwise one ASCII line stands in for the dropped middle.
+/// Returns the bytes and whether anything was dropped.
+#[cfg(any(windows, test))]
+fn assemble_capture(head: &[u8], tail: &[u8], total: u64) -> (Vec<u8>, bool) {
+    let captured = head.len() + tail.len();
+    let mut bytes = Vec::with_capacity(captured + 32);
+    let total = usize::try_from(total).unwrap_or(usize::MAX);
+    if total <= captured {
+        bytes.extend_from_slice(head);
+        bytes.extend_from_slice(tail);
+        return (bytes, false);
+    }
+    let elided = total - captured;
+    bytes.extend_from_slice(head);
+    bytes.extend_from_slice(format!("\n[... {elided} bytes elided ...]\n").as_bytes());
+    bytes.extend_from_slice(tail);
+    (bytes, true)
+}
+
+/// The directory an executable needs on the read grant so the loader can find
+/// its runtime next to it (Python's DLLs sit beside `python.exe`). The bare
+/// user profile and a drive root are never granted: that would hand the child
+/// the whole machine and defeat the AppContainer.
+#[cfg(any(windows, test))]
+fn executable_read_root(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let directory = exe.parent()?;
+    // A drive root has no parent; granting it would expose the whole drive.
+    directory.parent()?;
+    if std::env::var_os("USERPROFILE")
+        .map(std::path::PathBuf::from)
+        .is_some_and(|home| home == directory)
+    {
+        return None;
+    }
+    Some(directory.to_path_buf())
 }
 
 /// Append a chunk to a capture buffer, keeping at most `cap` bytes and always
-/// retaining the newest bytes. Truncated output is useful only as a tail.
-#[cfg(any(windows, test))]
+/// retaining the newest bytes. Superseded by [`capture_chunk`] in the driver;
+/// kept because it still documents the tail-window idiom its tests pin down.
+#[cfg(test)]
 fn append_bounded(captured: &mut Vec<u8>, chunk: &[u8], cap: usize) {
     let chunk = if chunk.len() > cap {
         &chunk[chunk.len() - cap..]
@@ -464,7 +539,23 @@ mod windows_impl {
         let job = JobObject::create(limits)?;
         let home = crate::storage::ensure_project_home(root)?;
         let workspace_parent = home.join("sandbox");
+        // The untruncated stream lands on disk before the child starts: a capped
+        // capture alone cannot show the first error of a large log.
+        let log_directory = home.join("tool-output");
+        crate::storage::ensure_private_dir(&log_directory)?;
+        let log_name = format!("process-{}.log", uuid::Uuid::new_v4());
+        let log_file = std::fs::File::create(log_directory.join(&log_name)).ok();
+        let log_relative = log_file
+            .as_ref()
+            .map(|_| format!(".docode/tool-output/{log_name}"));
         let mut read_roots = vec![root.to_path_buf()];
+        let mut best_effort_read_roots: Vec<std::path::PathBuf> = Vec::new();
+        // The executable's own directory: an interpreter cannot start without
+        // the runtime that sits next to it (python.exe under %LOCALAPPDATA%
+        // failed with 0xC0000135 = STATUS_DLL_NOT_FOUND).
+        if let Some(directory) = executable_read_root(std::path::Path::new(&exe)) {
+            best_effort_read_roots.push(directory);
+        }
         // The toolchain is outside the project: without it `rustc`/`cargo`
         // cannot even start (rustup exits 183 when it cannot see its home),
         // which makes "run your test" impossible. Rustup holds toolchains and
@@ -494,16 +585,50 @@ mod windows_impl {
                 write_roots.push(git);
             }
         }
+        // A fresh checkout has no Cargo.lock, and `cargo test` must write one
+        // without making the project source writable.
+        // shortcut: NTFS has no per-file create right, so the root gets
+        // FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY only when it is a cargo project
+        // (new names can be created, existing files and subdirs stay read-only).
+        // Upgrade to a per-run scratch checkout when the driver gains one.
+        let mut write_files: Vec<std::path::PathBuf> = Vec::new();
+        let mut create_roots: Vec<std::path::PathBuf> = Vec::new();
+        if root.join("Cargo.toml").is_file() {
+            create_roots.push(root.to_path_buf());
+            let lockfile = root.join("Cargo.lock");
+            if lockfile.is_file() {
+                write_files.push(lockfile);
+            }
+        }
         let access = SandboxAccess {
             read_roots: &read_roots,
+            best_effort_read_roots: &best_effort_read_roots,
             write_roots: &write_roots,
+            write_files: &write_files,
+            create_roots: &create_roots,
             cwd: Some(root),
         };
         let (proc_handle, thread_handle, _pid, workspace, stdout_pipe) =
             spawn_suspended(&exe, &argv[1..], limits, &job, &workspace_parent, &access)?;
-        let wait = wait_for_completion(proc_handle, thread_handle, timeout_ms, &job, stdout_pipe);
+        let wait = wait_for_completion(
+            proc_handle,
+            thread_handle,
+            timeout_ms,
+            &job,
+            stdout_pipe,
+            log_file,
+        );
         let _ = std::fs::remove_dir_all(&workspace);
-        let (exit_code, timed_out, output) = wait?;
+        let (exit_code, timed_out, output, truncated) = wait?;
+        // What the model sees is redacted; the log must not become the one place
+        // a secret survives, so redact it once the stream has closed.
+        if log_relative.is_some() {
+            let path = log_directory.join(&log_name);
+            if let Ok(bytes) = std::fs::read(&path) {
+                let full = crate::redaction::redact(&String::from_utf8_lossy(&bytes));
+                let _ = std::fs::write(&path, full);
+            }
+        }
         let text = String::from_utf8_lossy(&output).into_owned();
         let redacted = crate::redaction::redact(&text);
         let output_sha256 = crate::storage::sha256(&output);
@@ -515,6 +640,8 @@ mod windows_impl {
             "timed_out": timed_out,
             "output_sha256": output_sha256,
             "output_bytes": output.len(),
+            "output_log": log_relative,
+            "output_truncated": truncated,
             "patch_hash": serde_json::Value::Null,
             "writable_roots": write_roots,
             "sandbox": "appcontainer-windows",
@@ -543,6 +670,7 @@ mod windows_impl {
             output: redacted,
             output_sha256,
             receipt,
+            log: log_relative,
         })
     }
     /// Create the private disposable workspace for one sandbox run: a fresh
@@ -729,8 +857,17 @@ mod windows_impl {
     pub struct SandboxAccess<'a> {
         /// Read + execute, recursive. The project source lives here.
         pub read_roots: &'a [std::path::PathBuf],
+        /// Read + execute, recursive, best effort. OS-protected directories
+        /// (`C:\Windows\system32`) refuse a DACL edit and already grant read to
+        /// application packages; a failed widening must not fail the run.
+        pub best_effort_read_roots: &'a [std::path::PathBuf],
         /// Read + write, recursive. Build output, dependency caches, temp.
         pub write_roots: &'a [std::path::PathBuf],
+        /// Read + write on single files. A lockfile cargo rewrites in place.
+        pub write_files: &'a [std::path::PathBuf],
+        /// Create-only, non-recursive: new names may appear (a fresh
+        /// `Cargo.lock`) while existing files and subdirectories stay read-only.
+        pub create_roots: &'a [std::path::PathBuf],
         /// Working directory; defaults to the private workspace.
         pub cwd: Option<&'a std::path::Path>,
     }
@@ -739,6 +876,8 @@ mod windows_impl {
     const READ_EXECUTE: u32 = 0x0012_00A9;
     /// `FILE_ALL_ACCESS`.
     const FULL_CONTROL: u32 = 0x001F_01FF;
+    /// `FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY`: create new entries only.
+    const CREATE_ONLY: u32 = 0x0000_0006;
 
     pub fn spawn_suspended(
         exe: &str,
@@ -855,11 +994,26 @@ mod windows_impl {
                     grant_container_access(sid, root, READ_EXECUTE, true)?;
                 }
             }
+            for root in access.best_effort_read_roots {
+                if root.exists() {
+                    let _ = grant_container_access(sid, root, READ_EXECUTE, true);
+                }
+            }
             for root in access.write_roots {
                 if !root.exists() {
                     std::fs::create_dir_all(root).map_err(|e| crate::error::io_error(root, e))?;
                 }
                 grant_container_access(sid, root, FULL_CONTROL, true)?;
+            }
+            for file in access.write_files {
+                if file.is_file() {
+                    grant_container_access(sid, file, FULL_CONTROL, false)?;
+                }
+            }
+            for root in access.create_roots {
+                if root.is_dir() {
+                    grant_container_access(sid, root, CREATE_ONLY, false)?;
+                }
             }
             Ok(())
         })();
@@ -971,24 +1125,29 @@ mod windows_impl {
     }
 
     /// Wait for a sandboxed process to complete, with timeout, capturing its
-    /// output. Returns (exit_code, timed_out, merged stdout+stderr bytes,
-    /// capped at 1 MiB). On timeout the WHOLE process tree is terminated via
-    /// the Job Object.
+    /// output. Returns (exit_code, timed_out, merged stdout+stderr bytes with
+    /// both ends kept, whether bytes were dropped in between). Every chunk is
+    /// also streamed verbatim to `log` when one is supplied, so nothing is lost
+    /// to the caps. On timeout the WHOLE process tree is terminated via the Job
+    /// Object.
     pub fn wait_for_completion(
         process_handle: HANDLE,
         thread_handle: HANDLE,
         timeout_ms: u32,
         job: &JobObject,
         stdout_pipe: HANDLE,
-    ) -> Result<(u32, bool, Vec<u8>)> {
+        mut log: Option<std::fs::File>,
+    ) -> Result<(u32, bool, Vec<u8>, bool)> {
+        use std::io::Write;
         const WAIT_TIMEOUT: u32 = 0x0000_0102;
-        const MAX_CAPTURE: usize = 1_048_576;
         // Drain the pipe on a helper thread while the child runs; a full
         // pipe would otherwise wedge the child.
         let stdout_addr = stdout_pipe as usize;
         let reader = std::thread::spawn(move || {
             let stdout_pipe = stdout_addr as HANDLE;
-            let mut captured = Vec::with_capacity(8_192);
+            let mut head = Vec::with_capacity(8_192);
+            let mut tail = Vec::new();
+            let mut total: u64 = 0;
             loop {
                 let mut chunk = [0u8; 8_192];
                 let mut read_bytes: u32 = 0;
@@ -1005,14 +1164,15 @@ mod windows_impl {
                     break;
                 }
                 let n = read_bytes as usize;
-                // Keep the LAST MAX_CAPTURE bytes: when output is truncated,
-                // the tail is what explains a failure, not the first megabyte.
-                append_bounded(&mut captured, &chunk[..n], MAX_CAPTURE);
+                capture_chunk(&mut head, &mut tail, &mut total, &chunk[..n]);
+                if let Some(file) = log.as_mut() {
+                    let _ = file.write_all(&chunk[..n]);
+                }
             }
             unsafe {
                 CloseHandle(stdout_pipe);
             }
-            captured
+            assemble_capture(&head, &tail, total)
         });
         let result = unsafe { WaitForSingleObject(process_handle, timeout_ms) };
         let timed_out = result == WAIT_TIMEOUT;
@@ -1048,8 +1208,8 @@ mod windows_impl {
             CloseHandle(thread_handle);
             CloseHandle(process_handle);
         }
-        let captured = reader.join().unwrap_or_default();
-        Ok((exit_code, timed_out, captured))
+        let (captured, truncated) = reader.join().unwrap_or_default();
+        Ok((exit_code, timed_out, captured, truncated))
     }
 
     #[cfg(test)]
@@ -1169,7 +1329,26 @@ pub fn status_text() -> String {
 // above it are cfg-stripped, which moved this module off the end.
 #[cfg(test)]
 mod capture_tests {
-    use super::append_bounded;
+    use super::{
+        CAPTURE_HEAD_BYTES, CAPTURE_TAIL_BYTES, append_bounded, assemble_capture, capture_chunk,
+        executable_read_root,
+    };
+    use std::path::{Path, PathBuf};
+
+    /// Stream `chunks` through the two-ended capture and report the capture
+    /// plus the numbers it must be checked against.
+    fn capture_ends(chunks: &[Vec<u8>]) -> (Vec<u8>, bool, usize, usize, usize) {
+        let mut head = Vec::new();
+        let mut tail = Vec::new();
+        let mut total = 0u64;
+        for chunk in chunks {
+            capture_chunk(&mut head, &mut tail, &mut total, chunk);
+        }
+        let streamed: usize = chunks.iter().map(Vec::len).sum();
+        assert_eq!(total as usize, streamed, "the byte count must be exact");
+        let (captured, truncated) = assemble_capture(&head, &tail, total);
+        (captured, truncated, streamed, head.len(), tail.len())
+    }
 
     #[test]
     fn keeps_the_newest_bytes_when_over_capacity() {
@@ -1188,5 +1367,84 @@ mod capture_tests {
         append_bounded(&mut buffer, b"ab", 4);
         append_bounded(&mut buffer, b"cd", 4);
         assert_eq!(buffer, b"abcd");
+    }
+
+    #[test]
+    fn under_the_caps_the_capture_is_the_exact_bytes() {
+        let first = b"FIRST_ROOT_CAUSE_123\n".to_vec();
+        let last = b"LAST_VERDICT_456\n".to_vec();
+        let (captured, truncated, streamed, head, tail) =
+            capture_ends(&[first.clone(), last.clone()]);
+        assert!(!truncated);
+        assert_eq!(head, streamed, "under the caps the head holds it all");
+        assert_eq!(tail, 0);
+        assert_eq!(captured.len(), streamed);
+        assert_eq!(&captured[..], [first, last].concat());
+    }
+
+    #[test]
+    fn over_the_caps_keeps_head_and_marker_and_tail() {
+        let first = b"FIRST_ROOT_CAUSE_123\n".to_vec();
+        let last = b"LAST_VERDICT_456\n".to_vec();
+        let filler = vec![b'x'; 8_192];
+        let mut chunks = vec![first.clone()];
+        let mut streamed = first.len();
+        while streamed < 3_500_000 {
+            chunks.push(filler.clone());
+            streamed += filler.len();
+        }
+        chunks.push(last.clone());
+        let (captured, truncated, total, head, tail) = capture_ends(&chunks);
+        assert!(truncated, "3.5 MB cannot fit in head + tail");
+        assert_eq!(head, CAPTURE_HEAD_BYTES);
+        assert_eq!(tail, CAPTURE_TAIL_BYTES);
+        assert!(captured.starts_with(&first), "the first error was dropped");
+        assert!(captured.ends_with(&last), "the verdict was dropped");
+        let marker = format!("\n[... {} bytes elided ...]\n", total - head - tail);
+        assert!(
+            captured
+                .windows(marker.len())
+                .any(|window| window == marker.as_bytes()),
+            "missing the exact marker {marker:?}"
+        );
+        assert_eq!(
+            captured.len(),
+            head + tail + marker.len(),
+            "head, marker and tail must be the whole capture"
+        );
+    }
+
+    #[test]
+    fn exactly_at_the_caps_has_no_marker_and_no_duplicate() {
+        let payload: Vec<u8> = (0..CAPTURE_HEAD_BYTES + CAPTURE_TAIL_BYTES)
+            .map(|i| b'a' + (i % 26) as u8)
+            .collect();
+        let chunks: Vec<Vec<u8>> = payload.chunks(7_919).map(|chunk| chunk.to_vec()).collect();
+        let (captured, truncated, total, head, tail) = capture_ends(&chunks);
+        assert!(!truncated);
+        assert_eq!(head + tail, total);
+        assert_eq!(captured, payload, "no marker and no duplicated bytes");
+    }
+
+    #[test]
+    fn never_grants_the_user_profile_or_a_drive_root() {
+        assert_eq!(
+            executable_read_root(Path::new(r"C:\python.exe")),
+            None,
+            "a drive root must never be granted"
+        );
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            let exe = Path::new(&home).join("python.exe");
+            assert_eq!(
+                executable_read_root(&exe),
+                None,
+                "the bare user profile must never be granted"
+            );
+        }
+        assert_eq!(
+            executable_read_root(Path::new(r"C:\Python312\python.exe")),
+            Some(PathBuf::from(r"C:\Python312")),
+            "the interpreter's own directory is the grant"
+        );
     }
 }
