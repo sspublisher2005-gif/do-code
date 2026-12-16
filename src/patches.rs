@@ -352,6 +352,18 @@ pub fn preview(patch: &ProposedPatch) -> String {
         patch.files.len()
     );
     for change in &patch.files {
+        if change.op == "rename" {
+            text.push_str(&format!(
+                "\nRename: {} -> {}\nReason: {}\n",
+                change.path,
+                change
+                    .new_path
+                    .as_deref()
+                    .unwrap_or("<destination missing>"),
+                change.reason
+            ));
+            continue;
+        }
         text.push_str(&format!(
             "\n--- {} ---\nReason: {}\nRequired current-file SHA-256 (apply fails if the file changed since this patch was proposed): {}\nNew content SHA-256 (what the file will hash to after apply): {}\nNew size: {} bytes\n",
             change.path,
@@ -839,17 +851,61 @@ pub fn apply(
     ))
 }
 
-pub fn undo(
+/// The checkpoint ids stored for a mission, oldest first. This is the same
+/// directory `undo` picks its latest checkpoint from.
+pub fn checkpoints(root: &Path, mission_id: &str) -> Result<Vec<String>> {
+    validate_uuid(mission_id)?;
+    let canonical_root = fs::canonicalize(root).map_err(|e| io_error(root, e))?;
+    let home = storage::ensure_project_home(&canonical_root)?;
+    let dir = home.join("checkpoints").join(mission_id);
+    let mut paths = match fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(std::result::Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect::<Vec<_>>(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(io_error(&dir, error)),
+    };
+    paths.sort_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
+    Ok(paths
+        .iter()
+        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect())
+}
+
+/// What `undo` would put back for one checkpoint, without touching a file.
+pub fn checkpoint_preview(root: &Path, mission_id: &str, checkpoint_id: &str) -> Result<String> {
+    let (_, envelope) = load_checkpoint(root, mission_id, Some(checkpoint_id))?;
+    let mut text = format!("Restoring checkpoint {checkpoint_id} for mission {mission_id} will:\n");
+    for item in &envelope.checkpoint.files {
+        match item.op.as_str() {
+            "create" => text.push_str(&format!(
+                "  delete {} (created by this mission)\n",
+                item.path
+            )),
+            "delete" => text.push_str(&format!("  recreate {}\n", item.path)),
+            "rename" => text.push_str(&format!(
+                "  move {} back to {}\n",
+                item.new_path.as_deref().unwrap_or("<destination missing>"),
+                item.path
+            )),
+            _ => text.push_str(&format!(
+                "  restore {} to its bytes before the mission\n",
+                item.path
+            )),
+        }
+    }
+    Ok(text)
+}
+
+/// Load and fully validate a mission's checkpoint. `None` picks the newest,
+/// exactly as the `undo` subcommand does.
+fn load_checkpoint(
     root: &Path,
     mission_id: &str,
     checkpoint_id: Option<&str>,
-    approved: bool,
-) -> Result<Vec<String>> {
-    if !approved {
-        return Err(DocodeError::Safety(
-            "rollback requires --approve; no files were modified.".into(),
-        ));
-    }
+) -> Result<(PathBuf, CheckpointEnvelope)> {
     validate_uuid(mission_id)?;
     let canonical_root = fs::canonicalize(root).map_err(|e| io_error(root, e))?;
     let home = storage::ensure_project_home(&canonical_root)?;
@@ -890,6 +946,21 @@ pub fn undo(
             "checkpoint checksum mismatch; no restore attempted.".into(),
         ));
     }
+    Ok((canonical_root, envelope))
+}
+
+pub fn undo(
+    root: &Path,
+    mission_id: &str,
+    checkpoint_id: Option<&str>,
+    approved: bool,
+) -> Result<Vec<String>> {
+    if !approved {
+        return Err(DocodeError::Safety(
+            "rollback requires --approve; no files were modified.".into(),
+        ));
+    }
+    let (canonical_root, envelope) = load_checkpoint(root, mission_id, checkpoint_id)?;
     let mut ready = Vec::new();
     for item in &envelope.checkpoint.files {
         match item.op.as_str() {
@@ -1480,6 +1551,79 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.path().join("tests/new_case.rs")).unwrap(),
             "fn loose() {}\n"
+        );
+    }
+
+    #[test]
+    fn preview_of_a_rename_names_the_destination() {
+        let patch = ProposedPatch {
+            schema_version: 1,
+            id: Uuid::new_v4().to_string(),
+            mission_id: Uuid::new_v4().to_string(),
+            created_at: "2026-12-16T00:00:00Z".into(),
+            summary: "Move the module".into(),
+            files: vec![ProposedFileChange {
+                path: "src/old_name.rs".into(),
+                expected_sha256: hash(b"fn old() {}\n"),
+                new_content: String::new(),
+                reason: "clearer name".into(),
+                op: "rename".into(),
+                new_path: Some("src/new_name.rs".into()),
+            }],
+        };
+        let text = preview(&patch);
+        assert!(
+            text.contains("Rename: src/old_name.rs -> src/new_name.rs"),
+            "the destination must be visible: {text}"
+        );
+    }
+
+    #[test]
+    fn rewind_lists_a_checkpoint_and_previews_what_it_restores() {
+        let root = tempdir().unwrap();
+        let mission_id = Uuid::new_v4().to_string();
+        let id = Uuid::new_v4().to_string();
+        let home = storage::ensure_project_home(root.path()).unwrap();
+        let checkpoint = Checkpoint {
+            schema_version: 1,
+            id: id.clone(),
+            mission_id: mission_id.clone(),
+            root: fs::canonicalize(root.path())
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            created_at: "2026-12-16T00:00:00Z".into(),
+            files: vec![CheckpointFile {
+                path: "src/old_name.rs".into(),
+                before_content: "fn old() {}\n".into(),
+                before_sha256: hash(b"fn old() {}\n"),
+                after_sha256: hash(b"fn old() {}\n"),
+                mode: 0o644,
+                op: "rename".into(),
+                new_path: Some("src/new_name.rs".into()),
+            }],
+        };
+        let envelope = CheckpointEnvelope {
+            store_version: 1,
+            sha256: hash(&serde_json::to_vec(&checkpoint).unwrap()),
+            checkpoint,
+        };
+        let dir = home.join("checkpoints").join(&mission_id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(format!("{id}.json")),
+            serde_json::to_vec(&envelope).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            checkpoints(root.path(), &mission_id).unwrap(),
+            vec![id.clone()]
+        );
+        let text = checkpoint_preview(root.path(), &mission_id, &id).unwrap();
+        assert!(
+            text.contains("move src/new_name.rs back to src/old_name.rs"),
+            "{text}"
         );
     }
 }

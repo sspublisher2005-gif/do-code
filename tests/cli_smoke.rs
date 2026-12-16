@@ -174,13 +174,41 @@ fn session_requires_consent_and_exits_on_quit() {
         .unwrap();
     assert!(init.status.success());
 
-    let refused = docode()
+    // A task must still refuse to send anything without the two consent flags.
+    // The banner and local commands are reachable without them, and the loop
+    // stays drivable over a pipe (that is what makes it testable at all).
+    let mut refused = docode()
         .args(["--root", root.path().to_str().unwrap(), "session"])
-        .output()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
-    assert!(!refused.status.success());
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(stderr.contains("--approve-context-sharing"), "{stderr}");
+    refused
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"add a feature\n/quit\n")
+        .unwrap();
+    let refused = refused.wait_with_output().unwrap();
+    assert!(
+        refused.status.success(),
+        "a refused task must not end the session: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    let refused_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        refused_text.contains("--approve-context-sharing"),
+        "{refused_text}"
+    );
+    assert!(
+        refused_text.contains("No prompt was sent"),
+        "{refused_text}"
+    );
 
     let mut child = docode()
         .args([
@@ -861,24 +889,4 @@ fn acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-/// A full-screen UI on a pipe would spray escape codes into a script's output.
-/// The refusal is the contract, and a real process is how it gets checked.
-#[test]
-fn tui_refuses_a_pipe_and_names_the_scriptable_alternative() {
-    let root = tempdir().unwrap();
-    let output = docode()
-        .args(["--root", root.path().to_str().unwrap(), "tui"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    assert!(!output.status.success(), "tui must refuse a pipe");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(text.contains("needs a real terminal"), "{text}");
-    assert!(text.contains("docode session"), "{text}");
 }

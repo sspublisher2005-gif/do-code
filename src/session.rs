@@ -9,7 +9,7 @@
 //! text, unchanged) and a real terminal (colour, theme command).
 use crate::{
     agent_loop,
-    error::{DocodeError, Result},
+    error::Result,
     localtest,
     mission::MissionStatus,
     patches, redaction,
@@ -23,6 +23,8 @@ const HELP: &str = "/help              show this help
 /status            where this mission stands, and the next step
 /test <command>    run that command here, keep its output as evidence, and say
                    whether it passed. No shell: /test cargo test --quiet
+/rewind            list this mission's checkpoints
+/rewind <id>       restore one checkpoint after y/N (same restore as docode undo)
 /theme dark        low-glare palette (default)
 /theme contrast    high-contrast palette
 /quit              leave the session (also /exit)
@@ -82,11 +84,6 @@ pub async fn run_with(
     unlock_tests: Option<&str>,
     ui: &mut Ui,
 ) -> Result<()> {
-    if !live || !approve_context_sharing {
-        return Err(DocodeError::Safety(
-            "session requires --live and --approve-context-sharing: each task sends its text and the selected repository files to the configured provider. No prompt was sent.\nRun: docode session --live --approve-context-sharing".into(),
-        ));
-    }
     let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
     ui.banner(
         crate::evidence::EvidenceTier::current(),
@@ -171,6 +168,76 @@ pub async fn run_with(
                 }
                 None => ui.line("Usage: /theme dark | /theme contrast"),
             }
+            continue;
+        }
+        if task == "/rewind" || task.starts_with("/rewind ") {
+            let rest = &task["/rewind".len()..];
+            let Some(mission_id) = last_mission.clone() else {
+                ui.line("no mission yet");
+                continue;
+            };
+            let checkpoint_id = rest.trim();
+            if checkpoint_id.is_empty() {
+                match patches::checkpoints(&root, &mission_id) {
+                    Ok(ids) if ids.is_empty() => ui.line(&format!(
+                        "No checkpoint exists for mission {mission_id}: nothing was applied in this session."
+                    )),
+                    Ok(ids) => {
+                        ui.line(&format!(
+                            "Checkpoints for mission {mission_id} (oldest first):"
+                        ));
+                        for id in ids {
+                            ui.line(&format!("  {id}"));
+                        }
+                        ui.line("Restore one: /rewind <checkpoint-id>");
+                    }
+                    Err(error) => ui.error(&format!("checkpoints unavailable: {error}")),
+                }
+                continue;
+            }
+            match patches::checkpoint_preview(&root, &mission_id, checkpoint_id) {
+                Ok(text) => ui.line(&text),
+                Err(error) => {
+                    ui.error(&format!("rewind failed: {error}"));
+                    continue;
+                }
+            }
+            ui.question("restore this checkpoint? [y/N] ")?;
+            let answer = match lines.next() {
+                Some(Ok(answer)) => answer,
+                Some(Err(error)) => {
+                    return Err(crate::error::io_error(Path::new("<stdin>"), error));
+                }
+                None => break,
+            };
+            if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                ui.line("Not restored.\n");
+                continue;
+            }
+            // The same restore the `undo` subcommand runs: no model call.
+            match patches::undo(&root, &mission_id, Some(checkpoint_id), true) {
+                Ok(paths) => ui.line(&format!(
+                    "Restored {} file(s): {}\n",
+                    paths.len(),
+                    paths.join(", ")
+                )),
+                Err(error) => ui.error(&format!("restore failed: {error}\n")),
+            }
+            continue;
+        }
+        if task.starts_with('/') {
+            let command = task.split_whitespace().next().unwrap_or(task);
+            ui.error(&format!(
+                "error: unknown command {command}. /help lists the commands."
+            ));
+            continue;
+        }
+        // Only a task that would contact the model needs consent: the banner and
+        // local commands above work without it.
+        if !live || !approve_context_sharing {
+            ui.error(
+                "error: a task needs --live and --approve-context-sharing: it sends its text and the selected repository files to the configured provider. No prompt was sent.\nRun: docode session --live --approve-context-sharing",
+            );
             continue;
         }
         // One line of liveness on a real terminal: a single task can take

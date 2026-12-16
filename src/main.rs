@@ -35,7 +35,6 @@ mod teams;
 mod testlock;
 mod tools;
 mod tui;
-mod tui_full;
 mod workflow;
 mod workspace;
 
@@ -112,8 +111,8 @@ enum Command {
     Agent(AgentArgs),
     /// Interactive line-mode session: one task per line, read the diff, apply with an explicit y.
     Session(SessionArgs),
-    /// Full-screen session: scrollable transcript, one key to apply a patch,
-    /// same evidence rules as `session`. Needs a real terminal.
+    /// Same loop and flags as `session`; kept so existing scripts keep working
+    /// on a pipe.
     Tui(SessionArgs),
     /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
     /// drive a mission. JSON-RPC only: diagnostics go to stderr.
@@ -855,27 +854,13 @@ async fn run(cli: Cli) -> Result<()> {
                 "IMPORTANT: no shell, tests, build, or browser commands were executed. This mission is not complete."
             );
         }
-        Command::Session(args) => {
+        Command::Session(args) | Command::Tui(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
             crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
             if let Some(reason) = &unlock_tests {
                 println!("Tests are unlocked for this session. Reason: {reason}");
             }
             tui::run(
-                &root,
-                args.live,
-                args.approve_context_sharing,
-                args.allow_unverified_proposal,
-                args.parallel,
-                args.allow_writes,
-                unlock_tests.as_deref(),
-            )
-            .await?;
-        }
-        Command::Tui(args) => {
-            let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
-            crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
-            tui_full::run(
                 &root,
                 args.live,
                 args.approve_context_sharing,

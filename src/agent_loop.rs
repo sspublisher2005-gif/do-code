@@ -205,30 +205,10 @@ fn agent_system(
     )
 }
 
-/// Where per-tool progress goes. A full-screen surface must not have raw
-/// `eprintln!` painted over it, so it installs a sink for the duration of a
-/// task. With no sink the line goes to stderr, exactly as before.
-pub type ProgressSink = Box<dyn Fn(&str) + Send + Sync>;
-
-static PROGRESS_SINK: std::sync::Mutex<Option<ProgressSink>> = std::sync::Mutex::new(None);
-
-pub fn set_progress_sink(sink: Option<ProgressSink>) {
-    let mut slot = PROGRESS_SINK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *slot = sink;
-}
-
-/// The sink runs while the slot is locked: it must not call
-/// `set_progress_sink` from inside itself.
+/// Per-tool progress goes to stderr: there is no full-screen surface left that
+/// would need it redirected.
 fn progress(line: &str) {
-    let slot = PROGRESS_SINK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    match slot.as_ref() {
-        Some(sink) => sink(line),
-        None => eprintln!("{line}"),
-    }
+    eprintln!("{line}");
 }
 
 pub struct AgentOutcome {
@@ -1459,23 +1439,6 @@ mod tests {
         let unlocked = agent_system(false, false, true, true);
         assert!(unlocked.contains("Tests are unlocked for this run"));
         assert!(!unlocked.contains("Tests are locked for this run"));
-    }
-
-    #[test]
-    fn progress_goes_to_the_installed_sink() {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let target = captured.clone();
-        set_progress_sink(Some(Box::new(move |line: &str| {
-            if let Ok(mut lines) = target.lock() {
-                lines.push(line.to_owned());
-            }
-        })));
-        progress("tool process.run: ok");
-        set_progress_sink(None);
-        assert_eq!(
-            captured.lock().unwrap().as_slice(),
-            ["tool process.run: ok".to_owned()]
-        );
     }
 
     #[test]
