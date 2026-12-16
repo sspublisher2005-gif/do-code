@@ -19,7 +19,6 @@ use std::{
 };
 
 const MAX_PATCH_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_CONTEXT_BYTES: usize = 96 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct WorkflowOutcome {
@@ -90,7 +89,7 @@ pub async fn plan(root: &Path, task: &str, live: bool, approved: bool) -> Result
         &root,
         task,
         20,
-        MAX_CONTEXT_BYTES,
+        loaded.config.model.context_pack_bytes(),
         loaded.config.limits.max_read_bytes,
     )?;
     let store = MissionStore::open(&root)?;
@@ -307,7 +306,7 @@ pub async fn run(
         &root,
         task,
         20,
-        MAX_CONTEXT_BYTES,
+        loaded.config.model.context_pack_bytes(),
         loaded.config.limits.max_read_bytes,
     )?;
     if !pack.files.iter().any(|f| f.complete) {

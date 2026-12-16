@@ -36,12 +36,10 @@ Each line is checkable.
    a parser or a test on this build. The result does not transfer to real repos: 16 of this repo's 35
    Rust files exceed one 4096-token model reply, and the fixtures never ask for a change across three
    or more files.
-4. **No MCP client, no LSP, no resume after compaction.** `docode tui` is a full-screen
-   surface: alternate screen, raw keys, scrollable transcript, one key to apply a patch after the
-   diff is on screen. It does not do what a mature TUI does — no mouse, no resizable panes, no
-   scrollback of a previous process, no session resume after compaction, and one character is one
-   column, so a line of wide CJK glyphs can overflow. It also paints nothing while a model turn is in
-   flight: the per-tool lines appear when the turn ends. `docode acp` speaks Agent Client Protocol v1
+4. **No MCP client, no LSP, no resume after compaction.** There is no full-screen surface: `docode tui`
+   is now the same line-mode loop as `docode session` (kept as an alias so scripts keep working), and the
+   alternate-screen implementation was deleted because it broke terminal copy and scrollback and refused a
+   pipe. Neither mode can resume a session after compaction. `docode acp` speaks Agent Client Protocol v1
    on stdio, so an editor can drive a mission; stdout
    carries protocol messages only. Not implemented in ACP v1: `session/load` (history replay),
    streaming `tool_call` updates (one text message per task instead), MCP servers from the client

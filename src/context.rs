@@ -13,10 +13,6 @@ use std::{
 
 const INDEX_VERSION: u8 = 1;
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
-// KNOWN GAP: reserved for the default task-context budget once context-pack assembly is wired
-// into the mission workflow; not yet read by any call site. See FEATURE_PARITY_LEDGER.md.
-#[allow(dead_code)]
-const DEFAULT_CONTEXT_BYTES: usize = 96 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IndexedFile {
@@ -48,7 +44,9 @@ pub struct ContextFile {
     pub path: String,
     pub sha256: String,
     pub content: String,
-    // KNOWN GAP: scoring/ranking not yet implemented; always set but never read back.
+    /// Ranking score from the last selection. Written by the selector and kept
+    /// on the record so a future caller can explain a choice; nothing reads it
+    /// back yet.
     #[allow(dead_code)]
     pub relevance: u32,
     pub complete: bool,
@@ -92,9 +90,14 @@ pub fn build_index(
             Ok(value) => value,
             Err(_) => continue,
         };
-        if crate::redaction::redact(&content) != content {
+        // A file that merely mentions a credential is indexed redacted instead
+        // of dropped: dropping it made the very file a task is about (a
+        // sandbox, a provider adapter) impossible to select. Headings and
+        // symbols are derived from the redacted text, so no value reaches the
+        // index; the hash binds the raw bytes so change detection stays exact.
+        let redacted = crate::redaction::redact(&content);
+        if redacted != content {
             skipped_secret_like += 1;
-            continue;
         }
         if total_bytes.saturating_add(content.len() as u64) > max_total_bytes {
             break;
@@ -105,8 +108,8 @@ pub fn build_index(
             size_bytes: content.len() as u64,
             sha256: hash(content.as_bytes()),
             language: language_for(&entry.path).to_owned(),
-            headings: extract_headings(&content, 12),
-            symbol_hints: extract_symbols(&content, 30),
+            headings: extract_headings(&redacted, 12),
+            symbol_hints: extract_symbols(&redacted, 30),
         });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
@@ -257,6 +260,11 @@ pub fn build_context(
                     score = score.saturating_add(2);
                 }
             }
+            if is_source_path(&item.path) {
+                // A source file that mentions the task is what the model can
+                // edit; prose that mentions it is documentation about the code.
+                score = score.saturating_add(10);
+            }
             if is_entrypoint(&item.path) {
                 score = score.saturating_add(1);
             }
@@ -284,23 +292,31 @@ pub fn build_context(
             Ok(value) => value,
             Err(_) => continue,
         };
-        if crate::redaction::redact(&content) != content {
-            continue;
-        }
+        // A file that merely mentions a credential is often exactly the file
+        // the task is about (src/sandbox.rs mentions tokens and was therefore
+        // never selectable). Redact the whole file first, then bind the hash to
+        // the raw bytes, so the model never sees a value and `apply` can still
+        // prove the file it read is the file it writes.
+        let redacted = crate::redaction::redact(&content);
         let remaining = max_bytes.saturating_sub(used);
         if remaining < 256 {
             break;
         }
-        let complete = content.len() <= remaining;
-        let excerpt = if complete {
-            content
+        let complete = redacted.len() <= remaining;
+        let raw_len = if complete {
+            content.len()
         } else {
-            truncate_utf8(&content, remaining)
+            truncate_utf8(&content, remaining).len()
+        };
+        let excerpt = if complete {
+            redacted
+        } else {
+            truncate_utf8(&redacted, remaining)
         };
         used += excerpt.len();
         files_out.push(ContextFile {
             path: entry.path,
-            sha256: hash(excerpt.as_bytes()),
+            sha256: hash(&content.as_bytes()[..raw_len]),
             content: excerpt,
             relevance: score,
             complete,
@@ -335,6 +351,13 @@ pub fn render_context(pack: &ContextPack) -> String {
         output.push_str("===== END FILE =====\n\n");
     }
     output
+}
+
+/// Share of the model's window the pack is estimated to fill. Four bytes per
+/// token is an ASCII estimate: this is a gauge, not a tokenizer count.
+pub fn pack_percent(pack_bytes: usize, window_tokens: usize) -> usize {
+    let window_bytes = window_tokens.saturating_mul(4).max(1);
+    (pack_bytes.saturating_mul(100) / window_bytes).min(100)
 }
 
 fn tokens(text: &str) -> BTreeSet<String> {
@@ -405,6 +428,16 @@ fn extract_symbols(text: &str, max: usize) -> Vec<String> {
         .map(|line| line.chars().take(180).collect())
         .collect()
 }
+fn is_source_path(path: &str) -> bool {
+    const SOURCE: &[&str] = &[
+        "rs", "py", "js", "mjs", "ts", "tsx", "jsx", "go", "java", "kt", "c", "h", "cc", "cpp",
+        "hpp", "cs", "rb", "php", "swift", "sh", "ps1", "sql", "lua", "gd", "vue", "svelte",
+    ];
+    path.rsplit_once('.')
+        .map(|(_, ext)| SOURCE.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+        .unwrap_or(false)
+}
+
 fn is_entrypoint(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
     p == "readme.md"
@@ -443,8 +476,18 @@ mod tests {
         )
         .unwrap();
         let index = build_index(dir.path(), 100, 20_000, 100_000).unwrap();
-        assert_eq!(index.files.len(), 1);
-        assert_eq!(index.skipped_secret_like, 1); // a non-sensitive file containing a secret-like assignment is skipped.
+        // A secret-like file is indexed redacted, not dropped: a file that
+        // mentions a credential can still be the file a task is about. The
+        // sensitive path itself (.env) is still never indexed.
+        assert_eq!(index.skipped_secret_like, 1);
+        assert!(!index.files.iter().any(|file| file.path == ".env"));
+        let settings = index
+            .files
+            .iter()
+            .find(|file| file.path == "settings.txt")
+            .expect("the redacted file is indexed");
+        let metadata = format!("{:?} {:?}", settings.headings, settings.symbol_hints);
+        assert!(!metadata.contains("sample-secret-do-not-export"));
         save_index(dir.path(), &index).unwrap();
         let loaded = load_index(dir.path()).unwrap();
         assert_eq!(
@@ -536,5 +579,64 @@ Never run destructive commands without approval.
         let pack = build_context(dir.path(), "fix main Rust function", 1, 16_000, 16_000).unwrap();
         assert_eq!(pack.files.len(), 1);
         assert_eq!(pack.files[0].path, "AGENTS.md");
+    }
+}
+
+#[cfg(test)]
+mod ranking_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn the_source_a_task_names_outranks_prose_about_it() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(
+            dir.path().join("src/sandbox.rs"),
+            "pub fn capture() { println!(\"head and tail\"); }\n",
+        )
+        .unwrap();
+        // Prose that repeats every task word is documentation about the code,
+        // not the code: with equal term matches the edit target must win.
+        fs::write(
+            dir.path().join("CHANGELOG.md"),
+            "# sandbox capture\n\nsandbox capture sandbox capture\n",
+        )
+        .unwrap();
+        let pack =
+            build_context(dir.path(), "fix the sandbox capture bug", 2, 64_000, 64_000).unwrap();
+        assert_eq!(pack.files[0].path, "src/sandbox.rs");
+    }
+
+    #[test]
+    fn the_pack_percent_is_a_gauge_not_a_claim() {
+        // 96 KiB against a 128k-token window at the documented 4 bytes/token.
+        assert_eq!(pack_percent(96 * 1024, 128_000), 19);
+        // Never reports more than a full window.
+        assert_eq!(pack_percent(10 * 1024 * 1024, 128_000), 100);
+        // A zero window cannot divide by zero.
+        assert_eq!(pack_percent(0, 0), 0);
+    }
+
+    #[test]
+    fn a_source_that_mentions_a_credential_is_included_redacted() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        let raw =
+            "// sandbox capture\nconst API_KEY: &str = \"api_key = sk-realsecretvalue123456\";\n";
+        fs::write(dir.path().join("src/sandbox.rs"), raw).unwrap();
+        let pack =
+            build_context(dir.path(), "fix the sandbox capture bug", 2, 64_000, 64_000).unwrap();
+        let file = pack
+            .files
+            .iter()
+            .find(|file| file.path == "src/sandbox.rs")
+            .expect("the file the task is about must be selectable");
+        // The value never reaches the prompt.
+        assert!(!file.content.contains("sk-realsecretvalue123456"));
+        assert!(file.content.contains("[REDACTED"));
+        // The hash still binds the bytes on disk, so apply can prove the file
+        // it read is the file it writes.
+        assert_eq!(file.sha256, hash(raw.as_bytes()));
     }
 }

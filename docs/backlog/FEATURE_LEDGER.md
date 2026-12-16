@@ -162,6 +162,25 @@ If any fails → do not publish. This is the honest version of "full".
 | H-010 | macOS sandbox | FUTURE | — | only after Linux qualifies |
 | H-011 | Enterprise SOC2/SSO/audit compliance | FUTURE | — | 12–18 months; validate 10 interviews first |
 
+## 2026-12-16 build — what changed, with evidence
+
+| ID | Change | Status | Evidence |
+|---|---|---|---|
+| A-011 | Sandbox capture keeps 256 KiB head + 768 KiB tail with one elision marker, and streams the untruncated, redacted log to `.docode/tool-output/process-<uuid>.log`; the receipt carries `output_log`/`output_truncated`; `sandbox exec` prints the same head+tail idiom and names the full log | HAVE | `sandbox.rs:36-108,541-666,1133-1205`; live: 3.15 MB log stdout has FIRST+LAST+`bytes elided`, saved log 3,148,976 B |
+| A-012 | Driver grants READ on the resolved executable's directory (best effort, never a drive root or bare `%USERPROFILE%`) and a create-only `Cargo.lock` right for cargo projects | HAVE | `sandbox.rs:93-108,552-605`; live: `python -c "print(1)"` exit 0, fresh `cargo test` exit 0 with `Cargo.lock` created |
+| A-013 | The evidence meaning clause no longer claims "no sandbox" when the AppContainer ran it | HAVE | `evidence.rs:340-342` |
+| B-011 | `workspace.write` then `final` no longer fails: proposals for paths the mission journal already wrote are dropped, and an empty proposal is accepted when the journal changed the tree | HAVE | `agent_loop.rs` `files_not_in_journal` + Final branch; unit test `a_journaled_path_is_not_proposed_again` |
+| B-012 | Context ranking: source extensions +10 so the edit target beats prose; a file that mentions a credential is indexed and packed redacted instead of dropped | HAVE | `context.rs:93-108,288-315`; live: `docode context "fix the sandbox capture bug"` selects `src/sandbox.rs` (was selectable never), pack has `[REDACTED`, no plain key, sha = disk sha |
+| B-013 | `model.context_window` (default 128000, validated 8000..2000000) derives the pack ceiling; the loop prints `context: N bytes, about P% of the window` | HAVE | `config.rs:45-70,200-215`; `context.rs` `pack_percent`; live banner `19% of the 128000 token window` |
+| B-014 | `--offline` refuses every remote endpoint for the run, whatever the config says | HAVE | `config.rs` `force_local_only`/`is_local_only`, `provider.rs:148,555`; live exit 1 "local-only mode (config or --offline)" |
+| B-015 | `--receipt` lists the mission's evidence receipts after `agent` | HAVE (compile + unit coverage only) | `main.rs` Agent arm; needs a live model run to observe |
+| C-001 | Full-screen alternate-buffer TUI deleted (−915 lines); `docode tui` is `docode session` and works on a pipe | DELETED (Rule 1) | `src/tui_full.rs` gone; live: piped `tui` exit 0 |
+| C-002 | Unknown `/command` is an error, never a paid model call; `/help`, `/status`, `/rewind` work without `--live`; `/rewind` restores through `patches::undo` | HAVE | `session.rs:173-243`; live: `/compact` and `/rewinder` rejected, `/rewind` → `no mission yet`, exit 0 |
+| C-003 | Rename preview prints `path -> destination` | HAVE | `patches.rs:355-362` + unit test |
+| C-004 | `docode-cdx.json` (235 KB, regenerable) deleted from the tree | DELETED | `scripts/generate_sbom.py` regenerates it; no reference in any script or doc |
+
+Known gap kept on purpose: `ContextFile.relevance` is still written and never read (`context.rs:49-53`), and the LSP/MCP/line-hash-edit/daemon items stay in their existing rows — none of them is claimed as done here.
+
 ## Rules for maintaining this ledger
 1. New idea → add a row with ID, status, target, evidence. Never start coding from chat alone.
 2. Status changes → append to `/docs/backlog/DECISION_LOG.md` with date and reason.

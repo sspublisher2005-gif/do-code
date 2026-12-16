@@ -338,7 +338,7 @@ impl EvidenceTier {
         match self {
             Self::SandboxQualified => "a qualified sandbox produced this evidence",
             Self::LocalUnsandboxed => {
-                "ran locally with no sandbox, so it proves nothing about isolation"
+                "ran without a qualified sandbox, so it proves nothing about isolation"
             }
             Self::None => "no test evidence exists",
         }

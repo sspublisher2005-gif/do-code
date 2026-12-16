@@ -26,7 +26,12 @@ pub const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
 /// cause and the last lines are the summary; keeping only one end threw the
 /// other away, so a failing build could hide its own root cause from the model.
 /// `saved` names a log the caller already streamed, so nothing new is written.
-fn clip_keeping_ends(root: &Path, name: &str, text: &str, saved: Option<&str>) -> String {
+pub(crate) fn clip_keeping_ends(
+    root: &Path,
+    name: &str,
+    text: &str,
+    saved: Option<&str>,
+) -> String {
     if text.len() <= MAX_TOOL_OUTPUT_BYTES {
         return text.to_owned();
     }

@@ -49,6 +49,22 @@ pub struct ModelConfig {
     pub api_key_env: String,
     pub max_output_tokens: usize,
     pub timeout_ms: u64,
+    /// Total context window in tokens, as the provider documents it.
+    pub context_window: usize,
+}
+
+impl ModelConfig {
+    /// Bytes the repository pack may use. Four bytes per token is the usual
+    /// ASCII estimate, and half the window is kept for the transcript, the
+    /// reply and the tool schemas. The ceiling keeps today's prompt size, so a
+    /// small window shrinks the pack and a large one changes nothing.
+    pub fn context_pack_bytes(&self) -> usize {
+        const CEILING: usize = 96 * 1024;
+        self.context_window
+            .saturating_mul(4)
+            .saturating_div(2)
+            .clamp(1024, CEILING)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -80,6 +96,7 @@ impl Default for ModelConfig {
             api_key_env: "OPENAI_API_KEY".into(),
             max_output_tokens: 4096,
             timeout_ms: 30_000,
+            context_window: 128_000,
         }
     }
 }
@@ -190,6 +207,11 @@ pub fn validate(config: &DocodeConfig) -> Result<()> {
             "model.timeout_ms must be between 1000 and 300000.".into(),
         ));
     }
+    if !(8_000..=2_000_000).contains(&config.model.context_window) {
+        return Err(DocodeError::Config(
+            "model.context_window must be between 8000 and 2000000 tokens.".into(),
+        ));
+    }
     if config.privacy.telemetry {
         return Err(DocodeError::Config(
             "telemetry is disabled by the Do Code product policy in this version.".into(),
@@ -284,6 +306,19 @@ pub fn is_loopback(url: &Url) -> bool {
         Some(host) => parse_ip_host(host).is_some_and(|ip| ip.is_loopback()),
         None => false,
     }
+}
+
+static FORCED_LOCAL_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--offline`: one process-wide switch a config file cannot undo. Every remote
+/// endpoint is refused; a loopback model still works.
+pub fn force_local_only() {
+    FORCED_LOCAL_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_local_only(config: &DocodeConfig) -> bool {
+    config.privacy.mode == "local-only"
+        || FORCED_LOCAL_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn initialize(root: &Path) -> Result<(bool, bool)> {

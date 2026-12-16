@@ -56,6 +56,13 @@ struct Cli {
     /// Supported by `agent` and `apply`.
     #[arg(long, global = true)]
     json: bool,
+    /// Refuse every remote endpoint for this run, whatever the config says.
+    /// A loopback model (Ollama, LM Studio) still works.
+    #[arg(long, global = true)]
+    offline: bool,
+    /// After `agent`, list the evidence receipts this mission recorded.
+    #[arg(long, global = true)]
+    receipt: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -625,6 +632,9 @@ async fn run(cli: Cli) -> Result<()> {
         _ => std::fs::canonicalize(&cli.root).map_err(|e| error::io_error(&cli.root, e))?,
     };
     let json = cli.json;
+    if cli.offline {
+        config::force_local_only();
+    }
     // A first-run user types `docode` and needs to know how to actually use
     // it. Printing the exact consent flags beats a clap "requires a
     // subcommand" error.
@@ -931,6 +941,24 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             );
             println!("Evidence tier: {} ({})", tier.as_str(), tier.meaning());
+            if cli.receipt {
+                match crate::evidence::list(&root, &outcome.mission_id) {
+                    Ok(manifests) if !manifests.is_empty() => {
+                        println!("\nEvidence receipts ({}):", manifests.len());
+                        for manifest in manifests {
+                            println!(
+                                "  {} {} verified={} tier={}",
+                                manifest.kind,
+                                manifest.id,
+                                manifest.verified,
+                                manifest.tier().as_str()
+                            );
+                        }
+                    }
+                    Ok(_) => println!("\nEvidence receipts: none"),
+                    Err(error) => println!("\nEvidence receipts: unreadable ({error})"),
+                }
+            }
             if let Some(preview) = &outcome.patch_preview {
                 if outcome.unverified {
                     println!("\nPATCH PROPOSAL (UNVERIFIED - no test was executed)\n{preview}");
@@ -1386,19 +1414,20 @@ async fn run(cli: Cli) -> Result<()> {
                         let argv = command.clone();
                         let outcome = sandbox::run_in_project(&root, &argv, timeout_ms)?;
                         if !outcome.output.is_empty() {
-                            let mut tail = outcome.output.as_str();
-                            if outcome.output.len() > 32 * 1024 {
-                                let start = outcome.output.len() - 32 * 1024;
-                                let mut idx = start;
-                                while idx < outcome.output.len()
-                                    && !outcome.output.is_char_boundary(idx)
-                                {
-                                    idx += 1;
-                                }
-                                tail = &outcome.output[idx..];
-                                println!("[output truncated at 32 KiB tail]");
-                            }
-                            println!("{tail}");
+                            // One truncation idiom CLI-wide: the capture already
+                            // keeps both ends of a 1 MiB window, and the display
+                            // clips that window's middle while naming the real
+                            // full log. A tail-only slice here threw the first
+                            // error away a second time.
+                            println!(
+                                "{}",
+                                tools::clip_keeping_ends(
+                                    &root,
+                                    "sandbox-exec",
+                                    &outcome.output,
+                                    outcome.log.as_deref()
+                                )
+                            );
                         }
                         println!("[receipt] {}", outcome.receipt);
                         println!(

@@ -1,5 +1,51 @@
 # Do Code — Changelog
 
+## 16 December 2026 — the sandbox, the context pack, and the surface that was deleted
+
+- **A large output no longer loses its first error.** The containment driver kept only the newest
+  1 MiB, so a 3.5 MB compiler log lost the `error[E0308]` that was its cause. It now keeps 256 KiB
+  of head and 768 KiB of tail with one ASCII `[... N bytes elided ...]` line between them, and
+  streams the whole (redacted) output to `.docode/tool-output/process-<uuid>.log` before the child
+  starts. The receipt gains `output_log` and `output_truncated`, and `docode sandbox exec` prints
+  the same head-and-tail idiom and names the full log instead of re-clipping it to a 32 KiB tail.
+  Live: a 3,148,976-byte log shows `FIRST_ROOT_CAUSE_123`, `LAST_VERDICT_456` and the elision
+  marker on stdout; the saved log is byte-complete.
+- **The driver can use the toolchain it is asked to run.** `python -c "print(1)"` used to die with
+  `0xC0000135` because the interpreter's own directory was not readable; a fresh checkout could not
+  write `Cargo.lock` (`os error 5`). The driver now grants read on the resolved executable's
+  directory — best effort, never a drive root and never the bare user profile — and a create-only
+  `Cargo.lock` right for cargo projects. Live: both exit 0, `Cargo.lock` created, no project source
+  made writable. The `Cargo.lock` grant is a documented `shortcut:` (NTFS has no per-file create
+  right).
+- **A file that mentions a credential can now be the file the task is about.** Context selection
+  dropped any file whose text matched a secret rule, so `src/sandbox.rs` — full of `token` and
+  `Authorization` handling — could never be selected for a task about `src/sandbox.rs`. The index and
+  the pack now redact such files and include them; the hash still binds the raw bytes, so `apply`
+  can prove the file it read is the file it writes. Live: `docode context "fix the sandbox capture
+  bug"` now selects `src/sandbox.rs`, the pack contains `[REDACTED`, no plaintext key, and the
+  recorded sha256 equals the file on disk. Source extensions also rank above prose now.
+- **`model.context_window` exists, and the loop shows what it spends.** Default 128000 tokens,
+  validated 8000..2000000; the pack ceiling is derived from it (still capped at today's 96 KiB, so a
+  small window shrinks the pack and a large one changes nothing). A live run prints
+  `context: 98304 bytes, about 19% of the 128000 token window`.
+- **`--offline` and `--receipt`.** `--offline` refuses every remote endpoint for the run whatever
+  the config says (a loopback model still works); live, a remote request is refused with exit 1 and
+  `No prompt was sent.` `--receipt` lists the evidence receipts after `agent` — implemented and
+  compile-checked, not yet observed with a real model.
+- **`workspace.write` then `final` no longer fails.** A proposal for a path the mission's mutation
+  journal already wrote is dropped (it is already applied, and the read-time hash no longer holds);
+  an empty proposal is accepted when the journal changed the tree. Previously the run died with
+  "changed since context collection" or "empty file list".
+- **The full-screen TUI is deleted (−915 lines).** It broke terminal copy and scrollback and refused
+  a pipe, and it needed a progress-sink global that existed only for it. `docode tui` is now the
+  same loop and flags as `docode session` and works on a pipe; unknown `/command` is an error
+  instead of a paid model call; `/help`, `/status` and the new `/rewind` work without `--live`;
+  `/rewind <id>` previews and restores through the same function as `docode undo`; a rename preview
+  finally shows `path -> destination`.
+- **The evidence clause is honest.** `LOCAL_UNSANDBOXED` now reads "ran without a qualified
+  sandbox", not "ran locally with no sandbox" — the AppContainer did run it; what is missing is a
+  qualification record, which is unchanged and still the first item that must be earned.
+
 ## 16 December 2026 — a short task says how short it is
 
 - **The task-length refusal now names the number you typed.** `docode tui` rendered, accepted input

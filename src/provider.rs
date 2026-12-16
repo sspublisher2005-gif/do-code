@@ -145,9 +145,10 @@ pub async fn test_model(
     if !approve_context_sharing {
         return Err(DocodeError::Safety("live model test blocked: both --live and --approve-context-sharing are required. No request was sent.".into()));
     }
-    if config.privacy.mode == "local-only" && !config::is_loopback(&parsed_url) {
+    if config::is_local_only(config) && !config::is_loopback(&parsed_url) {
         return Err(DocodeError::Safety(
-            "privacy.mode is local-only; remote endpoint is blocked. No request was sent.".into(),
+            "local-only mode (config or --offline); remote endpoint is blocked. No request was sent."
+                .into(),
         ));
     }
     let api_key = std::env::var(&config.model.api_key_env)
@@ -552,9 +553,9 @@ async fn generate_text_with_key(
         return Err(DocodeError::Safety("prompt appears to contain a credential. Remove it before a live request; no prompt was sent. Secret detection is heuristic.".into()));
     }
     let base = config::validate_base_url(&config.model.base_url)?;
-    if config.privacy.mode == "local-only" && !config::is_loopback(&base) {
+    if config::is_local_only(config) && !config::is_loopback(&base) {
         return Err(DocodeError::Safety(
-            "privacy.mode is local-only; remote model requests are blocked. No prompt was sent."
+            "local-only mode (config or --offline); remote model requests are blocked. No prompt was sent."
                 .into(),
         ));
     }

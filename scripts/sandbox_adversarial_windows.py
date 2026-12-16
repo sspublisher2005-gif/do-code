@@ -153,7 +153,7 @@ CASES = [
         "title": "output redaction and capture bounds",
         "probe": "log-01",
         "expected_exit": 0,
-        "must_contain": ["[REDACTED", "[output truncated at 32 KiB tail]", "LOG01-DONE"],
+        "must_contain": ["[REDACTED", "bytes elided", "LOG01-DONE"],
         "must_not_contain": ["sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4", "log01-secret-token-value"],
         "stdout_max_bytes": 200_000,
     },

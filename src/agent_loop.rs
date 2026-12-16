@@ -17,7 +17,6 @@ use crate::{
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const MAX_CONTEXT_BYTES: usize = 96 * 1024;
 const MAX_TURNS: usize = 24;
 /// Replies that carried no text at all get this many free same-route retries.
 /// Bounded so a provider that always returns empty cannot double the bill.
@@ -417,6 +416,24 @@ impl Drop for DepthGuard {
     }
 }
 
+/// Drop proposals for paths the mission's mutation journal already changed.
+/// Those writes are applied; proposing them again would be a second write and
+/// the context hash they were read at no longer matches.
+fn files_not_in_journal(
+    files: Vec<serde_json::Value>,
+    journaled: &std::collections::BTreeSet<String>,
+) -> Vec<serde_json::Value> {
+    files
+        .into_iter()
+        .filter(|file| {
+            file.get("path")
+                .and_then(|path| path.as_str())
+                .map(|path| !journaled.contains(path))
+                .unwrap_or(true)
+        })
+        .collect()
+}
+
 /// Strip optional markdown fences and parse the model's single JSON object.
 fn parse_model_turn(text: &str) -> ModelTurn {
     let trimmed = text.trim();
@@ -513,9 +530,15 @@ pub async fn agent_with(
         &root,
         task,
         12,
-        MAX_CONTEXT_BYTES,
+        loaded.config.model.context_pack_bytes(),
         loaded.config.limits.max_read_bytes,
     )?;
+    let pack_bytes: usize = pack.files.iter().map(|file| file.content.len()).sum();
+    eprintln!(
+        "context: {pack_bytes} bytes, about {}% of the {} token window",
+        context::pack_percent(pack_bytes, loaded.config.model.context_window),
+        loaded.config.model.context_window
+    );
     if !pack.files.iter().any(|file| file.complete) {
         return Err(DocodeError::Safety(
             "selected repository files were truncated by the context bound. Narrow the task or split it into smaller work so Do Code can propose safe full-file replacements. No model request was sent.".into(),
@@ -1117,10 +1140,36 @@ pub async fn agent_with(
                             continue;
                         }
                     };
+                    // The write tools may have already applied and journaled
+                    // changes in this mission. Those paths are done: proposing
+                    // them again would be a second write, and the context hash
+                    // they were read at no longer holds. Drop exactly those
+                    // entries; if nothing else remains, the journal is the
+                    // record of the implement step.
+                    let journaled: std::collections::BTreeSet<String> =
+                        crate::workspace::MutationJournal::for_mission(&root, &mission_id)
+                            .and_then(|journal| journal.read_all())
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|mutation| mutation.path)
+                            .collect();
+                    let files = files_not_in_journal(files, &journaled);
                     if files.is_empty() {
-                        return Err(DocodeError::Message(
-                            "agent proposed an empty file list; nothing was saved.".into(),
-                        ));
+                        if journaled.is_empty() {
+                            return Err(DocodeError::Message(
+                                "agent proposed an empty file list; nothing was saved.".into(),
+                            ));
+                        }
+                        store.update(&mission_id, |mission| {
+                            if let Some(step) =
+                                mission.steps.iter_mut().find(|s| s.kind == "implement")
+                            {
+                                step.status = StepStatus::Passed;
+                                step.finished_at = Some(storage::timestamp());
+                            }
+                            Ok(())
+                        })?;
+                        return Ok(LoopEnd::Reported { summary });
                     }
                     // Same gate as the coder path: derive the contract, then
                     // enforce per-operation rules on the proposed files.
@@ -1439,6 +1488,20 @@ mod tests {
         let unlocked = agent_system(false, false, true, true);
         assert!(unlocked.contains("Tests are unlocked for this run"));
         assert!(!unlocked.contains("Tests are locked for this run"));
+    }
+
+    #[test]
+    fn a_journaled_path_is_not_proposed_again() {
+        let journaled = std::collections::BTreeSet::from(["src/lib.rs".to_owned()]);
+        let files = vec![
+            serde_json::json!({"path": "src/lib.rs", "content": "fixed"}),
+            serde_json::json!({"path": "src/main.rs", "content": "other"}),
+            serde_json::json!({"content": "no path"}),
+        ];
+        let kept = files_not_in_journal(files, &journaled);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0]["path"], "src/main.rs");
+        assert_eq!(kept[1]["content"], "no path");
     }
 
     #[test]
