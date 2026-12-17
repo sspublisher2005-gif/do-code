@@ -35,6 +35,13 @@ pub fn is_test_path(relative: &str) -> bool {
         || TEST_FILE_MARKERS.iter().any(|marker| name.contains(marker))
 }
 
+/// Pure policy for the smart lock: a path that does not exist yet may be
+/// created in the default workspace mode; existing test files and strict mode
+/// always stay locked.
+pub fn new_test_file_permitted(exists_on_disk: bool, workspace_mode: bool) -> bool {
+    workspace_mode && !exists_on_disk
+}
+
 /// Validate the `--unlock-tests` value once, at the CLI edge.
 pub fn checked_reason(flag: Option<&str>) -> Result<Option<String>> {
     let Some(raw) = flag else {
@@ -61,6 +68,14 @@ pub fn require_mutable(root: &Path, target: &Path, reason: Option<&str>) -> Resu
     let root = canonical_or_self(root);
     let relative = workspace_relative(&root, target);
     if !is_test_path(&relative) {
+        return Ok(());
+    }
+    // Writing a brand-new test for new code is allowed in the default
+    // workspace mode; changing, renaming or deleting an existing test (and any
+    // test write in strict mode) still needs --unlock-tests <reason>.
+    if reason.is_none()
+        && new_test_file_permitted(target.exists(), crate::sandbox::workspace_exec_enabled())
+    {
         return Ok(());
     }
     let Some(reason) = reason else {
@@ -164,5 +179,27 @@ mod tests {
         );
         assert!(checked_reason(Some("   ")).is_err());
         assert!(checked_reason(Some(&"x".repeat(MAX_REASON_BYTES + 1))).is_err());
+    }
+
+    #[test]
+    fn creating_a_new_test_file_is_distinct_from_mutating_an_existing_one() {
+        let root = tempdir().unwrap();
+        let root = fs::canonicalize(root.path()).unwrap();
+        fs::create_dir_all(root.join("tests")).unwrap();
+        let existing = root.join("tests").join("existing.rs");
+        fs::write(&existing, "fn old() {}\n").unwrap();
+        let brand_new = root.join("tests").join("new_feature_test.rs");
+        // Without the workspace-allowlisted mode (library default / strict),
+        // even a new test file is locked.
+        assert!(require_mutable(&root, &brand_new, None).is_err());
+        // Pure policy: new file allowed only in workspace mode; an existing
+        // test file is never allowed without a reason.
+        assert!(new_test_file_permitted(false, true));
+        assert!(!new_test_file_permitted(true, true));
+        assert!(!new_test_file_permitted(false, false));
+        assert!(!new_test_file_permitted(true, false));
+        // The brand-new path does not exist on disk; an existing test does.
+        assert!(!brand_new.exists());
+        assert!(existing.exists());
     }
 }

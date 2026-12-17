@@ -21,6 +21,7 @@ use std::path::Path;
 
 const HELP: &str = "/help              show this help
 /status            where this mission stands, and the next step
+/diff              show the working-tree diff (git) or the last proposal's diff
 /test <command>    run that command here, keep its output as evidence, and say
                    whether it passed. No shell: /test cargo test --quiet
 /rewind            list this mission's checkpoints
@@ -167,6 +168,44 @@ pub async fn run_with(
                     ui.line(&format!("Theme: {}", theme.name()));
                 }
                 None => ui.line("Usage: /theme dark | /theme contrast"),
+            }
+            continue;
+        }
+        if task == "/diff" {
+            let mut printed = false;
+            if root.join(".git").exists()
+                && let Ok(output) = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&root)
+                    .args(["diff", "--no-color"])
+                    .output()
+            {
+                let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                if !text.is_empty() {
+                    ui.line(&ui.diff(&text));
+                    printed = true;
+                }
+            }
+            if !printed {
+                match &last_mission {
+                    Some(mission_id) => match patches::load_patch(&root, mission_id) {
+                        Ok(patch) => {
+                            let diff = redaction::safe_terminal(&redaction::redact(
+                                &patches::unified_diff(&root, &patch),
+                            ));
+                            if diff.trim().is_empty() {
+                                ui.line("No diff: the proposal matches the files on disk.");
+                            } else {
+                                ui.line("DIFF (unified)");
+                                ui.line(&ui.diff(diff.trim_end_matches('\n')));
+                            }
+                        }
+                        Err(error) => ui.error(&format!("diff unavailable: {error}")),
+                    },
+                    None => {
+                        ui.line("No changes to show (not a git repository and no mission yet).");
+                    }
+                }
             }
             continue;
         }

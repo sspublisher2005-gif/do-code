@@ -337,6 +337,36 @@ pub fn is_local_only(config: &DocodeConfig) -> bool {
         || FORCED_LOCAL_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Pick the project's standard test command from the files that are present.
+/// Pure filesystem check, no execution: Cargo.toml -> cargo test, a Python
+/// project with pytest config -> pytest, package.json with a non-empty "test"
+/// script -> npm test, go.mod -> go test ./... . Returns None when the project
+/// has no recognised test suite, so the prompt flow can report NOT_TESTED.
+pub fn detect_test_command(root: &Path) -> Option<Vec<String>> {
+    if root.join("Cargo.toml").is_file() {
+        return Some(vec!["cargo".into(), "test".into(), "--quiet".into()]);
+    }
+    if root.join("pyproject.toml").is_file() || root.join("pytest.ini").is_file() {
+        return Some(vec!["pytest".into(), "-q".into()]);
+    }
+    if let Ok(text) = fs::read_to_string(root.join("package.json"))
+        && let Ok(json) = serde_json::from_str::<serde_json::Value>(&text)
+    {
+        let has_test = json
+            .get("scripts")
+            .and_then(|scripts| scripts.get("test"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|script| !script.trim().is_empty());
+        if has_test {
+            return Some(vec!["npm".into(), "test".into(), "--silent".into()]);
+        }
+    }
+    if root.join("go.mod").is_file() {
+        return Some(vec!["go".into(), "test".into(), "./...".into()]);
+    }
+    None
+}
+
 pub fn initialize(root: &Path) -> Result<(bool, bool)> {
     let canonical_root = fs::canonicalize(root).map_err(|e| io_error(root, e))?;
     let home = canonical_root.join(".docode");
@@ -366,8 +396,15 @@ pub fn initialize(root: &Path) -> Result<(bool, bool)> {
         Err(e) => return Err(io_error(&home, e)),
     }
     let config_path = canonical_root.join("docode.config.toml");
-    let config_contents = toml::to_string_pretty(&DocodeConfig::default())
-        .map_err(|e| DocodeError::Config(e.to_string()))?;
+    // A recognised test runner is written into [tests].command on first init,
+    // so the prompt flow can run it without manual configuration. A project
+    // with no recognised runner keeps an empty list and is reported NOT_TESTED.
+    let mut default_config = DocodeConfig::default();
+    if let Some(command) = detect_test_command(&canonical_root) {
+        default_config.tests.command = command;
+    }
+    let config_contents =
+        toml::to_string_pretty(&default_config).map_err(|e| DocodeError::Config(e.to_string()))?;
     let config_created = create_file_exclusive(&config_path, config_contents.as_bytes(), 0o600)?;
     let memory_path = canonical_root.join("DOCODE.md");
     let memory_created = create_file_exclusive(&memory_path, DEFAULT_MEMORY.as_bytes(), 0o600)?;
@@ -834,5 +871,59 @@ mod tests {
         validate(&parsed).unwrap();
         assert_eq!(parsed.project.name, "test");
         assert!(!parsed.privacy.telemetry);
+    }
+
+    #[test]
+    fn test_command_auto_detection_covers_every_standard_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(detect_test_command(dir.path()), None);
+
+        fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"p\"\n").unwrap();
+        assert_eq!(
+            detect_test_command(dir.path()),
+            Some(vec!["cargo".into(), "test".into(), "--quiet".into()])
+        );
+        fs::remove_file(dir.path().join("Cargo.toml")).unwrap();
+
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[tool.pytest.ini_options]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            detect_test_command(dir.path()),
+            Some(vec!["pytest".into(), "-q".into()])
+        );
+        fs::remove_file(dir.path().join("pyproject.toml")).unwrap();
+        fs::write(dir.path().join("pytest.ini"), "[pytest]\n").unwrap();
+        assert_eq!(
+            detect_test_command(dir.path()),
+            Some(vec!["pytest".into(), "-q".into()])
+        );
+        fs::remove_file(dir.path().join("pytest.ini")).unwrap();
+
+        // package.json without a test script is NOT a test runner.
+        fs::write(
+            dir.path().join("package.json"),
+            "{\"scripts\":{\"build\":\"tsc\",\"test\":\"   \"}}\n",
+        )
+        .unwrap();
+        assert_eq!(detect_test_command(dir.path()), None);
+        fs::write(
+            dir.path().join("package.json"),
+            "{\"scripts\":{\"test\":\"jest\"}}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            detect_test_command(dir.path()),
+            Some(vec!["npm".into(), "test".into(), "--silent".into()])
+        );
+        fs::remove_file(dir.path().join("package.json")).unwrap();
+
+        fs::write(dir.path().join("go.mod"), "module example.com/p\n").unwrap();
+        assert_eq!(
+            detect_test_command(dir.path()),
+            Some(vec!["go".into(), "test".into(), "./...".into()])
+        );
     }
 }

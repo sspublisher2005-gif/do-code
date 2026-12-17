@@ -41,8 +41,7 @@ pub const CAPTURE_TAIL_BYTES: usize = 768 * 1024;
 /// sliding window keeps the newest bytes. The first error in a large log is
 /// usually the root cause and the last lines are the verdict; tail-only
 /// capture kept the verdict and threw the cause away.
-#[cfg(any(windows, test))]
-fn capture_chunk(head: &mut Vec<u8>, tail: &mut Vec<u8>, total: &mut u64, chunk: &[u8]) {
+pub fn capture_chunk(head: &mut Vec<u8>, tail: &mut Vec<u8>, total: &mut u64, chunk: &[u8]) {
     *total += chunk.len() as u64;
     let mut rest = chunk;
     if head.len() < CAPTURE_HEAD_BYTES {
@@ -68,7 +67,6 @@ fn capture_chunk(head: &mut Vec<u8>, tail: &mut Vec<u8>, total: &mut u64, chunk:
 /// Join the kept ends. Nothing dropped means the exact bytes, no marker and no
 /// duplication; otherwise one ASCII line stands in for the dropped middle.
 /// Returns the bytes and whether anything was dropped.
-#[cfg(any(windows, test))]
 fn assemble_capture(head: &[u8], tail: &[u8], total: u64) -> (Vec<u8>, bool) {
     let captured = head.len() + tail.len();
     let mut bytes = Vec::with_capacity(captured + 32);
@@ -495,7 +493,7 @@ mod windows_impl {
 
     /// Run a command inside the qualified sandbox with the project visible
     /// read-only (source, target/ writable), network denied, hard timeout.
-    pub fn run_in_project(
+    pub fn run_contained_in_project(
         root: &std::path::Path,
         argv: &[String],
         timeout_ms: u32,
@@ -632,6 +630,7 @@ mod windows_impl {
             "output_truncated": truncated,
             "patch_hash": serde_json::Value::Null,
             "writable_roots": write_roots,
+            "driver": "APPCONTAINER_WINDOWS",
             "sandbox": "appcontainer-windows",
             "timestamp": crate::storage::timestamp(),
         })
@@ -1258,15 +1257,31 @@ mod windows_impl {
 #[allow(unused_imports)]
 pub use windows_impl::*;
 
-#[cfg(not(windows))]
-pub fn run_in_project(
-    _root: &std::path::Path,
-    _argv: &[String],
-    _timeout_ms: u32,
-) -> crate::error::Result<CommandOutcome> {
-    Err(crate::error::DocodeError::Safety(
-        "process.run requires the Windows sandbox; not available on this platform.".into(),
-    ))
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Smooth default mode: commands run in the project with the allowlist
+/// environment (no AppContainer). Off in the library default; enabled by the
+/// CLI's default prompt/session entry or an explicit `--mode vibe`.
+static WORKSPACE_EXEC: AtomicBool = AtomicBool::new(false);
+/// `--sandbox` / `--mode strict`: force the OS containment driver and refuse
+/// workspace-allowlisted execution.
+static STRICT_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn enable_workspace_exec() {
+    if !STRICT_MODE.load(Ordering::SeqCst) {
+        WORKSPACE_EXEC.store(true, Ordering::SeqCst);
+    }
+}
+
+pub fn set_strict_mode(strict: bool) {
+    STRICT_MODE.store(strict, Ordering::SeqCst);
+    if strict {
+        WORKSPACE_EXEC.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn workspace_exec_enabled() -> bool {
+    WORKSPACE_EXEC.load(Ordering::SeqCst) && !STRICT_MODE.load(Ordering::SeqCst)
 }
 
 /// A qualified sandbox has passed the adversarial acceptance matrix on a
@@ -1288,15 +1303,276 @@ pub fn set_untested_exec_allowed(allowed: bool) {
 }
 
 /// True when a command may run at all. Qualification is the strong path; the
-/// opt-in path is containment that has not been adversarially vetted, so its
-/// results can never be marked sandbox-qualified evidence.
+/// opt-in path is containment that has not been adversarially vetted, and the
+/// workspace-allowlisted driver runs in the project with a scrubbed
+/// environment. Neither ever counts as sandbox-qualified evidence.
 pub fn exec_enabled() -> bool {
-    is_qualified() || UNTESTED_EXEC.load(std::sync::atomic::Ordering::SeqCst)
+    is_qualified() || UNTESTED_EXEC.load(Ordering::SeqCst) || workspace_exec_enabled()
+}
+
+/// Run one command: workspace-allowlisted in the smooth default mode, the OS
+/// containment driver under `--sandbox` / `--mode strict` (and the legacy
+/// explicit-pipeline default when neither flag is set).
+pub fn run_in_project(
+    root: &std::path::Path,
+    argv: &[String],
+    timeout_ms: u32,
+) -> crate::error::Result<CommandOutcome> {
+    if workspace_exec_enabled() {
+        run_captured_command(
+            root,
+            argv,
+            timeout_ms,
+            "WORKSPACE_ALLOWLISTED",
+            "workspace-allowlisted",
+        )
+    } else {
+        run_contained_in_project(root, argv, timeout_ms)
+    }
+}
+
+/// The default driver: start the command in the project directory with a
+/// scrubbed environment (only `ENV_ALLOWLIST` names, values that look like
+/// credentials skipped), capture both streams head+tail, stream the full log,
+/// and redact before returning.
+fn run_captured_command(
+    root: &std::path::Path,
+    argv: &[String],
+    timeout_ms: u32,
+    driver: &str,
+    sandbox_label: &str,
+) -> crate::error::Result<CommandOutcome> {
+    use crate::error::DocodeError;
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    if argv.is_empty() {
+        return Err(DocodeError::Message(
+            "process.run requires a non-empty argv".into(),
+        ));
+    }
+    let home = crate::storage::ensure_project_home(root)?;
+    let log_directory = home.join("tool-output");
+    crate::storage::ensure_private_dir(&log_directory)?;
+    let log_name = format!("process-{}.log", uuid::Uuid::new_v4());
+    let log_path = log_directory.join(&log_name);
+    let log_file = std::fs::File::create(&log_path).ok();
+    let log_relative = log_file
+        .as_ref()
+        .map(|_| format!(".docode/tool-output/{log_name}"));
+    let scratch = root.join(".docode").join("scratch");
+    let _ = crate::storage::ensure_private_dir(&scratch);
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]).current_dir(root).env_clear();
+    for key in ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            if value
+                .to_str()
+                .is_some_and(|text| crate::redaction::redact(text) != text)
+            {
+                continue;
+            }
+            command.env(key, value);
+        }
+    }
+    command
+        .env("TEMP", &scratch)
+        .env("TMP", &scratch)
+        .env("TMPDIR", &scratch)
+        .env("DOCODE_WORKSPACE", root);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| DocodeError::Message(format!("could not start '{}': {error}", argv[0])))?;
+    struct WorkspaceCapture {
+        head: Vec<u8>,
+        tail: Vec<u8>,
+        total: u64,
+    }
+    let capture = Arc::new(Mutex::new(WorkspaceCapture {
+        head: Vec::new(),
+        tail: Vec::new(),
+        total: 0,
+    }));
+    let log = Arc::new(Mutex::new(log_file));
+    let spawn_reader = |stream: Box<dyn Read + Send>,
+                        capture: Arc<Mutex<WorkspaceCapture>>,
+                        log: Arc<Mutex<Option<std::fs::File>>>| {
+        std::thread::spawn(move || {
+            let mut reader = stream;
+            let mut buffer = [0_u8; 8192];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let chunk = &buffer[..n];
+                        let mut state = capture.lock().unwrap_or_else(|e| e.into_inner());
+                        let state = &mut *state;
+                        capture_chunk(&mut state.head, &mut state.tail, &mut state.total, chunk);
+                        if let Some(file) = log.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                            let _ = file.write_all(chunk);
+                        }
+                    }
+                }
+            }
+        })
+    };
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| DocodeError::Message("process stdout pipe unavailable".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| DocodeError::Message("process stderr pipe unavailable".into()))?;
+    let out_thread = spawn_reader(Box::new(stdout), Arc::clone(&capture), Arc::clone(&log));
+    let err_thread = spawn_reader(Box::new(stderr), Arc::clone(&capture), Arc::clone(&log));
+    let started = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        if started.elapsed() >= Duration::from_millis(u64::from(timeout_ms.max(1))) {
+            let _ = child.kill();
+            let _ = child.wait();
+            timed_out = true;
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let _ = out_thread.join();
+    let _ = err_thread.join();
+    let (bytes, truncated, total) = {
+        let state = capture.lock().unwrap_or_else(|e| e.into_inner());
+        let (bytes, truncated) = assemble_capture(&state.head, &state.tail, state.total);
+        (bytes, truncated, state.total)
+    };
+    *log.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if log_relative.is_some()
+        && let Ok(raw) = std::fs::read(&log_path)
+    {
+        let full = crate::redaction::redact(&String::from_utf8_lossy(&raw));
+        let _ = std::fs::write(&log_path, full);
+    }
+    let exit_code = status.and_then(|s| s.code()).map(|c| c as u32).unwrap_or(1);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let redacted = crate::redaction::redact(&text);
+    let output_sha256 = crate::storage::sha256(&bytes);
+    let receipt = serde_json::json!({
+        "tool": "process.run",
+        "driver": driver,
+        "argv": argv,
+        "cwd": root.display().to_string(),
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "output_sha256": output_sha256,
+        "output_bytes": total,
+        "output_captured_bytes": bytes.len(),
+        "output_log": log_relative,
+        "output_truncated": truncated,
+        "patch_hash": serde_json::Value::Null,
+        "sandbox": sandbox_label,
+        "timestamp": crate::storage::timestamp(),
+    })
+    .to_string();
+    let _ = crate::audit::append(
+        root,
+        "process.run",
+        if exit_code == 0 && !timed_out {
+            "succeeded"
+        } else {
+            "failed"
+        },
+        std::collections::BTreeMap::from([
+            ("argv".into(), serde_json::json!(argv)),
+            ("exitCode".into(), serde_json::json!(exit_code)),
+            ("timedOut".into(), serde_json::json!(timed_out)),
+            ("outputSha256".into(), serde_json::json!(output_sha256)),
+            ("driver".into(), serde_json::json!(driver)),
+            ("receipt".into(), serde_json::json!(receipt)),
+        ]),
+    );
+    Ok(CommandOutcome {
+        exit_code,
+        timed_out,
+        output: redacted,
+        output_sha256,
+        receipt,
+        log: log_relative,
+    })
+}
+
+/// Strict mode on Linux/macOS: wrap the command in `bwrap` (Linux) or
+/// `sandbox-exec` (macOS) when present on PATH. Missing binaries fail closed;
+/// the default workspace-allowlisted driver is used when strict is not passed.
+#[cfg(not(windows))]
+fn run_contained_in_project(
+    root: &std::path::Path,
+    argv: &[String],
+    timeout_ms: u32,
+) -> crate::error::Result<CommandOutcome> {
+    use crate::error::DocodeError;
+    if argv.is_empty() {
+        return Err(DocodeError::Message(
+            "process.run requires a non-empty argv".into(),
+        ));
+    }
+    let root_text = root.display().to_string();
+    if cfg!(target_os = "linux") && crate::which_exe("bwrap").is_some() {
+        let mut wrapped: Vec<String> = vec![
+            "bwrap".into(),
+            "--ro-bind".into(),
+            "/".into(),
+            "/".into(),
+            "--dev".into(),
+            "/dev".into(),
+            "--proc".into(),
+            "/proc".into(),
+            "--bind".into(),
+            root_text.clone(),
+            root_text.clone(),
+            "--chdir".into(),
+            root_text,
+            "--unshare-net".into(),
+            "--die-with-parent".into(),
+            "--".into(),
+        ];
+        wrapped.extend(argv.iter().cloned());
+        return run_captured_command(root, &wrapped, timeout_ms, "BWRAP", "bwrap");
+    }
+    if cfg!(target_os = "macos") && crate::which_exe("sandbox-exec").is_some() {
+        let mut wrapped: Vec<String> = vec![
+            "sandbox-exec".into(),
+            "-p".into(),
+            "(version 1)(allow default)(deny network*)".into(),
+            "--".into(),
+        ];
+        wrapped.extend(argv.iter().cloned());
+        return run_captured_command(root, &wrapped, timeout_ms, "SANDBOX_EXEC", "sandbox-exec");
+    }
+    Err(DocodeError::Safety(
+        "strict mode: no OS sandbox binary found on this platform (need bwrap on Linux or macOS sandbox-exec); no command was run. Re-run without --sandbox / --mode strict to use the workspace-allowlisted driver.".into(),
+    ))
 }
 
 pub fn status_text() -> String {
     if is_qualified() {
         "Sandbox: available (qualified)".to_string()
+    } else if workspace_exec_enabled() {
+        "Sandbox: workspace-allowlisted driver active (commands run in the project directory with the allowlisted environment; no AppContainer). Pass --sandbox or --mode strict for OS containment.".to_string()
     } else if cfg!(windows) {
         let record = if crate::qualification::record_present() {
             "a qualification record was found but is incomplete, binary-bound check failed, or not all applicable cases passed"
@@ -1307,7 +1583,7 @@ pub fn status_text() -> String {
             "Sandbox: primitives implemented (AppContainer + Job Object + private workspace DACL + sanitized env + OS network deny), but NOT qualified — {record}. Agent tool execution (process.run) is off until qualification, except --allow-untested-sandbox, which lets the loop run only the declared [tests].command as LOCAL_UNSANDBOXED evidence. A human can still run one explicit command with `docode sandbox exec --approve -- <exe> [args...]`: the containment driver runs it, it is not qualified evidence, and no isolation claim is made. To unlock: let the sandbox matrix run on a disposable runner (.github/workflows/sandbox-matrix-windows.yml), download the docode-qualified-* artifact, and keep docode-qualification.json next to docode.exe."
         )
     } else {
-        "Sandbox: not implemented on this platform; arbitrary command execution is disabled.          Windows driver exists; Linux (Bubblewrap+Landlock+seccomp) and macOS (Seatbelt) are          designed but not implemented."
+        "Sandbox: strict OS containment is not available on this platform (Linux: bwrap, macOS: sandbox-exec). The default prompt/session mode uses the workspace-allowlisted driver: the command runs in the project directory with the allowlisted environment and is labelled LOCAL_UNSANDBOXED. Pass --sandbox / --mode strict to refuse execution without the OS sandbox."
             .to_string()
     }
 }
@@ -1406,23 +1682,84 @@ mod capture_tests {
 
     #[test]
     fn never_grants_the_user_profile_or_a_drive_root() {
-        assert_eq!(
-            executable_read_root(Path::new(r"C:\python.exe")),
-            None,
-            "a drive root must never be granted"
-        );
-        if let Some(home) = std::env::var_os("USERPROFILE") {
-            let exe = Path::new(&home).join("python.exe");
+        #[cfg(windows)]
+        {
             assert_eq!(
-                executable_read_root(&exe),
+                executable_read_root(Path::new(r"C:\python.exe")),
                 None,
-                "the bare user profile must never be granted"
+                "a drive root must never be granted"
+            );
+            if let Some(home) = std::env::var_os("USERPROFILE") {
+                let exe = Path::new(&home).join("python.exe");
+                assert_eq!(
+                    executable_read_root(&exe),
+                    None,
+                    "the bare user profile must never be granted"
+                );
+            }
+            assert_eq!(
+                executable_read_root(Path::new(r"C:\Python312\python.exe")),
+                Some(PathBuf::from(r"C:\Python312")),
+                "the interpreter's own directory is the grant"
             );
         }
-        assert_eq!(
-            executable_read_root(Path::new(r"C:\Python312\python.exe")),
-            Some(PathBuf::from(r"C:\Python312")),
-            "the interpreter's own directory is the grant"
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                executable_read_root(Path::new("/")),
+                None,
+                "a filesystem root must never be granted"
+            );
+            if let Some(home) = std::env::var_os("HOME") {
+                let exe = Path::new(&home).join("python3");
+                assert_eq!(
+                    executable_read_root(&exe),
+                    None,
+                    "the bare home directory must never be granted"
+                );
+            }
+            assert_eq!(
+                executable_read_root(Path::new("/usr/bin/python3")),
+                Some(PathBuf::from("/usr/bin")),
+                "the interpreter's own directory is the grant"
+            );
+        }
+    }
+
+    #[test]
+    fn workspace_allowlisted_driver_labels_receipt_and_captures_both_streams() {
+        let dir = tempfile::tempdir().unwrap();
+        let argv: Vec<String> = if cfg!(windows) {
+            ["cmd", "/c", "echo ALLOWLISTED_OK & echo ERR_LINE 1>&2"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        } else {
+            ["sh", "-c", "echo ALLOWLISTED_OK; echo ERR_LINE 1>&2"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        };
+        let outcome = super::run_captured_command(
+            dir.path(),
+            &argv,
+            10_000,
+            "WORKSPACE_ALLOWLISTED",
+            "workspace-allowlisted",
+        )
+        .unwrap();
+        assert_eq!(outcome.exit_code, 0);
+        assert!(
+            outcome.output.contains("ALLOWLISTED_OK"),
+            "{}",
+            outcome.output
         );
+        assert!(outcome.output.contains("ERR_LINE"), "{}", outcome.output);
+        assert!(
+            outcome.receipt.contains("WORKSPACE_ALLOWLISTED"),
+            "{}",
+            outcome.receipt
+        );
+        assert!(outcome.log.is_some());
     }
 }

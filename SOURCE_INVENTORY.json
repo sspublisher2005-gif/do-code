@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-16T18:37:25.252964+00:00",
+  "generated_at_utc": "2026-12-17T05:40:24.829903+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 156,
+  "inventory_count": 157,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 37134,
-      "sha256": "3713ef17c9a94a7ce8fcf6676939a889f2652201a23d6552fb24e16de202e591"
+      "bytes": 40394,
+      "sha256": "0215512b50d84c366a0c3c842a40da1fefb908d70c7d7fc663cecb5e8af80cbf"
     },
     {
       "path": "CLAUDE.md",
@@ -68,7 +68,7 @@
     {
       "path": "Cargo.lock",
       "bytes": 49711,
-      "sha256": "928a84633e34100ae3e53cc588a763202ef5d19635c005bb8719947be0c78251"
+      "sha256": "0930fa1a7cdf8950757b7f3ea39f95c7fdd53ab03ab16e313dad70346f4b3162"
     },
     {
       "path": "Cargo.toml",
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 28195,
-      "sha256": "8cae4db9dd792dea385e7927ddf0dabb10a4ca3fc4e8789bff36b66ccbf4b163"
+      "bytes": 30041,
+      "sha256": "16c269ed18feeddc498617662adad00b4faa30a74a683e3ad63a57622b98e981"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -582,8 +582,8 @@
     },
     {
       "path": "src/config.rs",
-      "bytes": 31379,
-      "sha256": "d3d8cd68c2df7d1308b117fb3c1f4ea7efc3c32159a6b8010074c503babe29ac"
+      "bytes": 35092,
+      "sha256": "30a9f4b0a8fa0cf047f83845dce9d5fffa1891d492224c04c66814be1a46a676"
     },
     {
       "path": "src/context.rs",
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 99778,
-      "sha256": "3a1c789dd2cdea38c5cc5c5807712d8e29830b1eb6241e97e0ccb41bc44d2587"
+      "bytes": 106513,
+      "sha256": "a247b6750c90090f0e3facecda07da27ec59f9d1bb6f62b23afe8803d861d4c0"
     },
     {
       "path": "src/mcp.rs",
@@ -717,13 +717,13 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 59955,
-      "sha256": "2b4cd1cc5ccc39ef0bac49dae14fb816cba786ddaf014c1c5e03a551038c2452"
+      "bytes": 72610,
+      "sha256": "af6ac394f512389ad2c128fa66eb2f04f665e34efcae14ba4617ef14a834119c"
     },
     {
       "path": "src/session.rs",
-      "bytes": 14693,
-      "sha256": "95835e0c54909046a7882a1417b00b7dd852f2421177993a462d66a2f34d1bc7"
+      "bytes": 16428,
+      "sha256": "301ca91cabe664b0fe53e173e503bbcade5906c79b3b745cc21b236841cf702e"
     },
     {
       "path": "src/storage.rs",
@@ -742,13 +742,13 @@
     },
     {
       "path": "src/testlock.rs",
-      "bytes": 6227,
-      "sha256": "17936cf52556c2d6f094b36c4277eb7b5b28f9428599a3c5fb75b962fbccf012"
+      "bytes": 8044,
+      "sha256": "9642c7e969e93def0023a62a03e284681aa3541242011b25f12d6e439037e03c"
     },
     {
       "path": "src/tools.rs",
-      "bytes": 67903,
-      "sha256": "c8979587217eacc4223c257ed2ca15f7149320c823263582b5fe25b7e67681e9"
+      "bytes": 68123,
+      "sha256": "839d4aba9ee003ae5a24d1efc8a36b1eb7d6334621ff692ab0341eed7b103f1c"
     },
     {
       "path": "src/tui.rs",
@@ -774,6 +774,11 @@
       "path": "tests/cli_smoke.rs",
       "bytes": 30515,
       "sha256": "4761e0145f344fad4e15462ab5e6b4b96fe5355b8e75232e88e1498dfc15b1f3"
+    },
+    {
+      "path": "tests/default_flow_cli.rs",
+      "bytes": 13375,
+      "sha256": "de3fc598da04e351c10ad185a4d346bb859a17f457438185281a2f2275d4f179"
     },
     {
       "path": "tests/ergonomics_cli.rs",

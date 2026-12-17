@@ -1,5 +1,43 @@
 # Do Code — Changelog
 
+## 17 December 2026 — single-step prompt flow, smart tests lock, workspace-allowlisted default
+
+- **One command, one confirmation.** `docode "<task>"` (default mode) now runs the whole loop:
+  auto-initializes local config if missing, runs the agent (proposal allowed without a test so a
+  clean install never dead-ends), prints a unified diff, asks `Apply changes? [y/N]` once (or
+  auto-applies with `--yes`), runs the auto-detected test command, records the test as a
+  `LOCAL_UNSANDBOXED` test_log and prints the final badge: `Status: VERIFIED` when tests pass,
+  `Status: NOT_TESTED (no test runner configured)` when the project has no recognised suite, and
+  `Status: FAILED` (exit 1) when the configured tests fail. `--mode strict` / `--sandbox` keeps the
+  explicit `apply -> verify -> complete` pipeline and never auto-applies.
+- **Test runner auto-detection.** `docode init` and the prompt flow detect `Cargo.toml` →
+  `cargo test --quiet`, `pyproject.toml`/`pytest.ini` → `pytest -q`, `package.json` with a non-empty
+  `"test"` script → `npm test --silent`, `go.mod` → `go test ./...`; an explicit `[tests].command`
+  always wins.
+- **Smart `tests/` lock.** In the default workspace mode an agent may create a brand-new test file
+  (e.g. `tests/new_feature_test.rs`); modifying, renaming or deleting an existing test file and any
+  test write under `--sandbox` / `--mode strict` still requires `--unlock-tests <reason>` and is
+  audited. `conftest.py` and other existing test configs stay locked.
+- **Workspace-allowlisted default driver (`Driver: WORKSPACE_ALLOWLISTED`).** In the default prompt
+  and session flow, `process.run` executes in the project directory with a scrubbed environment
+  (only `sandbox::ENV_ALLOWLIST`, credential-looking values skipped), captured head+tail with the
+  full redacted log, and receipts labelled `"driver":"WORKSPACE_ALLOWLISTED"`,
+  `"sandbox":"workspace-allowlisted"`. No network denial, no AppContainer — so `cargo`, `npm`,
+  `pip`, `git`, `pytest` and localhost services work without `Access is denied`. `--sandbox` /
+  `--mode strict` forces the full Windows AppContainer (zero capabilities, DACL, Job Object) and on
+  Linux/macOS wraps commands with `bwrap` / `sandbox-exec` when present, failing closed when
+  neither exists. The explicit `agent` / `run` / `plan` pipeline keeps the legacy fail-closed
+  default unless `--mode vibe` / `default` / `pro` is passed, so existing `tests/` contracts hold.
+- **`/diff` in the session.** Prints `git diff` when inside a git repo, otherwise the last
+  proposal's unified diff via `patches::unified_diff` (coloured on a TTY, plain on a pipe).
+- **CI and dependency audit fixes.** `serde_json` 1.0.154 → 1.0.157 and `url` 2.5.8 → 2.5.9
+  (clears RUSTSEC-2026-0659, -0649, -0650, -0592); the Windows-path capture test is now `cfg`-gated
+  with Unix assertions; the `CAPTURE_*` constants are platform-neutral; the parallel-batch test
+  takes the same `GATE_LOCK` as the exec opt-in test (fixes the Windows CI race).
+- **Still not done from the same request:** MCP tools inside the agent loop, `line:hash` anchor
+  edits in `patches.rs`, and the `crossterm` inline `/`,`@` menus / collapsible tool cards. They are
+  recorded as open, not as shipped.
+
 ## 17 December 2026 — zero-friction entry, XML tool fallback, read anchors, MCP client
 
 - **`docode` and `docode "<task>"` work out of the box.** Bare `docode` prints a four-line start

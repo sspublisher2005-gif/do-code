@@ -1144,6 +1144,9 @@ mod tests {
 
     #[test]
     fn parallel_batch_does_not_run_process_calls_concurrently() {
+        // The opt-in test flips the process-global exec flag under GATE_LOCK;
+        // take the same lock so this test never sees that window.
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // process.run is policy-denied on an unqualified build; the point of
         // this test is that a mixed batch takes the serial path and never
         // spawns a process on another thread.

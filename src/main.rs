@@ -64,6 +64,15 @@ struct Cli {
     /// After `agent`, list the evidence receipts this mission recorded.
     #[arg(long, global = true)]
     receipt: bool,
+    /// Mode: default/vibe/pro run commands with the workspace-allowlisted driver; strict forces the OS containment sandbox (same as --sandbox).
+    #[arg(long, global = true, value_name = "MODE")]
+    mode: Option<String>,
+    /// Force the full containment sandbox (zero-network AppContainer on Windows; bwrap/sandbox-exec on Linux/macOS).
+    #[arg(long, global = true)]
+    sandbox: bool,
+    /// Accept the proposed change without asking in the single-step prompt flow, and allow it on a non-terminal stdin.
+    #[arg(long, global = true)]
+    yes: bool,
     /// Zero-friction shorthand: `docode "fix the failing test"` asks for
     /// consent in a terminal and runs the agent. Subcommands still work.
     #[arg(value_name = "PROMPT")]
@@ -672,13 +681,24 @@ async fn main() {
 /// pipe it points at the explicit `docode agent … --live
 /// --approve-context-sharing` form. A missing docode.config.toml is created
 /// locally first (no network).
-async fn run_prompt_shorthand(root: &std::path::Path, prompt: &str, json: bool) -> Result<()> {
+async fn run_prompt_shorthand(
+    root: &std::path::Path,
+    prompt: &str,
+    json: bool,
+    yes: bool,
+    strict: bool,
+) -> Result<()> {
     use std::io::{IsTerminal, Write};
     let prompt = prompt.trim();
     if prompt.is_empty() {
         return Err(DocodeError::Message(
             "empty task; usage: docode \"<task>\"".into(),
         ));
+    }
+    if strict {
+        crate::sandbox::set_strict_mode(true);
+    } else {
+        crate::sandbox::enable_workspace_exec();
     }
     if !root.join("docode.config.toml").exists() {
         let (config_created, memory_created) = config::initialize(root)?;
@@ -693,61 +713,192 @@ async fn run_prompt_shorthand(root: &std::path::Path, prompt: &str, json: bool) 
         "{}/{}",
         loaded.config.model.provider, loaded.config.model.model
     );
-    if !std::io::stdin().is_terminal() {
+    let declared: Vec<String> = if loaded.config.tests.command.is_empty() {
+        config::detect_test_command(root).unwrap_or_default()
+    } else {
+        loaded.config.tests.command.clone()
+    };
+    if !std::io::stdin().is_terminal() && !yes {
         return Err(DocodeError::Safety(format!(
-            "docode \"<task>\" asks for confirmation in a terminal because it sends the task and the selected repository files to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing"
+            "docode \"<task>\" asks for confirmation in a terminal because it sends the task and the selected repository files to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing (or pass --yes to accept the single-step flow)"
         )));
     }
-    eprint!("Send this task and the selected repository files to {target}? [y/N] ");
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    std::io::stdin()
-        .read_line(&mut answer)
-        .map_err(|error| DocodeError::Message(format!("could not read confirmation: {error}")))?;
-    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-        println!("Not sent.");
-        return Ok(());
-    }
-    let outcome = agent_loop::agent_with(root, prompt, true, true, false, 1, false, None).await?;
-    let tier = crate::evidence::EvidenceTier::current();
-    if json {
-        println!(
-            "{}",
-            json!({
-                "mission": outcome.mission_id,
-                "status": format!("{:?}", outcome.status),
-                "model_requests": outcome.model_requests,
-                "tools": outcome.tools_called,
-                "patch_proposed": outcome.patch_preview.is_some(),
-                "unverified": outcome.unverified,
-                "tests_executed": outcome.tests_run,
-                "tests_recorded": outcome.tests_recorded,
-                "evidence_tier": tier.as_str(),
-            })
-        );
-    } else {
-        println!(
-            "Mission: {}\nStatus: {:?}\nModel requests: {}\nTools used: {}\nEvidence tier: {} ({})",
-            outcome.mission_id,
-            outcome.status,
-            outcome.model_requests,
-            if outcome.tools_called.is_empty() {
-                "(none)".to_owned()
-            } else {
-                outcome.tools_called.join(", ")
-            },
-            tier.as_str(),
-            tier.meaning()
-        );
-        if let Some(preview) = &outcome.patch_preview {
-            println!("\nPATCH PROPOSAL (stored; not applied)\n{preview}");
+    // The typed prompt is the consent for the single-step default flow; the
+    // only question in a terminal is the Apply confirmation below.
+    let outcome = agent_loop::agent_with(root, prompt, true, true, true, 1, false, None).await?;
+    let ui = crate::tui::Ui::colored();
+    if outcome.patch_preview.is_none() {
+        if json {
             println!(
-                "Preview again: docode apply {0}\nTo approve writes after review: docode apply {0} --approve",
-                outcome.mission_id
+                "{}",
+                json!({
+                    "mission": outcome.mission_id,
+                    "status_badge": "NO_CHANGES",
+                    "model_requests": outcome.model_requests,
+                    "tools": outcome.tools_called,
+                })
+            );
+        } else {
+            println!(
+                "Mission: {}\nNo patch proposed. Model requests: {}",
+                outcome.mission_id, outcome.model_requests
             );
         }
+        return Ok(());
     }
-    Ok(())
+    let patch = patches::load_patch(root, &outcome.mission_id)?;
+    let diff = redaction::safe_terminal(&redaction::redact(&patches::unified_diff(root, &patch)));
+    println!("Mission: {}", outcome.mission_id);
+    println!("\nDIFF (unified)");
+    println!("{}", ui.diff(diff.trim_end_matches('\n')));
+    if strict {
+        println!(
+            "\nStrict mode: changes are not applied automatically. Review, then run:\n  docode --root <project> apply {} --approve\n  docode --root <project> verify {}\n  docode --root <project> complete {}",
+            outcome.mission_id, outcome.mission_id, outcome.mission_id
+        );
+        return Ok(());
+    }
+    let mut apply = yes;
+    if !apply {
+        if !std::io::stdin().is_terminal() {
+            return Err(DocodeError::Safety(format!(
+                "nothing was applied: a terminal is needed to confirm. Re-run with --yes to apply without a prompt, or run docode apply {} --approve.",
+                outcome.mission_id
+            )));
+        }
+        print!("Apply changes? [y/N] ");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer).map_err(|error| {
+            DocodeError::Message(format!("could not read confirmation: {error}"))
+        })?;
+        apply = matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes");
+    }
+    if !apply {
+        println!(
+            "Not applied. Mission {} saved; preview again with docode apply {}.",
+            outcome.mission_id, outcome.mission_id
+        );
+        return Ok(());
+    }
+    let (_, paths) = patches::apply(root, &outcome.mission_id, true, None)?;
+    ui.applied(&format!("Applied {} file(s).", paths.len()));
+    if declared.is_empty() {
+        let store = mission_store::MissionStore::open(root)?;
+        let mission = store.get(&outcome.mission_id)?;
+        if mission.status != crate::mission::MissionStatus::Completed {
+            if !matches!(
+                mission.status,
+                crate::mission::MissionStatus::NeedsReview
+                    | crate::mission::MissionStatus::Verifying
+            ) {
+                store.transition(
+                    &outcome.mission_id,
+                    crate::mission::MissionStatus::NeedsReview,
+                )?;
+            }
+            store.transition(
+                &outcome.mission_id,
+                crate::mission::MissionStatus::Completed,
+            )?;
+        }
+        if json {
+            println!(
+                "{}",
+                json!({"mission": outcome.mission_id, "status_badge": "NOT_TESTED", "applied_files": paths})
+            );
+        } else {
+            println!("\nStatus: NOT_TESTED (no test runner configured)");
+            println!(
+                "Receipt: change applied with the workspace-allowlisted driver; no tests were declared or auto-detected."
+            );
+        }
+        return Ok(());
+    }
+    println!("\nRunning tests: {}", declared.join(" "));
+    let test_outcome = sandbox::run_in_project(root, &declared, 300_000)?;
+    let mut metadata = BTreeMap::new();
+    metadata.insert("command".into(), json!(declared.join(" ")));
+    metadata.insert("exitCode".into(), json!(test_outcome.exit_code));
+    metadata.insert("timedOut".into(), json!(test_outcome.timed_out));
+    metadata.insert("sandboxed".into(), json!(false));
+    metadata.insert("driver".into(), json!("WORKSPACE_ALLOWLISTED"));
+    if let Some(sha) = std::env::current_exe()
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .map(|bytes| evidence::hash(&bytes))
+    {
+        metadata.insert("binarySha256".into(), json!(sha));
+    }
+    let log = if test_outcome.output.trim().is_empty() {
+        "(the command produced no output)\n".to_string()
+    } else {
+        test_outcome.output.clone()
+    };
+    let manifest = evidence::put_with_tier(
+        root,
+        &outcome.mission_id,
+        "test_log",
+        "docode prompt flow (workspace-allowlisted driver)",
+        log.as_bytes(),
+        "text/plain",
+        metadata,
+        evidence::EvidenceTier::LocalUnsandboxed,
+    )?;
+    if test_outcome.exit_code == 0 && !test_outcome.timed_out {
+        let _ = workflow::complete(root, &outcome.mission_id)?;
+        if json {
+            println!(
+                "{}",
+                json!({
+                    "mission": outcome.mission_id,
+                    "status_badge": "VERIFIED",
+                    "applied_files": paths,
+                    "evidence": manifest.id,
+                })
+            );
+        } else {
+            println!("\nStatus: VERIFIED (tests passed: {})", declared.join(" "));
+            println!(
+                "Receipt: {} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)",
+                manifest.id
+            );
+        }
+        Ok(())
+    } else {
+        let tail = log
+            .lines()
+            .rev()
+            .take(8)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        if json {
+            println!(
+                "{}",
+                json!({
+                    "mission": outcome.mission_id,
+                    "status_badge": "FAILED",
+                    "applied_files": paths,
+                    "exit_code": test_outcome.exit_code,
+                })
+            );
+        } else {
+            println!(
+                "\nStatus: FAILED (configured tests failed, exit code {})",
+                test_outcome.exit_code
+            );
+            if !tail.is_empty() {
+                eprintln!("{tail}");
+            }
+        }
+        Err(DocodeError::Message(format!(
+            "configured tests failed for mission {}; the change is applied and the mission is left for review. Evidence: {}",
+            outcome.mission_id, manifest.id
+        )))
+    }
 }
 
 async fn run(cli: Cli) -> Result<()> {
@@ -765,12 +916,29 @@ async fn run(cli: Cli) -> Result<()> {
     if cli.offline {
         config::force_local_only();
     }
+    // Mode selection (see run_prompt_shorthand / session):
+    //   default when a prompt or session runs -> workspace-allowlisted driver
+    //   strict (--sandbox / --mode strict) -> OS containment driver only
+    //   explicit pipeline subcommands keep the legacy fail-closed default
+    //   unless --mode default|vibe|pro is passed explicitly.
+    let mode = cli.mode.as_deref().unwrap_or("auto");
+    if !matches!(mode, "auto" | "default" | "vibe" | "pro" | "strict") {
+        return Err(DocodeError::Message(format!(
+            "--mode must be default, vibe, pro, or strict; got '{mode}'."
+        )));
+    }
+    let strict = cli.sandbox || mode == "strict";
+    if strict {
+        crate::sandbox::set_strict_mode(true);
+    } else if matches!(mode, "default" | "vibe" | "pro") {
+        crate::sandbox::enable_workspace_exec();
+    }
     // A first-run user types `docode` and needs to know how to actually use
     // it. Printing the exact consent flags beats a clap "requires a
     // subcommand" error.
     let Some(command) = cli.command else {
         if let Some(prompt) = cli.prompt {
-            return run_prompt_shorthand(&root, &prompt, json).await;
+            return run_prompt_shorthand(&root, &prompt, json, cli.yes, strict).await;
         }
         println!("Do Code - the evidence-first AI coding agent");
         println!("One task:         docode \"<task>\"        (asks before sending anything)");
@@ -1003,6 +1171,9 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Command::Session(args) | Command::Tui(args) => {
+            if !strict {
+                crate::sandbox::enable_workspace_exec();
+            }
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
             crate::sandbox::set_untested_exec_allowed(args.allow_untested_sandbox);
             if let Some(reason) = &unlock_tests {
