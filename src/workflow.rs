@@ -1352,6 +1352,112 @@ fn local_passing_tests(records: &[evidence::EvidenceManifest]) -> usize {
         .count()
 }
 
+/// Failing test names that common runners print:
+/// cargo `test tests::adds ... FAILED`, go `--- FAIL: TestX`, pytest
+/// `FAILED tests/test_x.py::test_y`.
+pub fn extract_failing_tests(output: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut in_failures_list = false;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed == "failures:" {
+            in_failures_list = true;
+            continue;
+        }
+        if in_failures_list {
+            if trimmed.is_empty()
+                || trimmed.starts_with("----")
+                || trimmed.starts_with("test result:")
+            {
+                in_failures_list = false;
+                continue;
+            }
+            if let Some(name) = trimmed.split_whitespace().next() {
+                names.insert(name.to_owned());
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("test ")
+            && let Some(name) = rest.strip_suffix(" ... FAILED")
+        {
+            names.insert(name.trim().to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix("--- FAIL: ")
+            && let Some(name) = rest.split_whitespace().next()
+        {
+            names.insert(name.trim_end_matches('(').to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix("FAILED ")
+            && let Some(name) = rest.split_whitespace().next()
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    names.retain(|name| !name.is_empty());
+    names
+}
+
+/// A post run introduces a new failure when it reports a failing test that was
+/// not already failing in the recorded baseline.
+pub fn introduces_new_failures(baseline: &BTreeSet<String>, post: &BTreeSet<String>) -> bool {
+    post.iter().any(|name| !baseline.contains(name))
+}
+
+/// The gate exception: the baseline itself failed and every failing test in
+/// the post run was already failing then (the agent added no new failure).
+pub fn baseline_absorbs_failures(
+    baseline_failed: bool,
+    baseline: &BTreeSet<String>,
+    post: &BTreeSet<String>,
+) -> bool {
+    baseline_failed && !post.is_empty() && !introduces_new_failures(baseline, post)
+}
+
+fn manifest_failures(manifest: &evidence::EvidenceManifest) -> BTreeSet<String> {
+    manifest
+        .metadata
+        .get("failingTests")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// True when the mission has a failing baseline record and its latest local
+/// test_log failed only on tests the baseline also failed.
+fn baseline_absorbs(records: &[evidence::EvidenceManifest]) -> bool {
+    let Some(baseline) = records.iter().find(|e| {
+        e.kind == "test_baseline" && e.tier() == evidence::EvidenceTier::LocalUnsandboxed
+    }) else {
+        return false;
+    };
+    let baseline_failed = baseline
+        .metadata
+        .get("exitCode")
+        .and_then(serde_json::Value::as_i64)
+        != Some(0);
+    let Some(post) = records
+        .iter()
+        .rev()
+        .find(|e| e.kind == "test_log" && e.tier() == evidence::EvidenceTier::LocalUnsandboxed)
+    else {
+        return false;
+    };
+    let post_failed = post
+        .metadata
+        .get("exitCode")
+        .and_then(serde_json::Value::as_i64)
+        != Some(0);
+    post_failed
+        && baseline_absorbs_failures(
+            baseline_failed,
+            &manifest_failures(baseline),
+            &manifest_failures(post),
+        )
+}
+
 pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
@@ -1448,13 +1554,26 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
     };
     // Mirrors verify(): only passing test evidence is a gate input. Review and
     // security are model opinions and must not keep completion unreachable.
+    // Baseline exception: if the repo was already red before the first patch
+    // and the post run only fails the same tests, the agent introduced no new
+    // failure and completion is not blocked.
     let required_steps_passed = test_satisfied;
-    let allowed = completion_allowed(
+    let passing_basis = completion_allowed(
         trusted_test_evidence,
         local_passing_test_evidence,
         required_steps_passed,
         &mission.status,
     );
+    let status_ok = matches!(
+        mission.status,
+        MissionStatus::NeedsReview
+            | MissionStatus::Verifying
+            | MissionStatus::Running
+            | MissionStatus::Interrupted
+            | MissionStatus::Failed
+    );
+    let baseline_basis = status_ok && baseline_absorbs(&evidence);
+    let allowed = passing_basis || baseline_basis;
     if !allowed {
         return Err(DocodeError::Safety(format!(
             "Mission '{}' cannot be completed: passing test evidence={}, required steps passed={}, status={:?}. \
@@ -1476,6 +1595,13 @@ pub fn complete(root: &Path, mission_id: &str) -> Result<String> {
         store.transition(mission_id, MissionStatus::NeedsReview)?;
     }
     store.transition(mission_id, MissionStatus::Completed)?;
+    if baseline_basis && !passing_basis {
+        return Ok(format!(
+            "Mission {} marked Completed: no new test failures versus the recorded baseline (the baseline itself failed with the same failing tests). Evidence records: {}.",
+            mission_id,
+            evidence.len()
+        ));
+    }
     Ok(format!(
         "Mission {} marked Completed on {} evidence: {} passing test record(s) (sandbox-qualified: {}, local unsandboxed: {}). Evidence records: {}.",
         mission_id,
@@ -1920,5 +2046,47 @@ mod tests {
             .to_string();
         assert!(error.contains("lists 'a.py' more than once"), "{error}");
         assert!(error.contains("one entry per file"), "{error}");
+    }
+
+    #[test]
+    fn failing_tests_are_extracted_from_cargo_go_and_pytest_output() {
+        let cargo = "test tests::adds ... FAILED\ntest tests::greets ... ok\n";
+        let names = extract_failing_tests(cargo);
+        assert!(names.contains("tests::adds"), "{names:?}");
+        assert!(!names.contains("tests::greets"));
+
+        let go = "--- FAIL: TestAdds (0.00s)\n--- PASS: TestGreets (0.00s)\n";
+        assert!(extract_failing_tests(go).contains("TestAdds"));
+
+        let pytest = "FAILED tests/test_math.py::test_adds - assert 1 == 2\n";
+        assert!(extract_failing_tests(pytest).contains("tests/test_math.py::test_adds"));
+
+        // cargo test --quiet prints only the summary list, not per-test lines.
+        let quiet = "failures:\n    tests::adds\n\ntest result: FAILED. 1 passed; 1 failed\n";
+        let names = extract_failing_tests(quiet);
+        assert!(names.contains("tests::adds"), "{names:?}");
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    #[test]
+    fn baseline_absorbs_only_pre_existing_failures() {
+        let baseline: std::collections::BTreeSet<String> =
+            ["tests::adds".to_string()].into_iter().collect();
+        let same: std::collections::BTreeSet<String> =
+            ["tests::adds".to_string()].into_iter().collect();
+        let worse: std::collections::BTreeSet<String> =
+            ["tests::adds".to_string(), "tests::greets".to_string()]
+                .into_iter()
+                .collect();
+        let passing: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // Same failing set as the baseline: the agent introduced nothing new.
+        assert!(baseline_absorbs_failures(true, &baseline, &same));
+        // A new failing test must still block completion.
+        assert!(introduces_new_failures(&baseline, &worse));
+        assert!(!baseline_absorbs_failures(true, &baseline, &worse));
+        // A passing baseline never absorbs a failure.
+        assert!(!baseline_absorbs_failures(false, &baseline, &same));
+        // A failing baseline with an empty parsed post set cannot be absorbed.
+        assert!(!baseline_absorbs_failures(true, &baseline, &passing));
     }
 }

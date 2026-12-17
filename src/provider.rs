@@ -747,7 +747,7 @@ async fn generate_text_with_key(
     // statuses (401/403/404/400...) and timeouts never retry. A sustained
     // 429 surfaces as RATE_LIMITED so the workflow can pause the mission
     // with all state preserved instead of failing it (no work is lost).
-    const MAX_PROVIDER_RETRIES: u32 = 2;
+    const MAX_PROVIDER_RETRIES: u32 = 3;
     let prepared = request.json(&body);
     let mut response = None;
     for attempt in 0..=MAX_PROVIDER_RETRIES {
@@ -764,10 +764,10 @@ async fn generate_text_with_key(
                         .and_then(|v| v.to_str().ok())
                         .and_then(|v| v.trim().parse::<u64>().ok())
                         .map(|secs| secs.saturating_mul(1_000));
-                    tokio::time::sleep(Duration::from_millis(backoff_delay_ms(
+                    tokio::time::sleep(Duration::from_millis(jittered_delay_ms(backoff_delay_ms(
                         attempt,
                         retry_after_ms,
-                    )))
+                    ))))
                     .await;
                     continue;
                 }
@@ -777,7 +777,10 @@ async fn generate_text_with_key(
             Err(error)
                 if attempt < MAX_PROVIDER_RETRIES && (error.is_connect() || error.is_request()) =>
             {
-                tokio::time::sleep(Duration::from_millis(backoff_delay_ms(attempt, None))).await;
+                tokio::time::sleep(Duration::from_millis(jittered_delay_ms(backoff_delay_ms(
+                    attempt, None,
+                ))))
+                .await;
             }
             Err(error) => {
                 if error.is_timeout() {
@@ -965,6 +968,22 @@ fn backoff_delay_ms(attempt: u32, retry_after_ms: Option<u64>) -> u64 {
         Some(delay) => delay.min(CAP_MS),
         None => backoff,
     }
+}
+
+/// Add 0..25% positive jitter so parallel clients on a free endpoint do not
+/// retry in lockstep. Derived from the clock without a rand dependency; a zero
+/// base (explicit Retry-After: 0) stays zero.
+fn jittered_delay_ms(base_ms: u64) -> u64 {
+    const MAX_JITTER_PERCENT: u64 = 25;
+    if base_ms == 0 {
+        return 0;
+    }
+    let spread = (base_ms / 100).saturating_mul(MAX_JITTER_PERCENT).max(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    base_ms.saturating_add(nanos % spread)
 }
 
 /// Provider model IDs commonly contain `/` (e.g. `deepseek/deepseek-v4.1-flash`).
@@ -1261,6 +1280,19 @@ mod tests {
         assert_eq!(backoff_delay_ms(9, Some(999_000)), 5_000);
     }
 
+    #[test]
+    fn backoff_jitter_stays_between_base_and_quarter_more() {
+        assert_eq!(jittered_delay_ms(0), 0);
+        for base in [1_u64, 250, 1_000, 4_000, 5_000] {
+            let spread = (base / 100 * 25).max(1);
+            for _ in 0..20 {
+                let delay = jittered_delay_ms(base);
+                assert!(delay >= base, "{delay} < {base}");
+                assert!(delay <= base + spread, "{delay} > {base}+{spread}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn rate_limit_is_retried_with_backoff_then_succeeds() {
         let body = r#"{"choices":[{"message":{"content":"RETRY_OK"}}],"usage":{"prompt_tokens":1,"completion_tokens":2}}"#;
@@ -1302,6 +1334,12 @@ mod tests {
                 "secret-queue-details",
                 "Retry-After: 0\r\n",
             ),
+            http_response(
+                "429 Too Many Requests",
+                "secret-queue-details",
+                "Retry-After: 0\r\n",
+            ),
+            // One per retry: MAX_PROVIDER_RETRIES = 3 means four attempts.
             http_response(
                 "429 Too Many Requests",
                 "secret-queue-details",

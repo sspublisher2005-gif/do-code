@@ -204,12 +204,13 @@ fn single_step_prompt_without_a_test_runner_applies_and_reports_not_tested() {
 #[test]
 fn single_step_prompt_fails_cleanly_when_configured_tests_fail() {
     let root = tempdir().unwrap();
+    // The baseline passes; the wrong "fix" below introduces the failure.
     cargo_project(
         root.path(),
-        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 3), 5);\n    }\n}\n",
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 3), 5);\n    }\n}\n",
     );
-    // A wrong "fix" that still fails the test.
-    let url = spawn_fixture(vec![final_edit("src/lib.rs", "    a - b", "    a * b")]);
+    // A wrong "fix" that breaks the passing test.
+    let url = spawn_fixture(vec![final_edit("src/lib.rs", "    a + b", "    a * b")]);
     init(root.path());
     point_provider_at(root.path(), &url);
     let output = run_prompt(root.path(), &url, &["--yes"], "Fix add in src/lib.rs");
@@ -227,6 +228,60 @@ fn single_step_prompt_fails_cleanly_when_configured_tests_fail() {
         std::fs::read_to_string(root.path().join("src/lib.rs"))
             .unwrap()
             .contains("a * b")
+    );
+}
+
+#[test]
+fn pre_existing_failing_test_does_not_block_completion() {
+    let root = tempdir().unwrap();
+    // The add test already fails before any patch; the agent changes greet.
+    cargo_project(
+        root.path(),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n\npub fn greet() -> &'static str {\n    \"hi\"\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 3), 5);\n    }\n\n    #[test]\n    fn greets() {\n        assert_eq!(super::greet(), \"hello\");\n    }\n}\n",
+    );
+    let url = spawn_fixture(vec![final_edit("src/lib.rs", "\"hi\"", "\"hello\"")]);
+    init(root.path());
+    point_provider_at(root.path(), &url);
+    let output = run_prompt(root.path(), &url, &["--yes"], "Update greet in src/lib.rs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("no new test failures"), "{text}");
+    assert!(
+        std::fs::read_to_string(root.path().join("src/lib.rs"))
+            .unwrap()
+            .contains("\"hello\"")
+    );
+}
+
+#[test]
+fn a_newly_broken_test_still_blocks_completion() {
+    let root = tempdir().unwrap();
+    // adds already fails; greets passes. The patch breaks greets too.
+    cargo_project(
+        root.path(),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n\npub fn greet() -> &'static str {\n    \"hello\"\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 3), 5);\n    }\n\n    #[test]\n    fn greets() {\n        assert_eq!(super::greet(), \"hello\");\n    }\n}\n",
+    );
+    let url = spawn_fixture(vec![final_edit(
+        "src/lib.rs",
+        "    \"hello\"\n}\n\n#[cfg(test)]",
+        "    \"bye\"\n}\n\n#[cfg(test)]",
+    )]);
+    init(root.path());
+    point_provider_at(root.path(), &url);
+    let output = run_prompt(root.path(), &url, &["--yes"], "Update greet in src/lib.rs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{text}");
+    assert!(
+        text.contains("Status: FAILED (configured tests failed"),
+        "{text}"
     );
 }
 

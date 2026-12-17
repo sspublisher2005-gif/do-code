@@ -343,10 +343,11 @@ pub fn search(
     let entries = list(root, requested, true, max_files)?;
     let mut found = Vec::new();
     let mut total_bytes_scanned = 0_u64;
-    for entry in entries
-        .iter()
-        .filter(|e| e.kind == "file" && !is_binary_extension(Path::new(&e.path)))
-    {
+    for entry in entries.iter().filter(|e| {
+        e.kind == "file"
+            && !is_binary_extension(Path::new(&e.path))
+            && !crate::outline::is_noise_path(&e.path)
+    }) {
         let content = match read(root, &entry.path, max_bytes) {
             Ok(value) => value,
             Err(_) => continue,

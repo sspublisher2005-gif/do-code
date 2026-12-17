@@ -1,5 +1,24 @@
 # Do Code — Changelog
 
+## 17 December 2026 — baseline test diffing, retry jitter, noise-file exclusion
+
+- **Pre-existing failing tests no longer trap the user.** The single-step flow runs the detected
+  `[tests].command` **before** applying the patch and stores a `test_baseline` evidence record with
+  the failing test names (`cargo` summary list / `test … FAILED`, `go --- FAIL:`, `pytest FAILED`).
+  After the patch, completion is blocked only when a failing test was **not** already failing in the
+  baseline: same failures → `Status: VERIFIED (no new test failures; baseline already had N failing
+  test(s))` and the mission completes; a new failure → `Status: FAILED`, exit 1, mission left for
+  review. `workflow::complete()` accepts the baseline record; `complete` still refuses when no
+  passing or baseline-covered evidence exists.
+- **Resilient provider retries with jitter.** Up to **3** retries on 429/500/502/503/504 (four
+  attempts total) with the existing exponential backoff plus 0–25% positive jitter, derived from the
+  clock without a new crate; explicit `Retry-After: 0` still retries immediately.
+- **Noise files excluded from outline, search and the context index.** `*.lock`, `package-lock.json`,
+  `*.min.js`, `*.min.css` are skipped by `outline`, `workspace.search`, and `build_index` unless the
+  lockfile is requested by exact path through `workspace.read` (still works).
+- **Still open from the blueprint (not done, recorded OPEN):** in-loop MCP tools, `line:hash` anchor
+  edit targets in `patches.rs`, and the `crossterm` inline `/` + `@` UX.
+
 ## 17 December 2026 — single-step prompt flow, smart tests lock, workspace-allowlisted default
 
 - **One command, one confirmation.** `docode "<task>"` (default mode) now runs the whole loop:

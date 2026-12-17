@@ -78,7 +78,7 @@ pub fn build_index(
     let mut skipped_secret_like = 0;
     let mut total_bytes = 0_u64;
     for entry in entries.iter().filter(|item| item.kind == "file") {
-        if entry.size_bytes > max_file_bytes {
+        if entry.size_bytes > max_file_bytes || crate::outline::is_noise_path(&entry.path) {
             continue;
         }
         let content = match files::read(&canonical_root, &entry.path, max_file_bytes) {

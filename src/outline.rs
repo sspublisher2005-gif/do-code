@@ -24,6 +24,18 @@ const SOURCE_EXTS: &[&str] = &[
     "rs", "py", "ts", "tsx", "js", "jsx", "go", "java", "c", "cpp", "h", "hpp",
 ];
 
+/// Lockfiles and minified bundles are noise for outlines, search and the
+/// context index. They are skipped unless a caller asks for the exact path
+/// (reading a lockfile by name still works).
+pub fn is_noise_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/").to_ascii_lowercase();
+    let name = normalized.rsplit('/').next().unwrap_or(&normalized);
+    name == "package-lock.json"
+        || name.ends_with(".lock")
+        || name.ends_with(".min.js")
+        || name.ends_with(".min.css")
+}
+
 pub fn outline(root: &Path, max_lines: usize) -> Result<String> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_files(root, root, &mut files)?;
@@ -75,6 +87,7 @@ fn collect_files(_root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<()>
             }
             collect_files(_root, &path, out)?;
         } else if path.is_file()
+            && !is_noise_path(&path.to_string_lossy())
             && let Some(ext) = path.extension().and_then(|e| e.to_str())
             && SOURCE_EXTS.contains(&ext)
         {
@@ -276,5 +289,39 @@ mod tests {
         let out = outline(&dir, 5).unwrap();
         assert_eq!(out.lines().count(), 5);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noise_files_are_classified_and_skipped_by_outline_and_search() {
+        assert!(is_noise_path("Cargo.lock"));
+        assert!(is_noise_path("web/package-lock.json"));
+        assert!(is_noise_path("dist/app.min.js"));
+        assert!(is_noise_path("styles/site.min.css"));
+        assert!(!is_noise_path("src/lock.rs"));
+        assert!(!is_noise_path("web/app.js"));
+        assert!(!is_noise_path("Cargo.lock.bak"));
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("main.rs"), "pub fn keep_me() {}\n").unwrap();
+        fs::write(
+            dir.path().join("bundle.min.js"),
+            "function noisy_bundle() {}\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("Cargo.lock"), "needle = 1\n").unwrap();
+        fs::write(dir.path().join("notes.txt"), "needle in notes\n").unwrap();
+
+        let out = outline(dir.path(), 50).unwrap();
+        assert!(out.contains("keep_me"), "{out}");
+        assert!(!out.contains("noisy_bundle"), "{out}");
+
+        let found = crate::files::search(dir.path(), "needle", ".", 4096, 100, 50).unwrap();
+        let paths: Vec<&str> = found.iter().map(|m| m.path.as_str()).collect();
+        assert!(paths.contains(&"notes.txt"), "{paths:?}");
+        assert!(!paths.contains(&"Cargo.lock"), "{paths:?}");
+
+        // Exact-path access still works: reading the lockfile by name is allowed.
+        let explicit = crate::files::read(dir.path(), "Cargo.lock", 4096).unwrap();
+        assert!(explicit.contains("needle"), "{explicit}");
     }
 }

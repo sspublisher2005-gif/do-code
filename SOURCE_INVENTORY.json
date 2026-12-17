@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-17T05:40:24.829903+00:00",
+  "generated_at_utc": "2026-12-17T06:35:33.567836+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 157,
@@ -57,8 +57,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 40394,
-      "sha256": "0215512b50d84c366a0c3c842a40da1fefb908d70c7d7fc663cecb5e8af80cbf"
+      "bytes": 41957,
+      "sha256": "2a89ac2df791887111470e782306704cb1d772c81bdfd552c28945e6ac9d3137"
     },
     {
       "path": "CLAUDE.md",
@@ -267,8 +267,8 @@
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 30041,
-      "sha256": "16c269ed18feeddc498617662adad00b4faa30a74a683e3ad63a57622b98e981"
+      "bytes": 31007,
+      "sha256": "7c334a0e7b1c5ab186d52db3096ebd05d5c247d9aec413340359eec103cff871"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -587,8 +587,8 @@
     },
     {
       "path": "src/context.rs",
-      "bytes": 23952,
-      "sha256": "ca768aa410c17be8d9da136b928afdb4fc7b80d6d3f8358c394200a740624d75"
+      "bytes": 23998,
+      "sha256": "a1e2f1944f9bccba390ca692f4c30e68bd9efe16c988b85ab0fa4f2741c5953a"
     },
     {
       "path": "src/contract.rs",
@@ -617,8 +617,8 @@
     },
     {
       "path": "src/files.rs",
-      "bytes": 30925,
-      "sha256": "e254c5912e8b3573faf14dfe98b4652bc0d28d664b1a2ea6dc09aa331fa5187e"
+      "bytes": 30986,
+      "sha256": "88d1f3baa804459c23d8c192339c179d944527ac6ca4678170b50478aa1df0be"
     },
     {
       "path": "src/freeze.rs",
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 106513,
-      "sha256": "a247b6750c90090f0e3facecda07da27ec59f9d1bb6f62b23afe8803d861d4c0"
+      "bytes": 110282,
+      "sha256": "e79114881563a079d813841374316f1a118279069c3785cb28a78b6446abc22c"
     },
     {
       "path": "src/mcp.rs",
@@ -672,8 +672,8 @@
     },
     {
       "path": "src/outline.rs",
-      "bytes": 9879,
-      "sha256": "dcad5408b302b125d2ccc5540514c22b7681e58e305d42790a203b34741caa07"
+      "bytes": 12007,
+      "sha256": "7b165cdee8137d30efb1f1c7f1dff6fdc1d6d832ea8f49326e7a32111fe9c3e8"
     },
     {
       "path": "src/patches.rs",
@@ -687,8 +687,8 @@
     },
     {
       "path": "src/provider.rs",
-      "bytes": 66230,
-      "sha256": "bd693c2dfb5bcb331f1461d9873c112cb6e358b98637b26c6579bd18ada9e572"
+      "bytes": 67651,
+      "sha256": "e12520c0830f4177484a068a6df3849b044b91760c7c8650613f07d627526d57"
     },
     {
       "path": "src/qualification.rs",
@@ -757,8 +757,8 @@
     },
     {
       "path": "src/workflow.rs",
-      "bytes": 75104,
-      "sha256": "b4ef4090d0498255693157f6f5350d67ede072195b04b6dcd7d5dd8c60983a3d"
+      "bytes": 81810,
+      "sha256": "6bcdec80ae9b1ec619508554b6618b1dda43050efcffeb5eebcc5ee031be8f0a"
     },
     {
       "path": "src/workspace.rs",
@@ -777,8 +777,8 @@
     },
     {
       "path": "tests/default_flow_cli.rs",
-      "bytes": 13375,
-      "sha256": "de3fc598da04e351c10ad185a4d346bb859a17f457438185281a2f2275d4f179"
+      "bytes": 15774,
+      "sha256": "aca76126bd7967cdcfc51d0997c6d3e1f1ced7d020d3e8e75b07fff220ea26fa"
     },
     {
       "path": "tests/ergonomics_cli.rs",
