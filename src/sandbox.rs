@@ -92,11 +92,16 @@ fn executable_read_root(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let directory = exe.parent()?;
     // A drive root has no parent; granting it would expose the whole drive.
     directory.parent()?;
-    if std::env::var_os("USERPROFILE")
-        .map(std::path::PathBuf::from)
-        .is_some_and(|home| home == directory)
-    {
-        return None;
+    // The bare user profile / home directory (or a drive root) is never
+    // granted: that would hand the child the whole machine. Check both
+    // Windows and Unix home variables so the rule is the same everywhere.
+    for key in ["USERPROFILE", "HOME"] {
+        if std::env::var_os(key)
+            .map(std::path::PathBuf::from)
+            .is_some_and(|home| home == directory)
+        {
+            return None;
+        }
     }
     Some(directory.to_path_buf())
 }
@@ -124,6 +129,11 @@ pub const ENV_ALLOWLIST: &[&str] = &[
     "APPDATA",
     "PSModulePath",
     "PATH",
+    // Unix equivalents: toolchains resolve ~/.cargo and ~/.rustup from HOME,
+    // and output encoding follows LANG/LC_ALL. None of these are credentials.
+    "HOME",
+    "LANG",
+    "LC_ALL",
     // A Developer Prompt supplies these; they name the compiler and linker
     // toolset, so the linker must receive them untouched.
     "LIB",

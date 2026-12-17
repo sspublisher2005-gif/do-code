@@ -16,6 +16,10 @@
 - **Noise files excluded from outline, search and the context index.** `*.lock`, `package-lock.json`,
   `*.min.js`, `*.min.css` are skipped by `outline`, `workspace.search`, and `build_index` unless the
   lockfile is requested by exact path through `workspace.read` (still works).
+- **Cross-platform CI fix (`sandbox.rs`).** `executable_read_root` now refuses the bare home
+  directory on Unix as well (`HOME`, not only `USERPROFILE`), fixing the failing Ubuntu/macOS
+  capture test; `ENV_ALLOWLIST` gained the non-secret Unix toolchain variables `HOME`, `LANG`,
+  `LC_ALL` so the workspace-allowlisted driver can run `cargo` on Linux/macOS.
 - **Still open from the blueprint (not done, recorded OPEN):** in-loop MCP tools, `line:hash` anchor
   edit targets in `patches.rs`, and the `crossterm` inline `/` + `@` UX.
 

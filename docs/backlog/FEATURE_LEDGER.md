@@ -195,6 +195,7 @@ If any fails → do not publish. This is the honest version of "full".
 | C-019 | Baseline test diffing: `test_baseline` evidence recorded before the patch; `complete()` blocks only on new failing tests | HAVE | `workflow.rs` `extract_failing_tests` / `introduces_new_failures` / `baseline_absorbs_failures` / `baseline_absorbs`, `complete()`; `main.rs` prompt flow; unit + CLI tests `pre_existing_failing_test_does_not_block_completion`, `a_newly_broken_test_still_blocks_completion` |
 | C-020 | Provider retry: 3 retries (4 attempts) with 0–25% jitter on transient statuses | HAVE | `provider.rs` `MAX_PROVIDER_RETRIES = 3`, `jittered_delay_ms`; unit test `backoff_jitter_stays_between_base_and_quarter_more` |
 | C-021 | Noise-file exclusion: `*.lock`, `package-lock.json`, `*.min.js`, `*.min.css` skipped in outline, search and context index; exact-path read still allowed | HAVE | `outline.rs` `is_noise_path`, `files.rs` search filter, `context.rs` index; unit test `noise_files_are_classified_and_skipped_by_outline_and_search` |
+| C-022 | Cross-platform CI fix: `executable_read_root` refuses Unix `HOME` too; `ENV_ALLOWLIST` gains non-secret `HOME`, `LANG`, `LC_ALL` for Linux/macOS toolchains | HAVE (pushed, awaiting CI) | `sandbox.rs` `executable_read_root`, `ENV_ALLOWLIST` |
 
 Known gap kept on purpose: the LSP/MCP/line-hash-edit/daemon items stay in their existing rows and the v0.8 table — none of them is claimed as done here.
 
