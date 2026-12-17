@@ -64,6 +64,10 @@ fn boundary_before(text: &str, mut index: usize) -> usize {
 
 /// FNV-1a low byte: a stable 2-hex-digit anchor for one line. It only tells a
 /// model "this is the line you read"; the file on disk is never changed.
+pub(crate) fn line_anchor(line: &str) -> String {
+    format!("{:02x}", line_hash(line))
+}
+
 fn line_hash(line: &str) -> u8 {
     let mut hash: u32 = 0x811c_9dc5;
     for byte in line.as_bytes() {
@@ -238,7 +242,9 @@ pub fn tool_policy(name: &str) -> ToolPolicy {
 /// without changing process-wide state that other tests share.
 pub fn tool_policy_with(name: &str, exec_enabled: bool) -> ToolPolicy {
     match name {
-        "workspace.list" | "workspace.read" | "workspace.search" => ToolPolicy::Execute,
+        "workspace.list" | "workspace.read" | "workspace.search" | "load_skill" => {
+            ToolPolicy::Execute
+        }
         // Mutations are policy-allowed, but `execute` also requires
         // `allow_writes` (off by default) before it touches the disk.
         "workspace.write" | "workspace.delete" | "workspace.rename" => ToolPolicy::Execute,
@@ -267,6 +273,10 @@ pub fn validate_tool_call(name: &str, args: &Value) -> Result<Value> {
             // ceiling and let a model request 700 bytes and then fail on every
             // real file.
             serde_json::json!({"path": path})
+        }
+        "load_skill" => {
+            let name = req_string(obj, "name", 128)?;
+            serde_json::json!({"name": name})
         }
         "workspace.search" => {
             let query = req_string(obj, "query", 500)?;
@@ -411,7 +421,7 @@ pub fn execute_batch(
 pub fn is_read_only_tool(name: &str) -> bool {
     matches!(
         name,
-        "workspace.list" | "workspace.read" | "workspace.search"
+        "workspace.list" | "workspace.read" | "workspace.search" | "load_skill"
     )
 }
 
@@ -472,6 +482,7 @@ pub fn execute_with(
                     }
                 })
         }
+        "load_skill" => crate::skills::load(root, args["name"].as_str().unwrap_or("")),
         "workspace.search" => files::search(
             root,
             args["query"].as_str().unwrap_or(""),

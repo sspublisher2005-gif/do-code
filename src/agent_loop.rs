@@ -757,6 +757,18 @@ async fn agent_run(
             ));
         }
     }
+    // Progressive skills: only name + one-line description go into the prompt;
+    // the model calls load_skill to read the body when it needs it.
+    let skill_lines = crate::skills::index_lines(&root);
+    if !skill_lines.is_empty() {
+        system_prompt.push_str(
+            "\n\nAvailable skills (index only; call load_skill with {\"name\":\"<skill>\"} to load the full instructions):\n",
+        );
+        for line in skill_lines.iter().take(30) {
+            system_prompt.push_str(line);
+            system_prompt.push('\n');
+        }
+    }
     // Approvals are read once: a mutation the risk engine scores as "ask" is
     // refused unless the user remembered it with `docode approvals allow`.
     let mut approvals = crate::risk::ApprovalMemory::load(&root)?;
@@ -836,7 +848,12 @@ async fn agent_run(
                 "context: {}% of the {window_tokens} token window",
                 context::pack_percent(prompt.len() + system_prompt.len(), window_tokens)
             ));
-            let schemas = provider::tool_schemas(process_run_enabled, allow_writes);
+            let mut schemas = provider::tool_schemas(process_run_enabled, allow_writes);
+            schemas.push(serde_json::json!({"type":"function","function":{
+                "name":"load_skill",
+                "description":"Load the full instructions of a workspace skill listed in the system prompt. Arguments: {\"name\": \"<skill>\"}.",
+                "parameters":{"type":"object","properties":{"name":{"type":"string","description":"skill name from the index"}},"required":["name"]}
+            }}));
             let route_cfg = crate::router::config_for_route(&loaded.config, &routes[route_index]);
             let turn = match provider::generate_text(
                 &root,

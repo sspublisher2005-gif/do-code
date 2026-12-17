@@ -875,6 +875,82 @@ pub(crate) struct ModelFileChange {
     /// Substring edit: replacement text for `old`.
     #[serde(default)]
     new: Option<String>,
+    /// Hash-anchored edit: read anchor "line:2hex" (1-based inclusive).
+    #[serde(default)]
+    start_anchor: Option<String>,
+    #[serde(default)]
+    end_anchor: Option<String>,
+}
+
+fn parse_anchor(text: &str) -> Result<(usize, String)> {
+    let trimmed = text.trim();
+    let bad = || {
+        DocodeError::Safety(format!(
+            "anchor '{trimmed}' must look like 18:a9 (line:2hex from the read output)."
+        ))
+    };
+    let (line, hash) = trimmed.split_once(':').ok_or_else(bad)?;
+    let line: usize = line.parse().map_err(|_| bad())?;
+    let hash = hash.to_ascii_lowercase();
+    if line == 0 || hash.len() != 2 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    Ok((line, hash))
+}
+
+/// Resolve a hash-anchored edit against the raw file text: verify the line
+/// bounds and the FNV anchors shown by `read`, then replace lines
+/// start..=end with `replacement`. Stale hashes fail closed with a re-read
+/// hint; SHA-256 preconditions and undo stay unchanged.
+pub fn apply_anchor_edit(
+    path: &str,
+    current: &str,
+    start_anchor: &str,
+    end_anchor: Option<&str>,
+    replacement: &str,
+) -> Result<String> {
+    let (start_line, start_hash) = parse_anchor(start_anchor)?;
+    let (end_line, end_hash) = match end_anchor {
+        Some(text) if !text.trim().is_empty() => parse_anchor(text)?,
+        _ => (start_line, start_hash.clone()),
+    };
+    if start_line > end_line {
+        return Err(DocodeError::Safety(format!(
+            "anchored edit for '{path}': start_anchor is after end_anchor; no patch was saved."
+        )));
+    }
+    let lines: Vec<&str> = current.lines().collect();
+    if end_line > lines.len() {
+        return Err(DocodeError::Safety(format!(
+            "anchored edit for '{path}': line {end_line} is past the end of the file ({} lines); re-read the file and retry. No patch was saved.",
+            lines.len()
+        )));
+    }
+    for (line_no, expected) in [(start_line, &start_hash), (end_line, &end_hash)] {
+        let actual = crate::tools::line_anchor(lines[line_no - 1]);
+        if &actual != expected {
+            return Err(DocodeError::Safety(format!(
+                "stale anchor for '{path}': line {line_no} is now {line_no}:{actual}, not {line_no}:{expected}; re-read the file and retry. No patch was saved."
+            )));
+        }
+    }
+    let mut out = String::new();
+    for line in &lines[..start_line - 1] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(replacement);
+    if !replacement.is_empty() && !replacement.ends_with('\n') {
+        out.push('\n');
+    }
+    for line in &lines[end_line..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !current.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
+    }
+    Ok(out)
 }
 pub(crate) fn parse_patch_json(text: &str) -> Result<ModelPatch> {
     let trimmed = text.trim();
@@ -1740,26 +1816,49 @@ pub(crate) fn build_patch_changes(
                 // Decode once: a substring edit needs the text, and a
                 // whole-file replacement is checked against it below.
                 let current_text = std::str::from_utf8(&current).ok();
-                let whole_file = item.old.is_none();
-                let new_content = match item.old {
-                    Some(old) => {
-                        let replacement = item.new.ok_or_else(|| {
+                let whole_file = item.old.is_none() && item.start_anchor.is_none();
+                let new_content = if let Some(start_anchor) = item.start_anchor.as_deref() {
+                    let current_text = current_text.ok_or_else(|| {
+                        DocodeError::Safety(format!(
+                            "anchored edit target '{}' is not UTF-8 text.",
+                            item.path
+                        ))
+                    })?;
+                    let replacement = item.new.ok_or_else(|| {
+                        DocodeError::Safety(format!(
+                            "anchored edit for '{}' needs a 'new' replacement value.",
+                            item.path
+                        ))
+                    })?;
+                    let replacement = crate::tools::strip_read_anchors(&replacement);
+                    apply_anchor_edit(
+                        &item.path,
+                        current_text,
+                        start_anchor,
+                        item.end_anchor.as_deref(),
+                        &replacement,
+                    )?
+                } else {
+                    match item.old {
+                        Some(old) => {
+                            let replacement = item.new.ok_or_else(|| {
                             DocodeError::Safety(format!(
                                 "model proposed a substring edit for '{}' without a 'new' value.",
                                 item.path
                             ))
                         })?;
-                        let current_text = current_text.ok_or_else(|| {
-                            DocodeError::Safety(format!(
-                                "substring edit target '{}' is not UTF-8 text.",
-                                item.path
-                            ))
-                        })?;
-                        let old = crate::tools::strip_read_anchors(&old);
-                        let replacement = crate::tools::strip_read_anchors(&replacement);
-                        resolve_substring_edit(&item.path, current_text, &old, &replacement)?
+                            let current_text = current_text.ok_or_else(|| {
+                                DocodeError::Safety(format!(
+                                    "substring edit target '{}' is not UTF-8 text.",
+                                    item.path
+                                ))
+                            })?;
+                            let old = crate::tools::strip_read_anchors(&old);
+                            let replacement = crate::tools::strip_read_anchors(&replacement);
+                            resolve_substring_edit(&item.path, current_text, &old, &replacement)?
+                        }
+                        None => crate::tools::strip_read_anchors(&item.content),
                     }
-                    None => crate::tools::strip_read_anchors(&item.content),
                 };
                 // A whole-file replacement is the one edit shape that can drop
                 // a function the model never re-read; that is the eval's only
@@ -2088,5 +2187,35 @@ mod tests {
         assert!(!baseline_absorbs_failures(false, &baseline, &same));
         // A failing baseline with an empty parsed post set cannot be absorbed.
         assert!(!baseline_absorbs_failures(true, &baseline, &passing));
+    }
+
+    #[test]
+    fn anchor_edit_resolves_valid_anchors_and_rejects_stale_hashes() {
+        let current = "fn a() {}\nfn b() {\n    old();\n}\nfn c() {}\n";
+        let lines: Vec<&str> = current.lines().collect();
+        let a1 = format!("1:{}", crate::tools::line_anchor(lines[0]));
+        let a2 = format!("2:{}", crate::tools::line_anchor(lines[1]));
+        let a4 = format!("4:{}", crate::tools::line_anchor(lines[3]));
+        // Replace lines 2..=4 with a new function body.
+        let updated =
+            apply_anchor_edit("x.rs", current, &a2, Some(&a4), "fn b() {\n    new();\n}\n")
+                .unwrap();
+        assert_eq!(updated, "fn a() {}\nfn b() {\n    new();\n}\nfn c() {}\n");
+        // Single-line anchor (end defaults to start).
+        let single = apply_anchor_edit("x.rs", current, &a1, None, "fn alpha() {}\n").unwrap();
+        assert_eq!(
+            single,
+            "fn alpha() {}\nfn b() {\n    old();\n}\nfn c() {}\n"
+        );
+        // Stale hash on the end line must be rejected, not silently applied.
+        let stale = format!("4:{}", crate::tools::line_anchor("something else"));
+        let error = apply_anchor_edit("x.rs", current, &a2, Some(&stale), "x\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("stale anchor"), "{error}");
+        // Out-of-range and reversed ranges are rejected.
+        let past = format!("99:{}", crate::tools::line_anchor(lines[0]));
+        assert!(apply_anchor_edit("x.rs", current, &past, None, "x\n").is_err());
+        assert!(apply_anchor_edit("x.rs", current, &a4, Some(&a2), "x\n").is_err());
     }
 }

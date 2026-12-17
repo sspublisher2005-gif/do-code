@@ -30,6 +30,7 @@ mod risk;
 mod router;
 mod sandbox;
 mod session;
+mod skills;
 mod storage;
 mod taskboard;
 mod teams;

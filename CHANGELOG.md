@@ -1,5 +1,18 @@
 # Do Code — Changelog
 
+## 17 December 2026 — hash-anchored edits + progressive skills (partial batch)
+
+- **`start_anchor` / `end_anchor` edits.** A patch file entry may carry
+  `"start_anchor": "18:a9"` (and optional `end_anchor`) from read output plus `"new"`; the line
+  bounds and FNV hashes are verified on disk and stale hashes are rejected with a re-read hint
+  (`workflow::apply_anchor_edit`). `old`/`new` text stays as the fallback; SHA-256 preconditions,
+  atomic apply and undo are untouched.
+- **Progressive skills.** `.docode/skills/*/SKILL.md`, `.claude/skills/*/SKILL.md` and
+  `.agents/skills/*/SKILL.md` are indexed by frontmatter `name` + `description` in the system prompt
+  only; the new `load_skill` tool loads the redacted body on demand (`src/skills.rs`).
+- **Still OPEN (not done in this batch):** in-loop MCP tools, `read_symbol`, `workspace.check`,
+  file-lease parallel workers, crossterm inline UX.
+
 ## 17 December 2026 — baseline test diffing, retry jitter, noise-file exclusion
 
 - **Pre-existing failing tests no longer trap the user.** The single-step flow runs the detected
