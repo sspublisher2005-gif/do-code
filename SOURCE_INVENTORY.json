@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-18T13:48:59.514926+00:00",
+  "generated_at_utc": "2026-12-18T17:24:42.052226+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 158,
+  "inventory_count": 159,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 110501,
-      "sha256": "5ef34bd5e290fd586e58725dccdc9e3abadf9222161bf84d7b4f52927f071870"
+      "bytes": 111155,
+      "sha256": "c26b5ed0e5cfe19fcd5f3049014257e7319da4524e1c2c8d3d9833ccc178cf1e"
     },
     {
       "path": "src/mcp.rs",
@@ -672,8 +672,8 @@
     },
     {
       "path": "src/outline.rs",
-      "bytes": 13541,
-      "sha256": "f3bfe4d1ea43b98347d4b38e25e9941278e08e441fe22b7a1daf083817e04b75"
+      "bytes": 14049,
+      "sha256": "4c55add87e0044b274eb928ffab80b2e101da1e8314333d18399fbca9629df3c"
     },
     {
       "path": "src/patches.rs",
@@ -752,8 +752,8 @@
     },
     {
       "path": "src/tools.rs",
-      "bytes": 72233,
-      "sha256": "b4484a86d69d2173556d98d831d030cd9793029540707b0479cf8f20deae581e"
+      "bytes": 74959,
+      "sha256": "e951ab503f77b1c072ac2f80a8cb19c889415e38c17df165b30aa3d8e0e4508b"
     },
     {
       "path": "src/tui.rs",
@@ -789,6 +789,11 @@
       "path": "tests/ergonomics_cli.rs",
       "bytes": 12027,
       "sha256": "d356ed9de614ab2679daca2cea559e1c6ab2eaacc47d35f052b77d6f121b4e77"
+    },
+    {
+      "path": "tests/features81_cli.rs",
+      "bytes": 7440,
+      "sha256": "6b261c9652d20d6ab2477d1af0498a0d5d8bae50efce399321374b7a46be07d7"
     },
     {
       "path": "tests/stage4_cli.rs",

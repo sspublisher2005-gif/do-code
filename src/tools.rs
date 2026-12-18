@@ -1913,3 +1913,78 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod feature81_tests {
+    use super::*;
+
+    #[test]
+    fn read_with_symbol_returns_only_that_range_and_keeps_line_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = "fn alpha() {\n    let _ = 1;\n}\n\nfn beta() {\n    let _ = 2;\n}\n";
+        std::fs::write(dir.path().join("a.rs"), source).unwrap();
+        let bad = validate_tool_call(
+            "workspace.read",
+            &serde_json::json!({"path": "a.rs", "symbol": "bad symbol!"}),
+        );
+        assert!(bad.is_err());
+        let args = validate_tool_call(
+            "workspace.read",
+            &serde_json::json!({"path": "a.rs", "symbol": "beta"}),
+        )
+        .unwrap();
+        let out = execute(dir.path(), "workspace.read", &args, 8_192, false);
+        assert!(out.ok, "{}", out.output);
+        assert!(out.output.contains("fn beta"), "{}", out.output);
+        assert!(!out.output.contains("fn alpha"), "{}", out.output);
+        assert!(
+            out.output.contains("5:"),
+            "line numbers must be real: {}",
+            out.output
+        );
+        assert!(
+            out.output.contains("(symbol beta, lines 5..7)"),
+            "{}",
+            out.output
+        );
+    }
+
+    #[test]
+    fn check_command_detection_covers_the_supported_manifests() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(detect_check_command(dir.path()), None);
+        std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname=\"p\"\n").unwrap();
+        assert_eq!(
+            detect_check_command(dir.path()),
+            Some(vec![
+                "cargo".into(),
+                "check".into(),
+                "--message-format=short".into()
+            ])
+        );
+        std::fs::remove_file(dir.path().join("Cargo.toml")).unwrap();
+        std::fs::write(dir.path().join("go.mod"), "module m\n").unwrap();
+        assert_eq!(
+            detect_check_command(dir.path()),
+            Some(vec!["go".into(), "vet".into(), "./...".into()])
+        );
+        std::fs::remove_file(dir.path().join("go.mod")).unwrap();
+        std::fs::write(dir.path().join("tsconfig.json"), "{}").unwrap();
+        assert_eq!(
+            detect_check_command(dir.path()),
+            Some(vec!["tsc".into(), "--noEmit".into()])
+        );
+        std::fs::remove_file(dir.path().join("tsconfig.json")).unwrap();
+        std::fs::write(dir.path().join("pyproject.toml"), "[project]\n").unwrap();
+        assert_eq!(
+            detect_check_command(dir.path()),
+            Some(vec![
+                "python".into(),
+                "-m".into(),
+                "compileall".into(),
+                "-q".into(),
+                ".".into()
+            ])
+        );
+    }
+}

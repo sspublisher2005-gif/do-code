@@ -377,3 +377,17 @@ mod tests {
         assert!(explicit.contains("needle"), "{explicit}");
     }
 }
+
+#[cfg(test)]
+mod feature81_tests {
+    use super::symbol_span;
+
+    #[test]
+    fn symbol_span_finds_rust_and_python_ranges() {
+        let rust = "fn alpha() {\n    let _ = 1;\n}\n\nfn beta() {\n    let _ = 2;\n}\n";
+        assert_eq!(symbol_span(rust, "rs", "beta"), Some((5, 7)));
+        assert_eq!(symbol_span(rust, "rs", "missing"), None);
+        let py = "def alpha():\n    return 1\n\ndef beta():\n    return 2\n\nx = 1\n";
+        assert_eq!(symbol_span(py, "py", "beta"), Some((4, 5)));
+    }
+}

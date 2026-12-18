@@ -1033,6 +1033,18 @@ async fn run(cli: Cli) -> Result<()> {
         println!("One task:         docode \"<task>\"        (asks before sending anything)");
         println!("Start a session:  docode session --live --approve-context-sharing");
         println!("All commands:     docode --help");
+        // Like `claude` / `codex` / `opencode`: typing bare `docode` in a real
+        // terminal opens the interactive session. Pipes keep the four lines
+        // above and exit (scripts stay unchanged). The typed task is the
+        // consent: context sharing is on, writes stay opt-in through y/N.
+        let interactive = std::io::IsTerminal::is_terminal(&std::io::stdin())
+            && std::io::IsTerminal::is_terminal(&std::io::stdout());
+        if interactive {
+            if !strict {
+                crate::sandbox::enable_workspace_exec();
+            }
+            tui::run(&root, true, true, true, 1, false, None).await?;
+        }
         return Ok(());
     };
     if cli.prompt.is_some() {
