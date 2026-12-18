@@ -139,6 +139,30 @@ pub struct LoadedConfig {
     pub path: PathBuf,
 }
 
+/// `%USERPROFILE%\.docode\config.toml` (or `$HOME/.docode/config.toml`): the
+/// model/provider defaults used when a folder has no project config of its own.
+pub fn global_config_path() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|home| PathBuf::from(home).join(".docode").join("config.toml"))
+}
+
+/// A folder is treated as a project when it carries one of the usual markers.
+/// Outside a project Do Code refuses to scan the directory as a repository.
+pub fn is_project_dir(root: &Path) -> bool {
+    [
+        ".git",
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "go.mod",
+        "docode.config.toml",
+        "DOCODE.md",
+    ]
+    .iter()
+    .any(|marker| root.join(marker).exists())
+}
+
 pub fn load(root: &Path) -> Result<LoadedConfig> {
     let canonical_root = fs::canonicalize(root).map_err(|e| io_error(root, e))?;
     let path = canonical_root.join("docode.config.toml");
@@ -188,6 +212,17 @@ pub fn load(root: &Path) -> Result<LoadedConfig> {
         }
         toml::from_str::<DocodeConfig>(&source)
             .map_err(|e| DocodeError::Config(format!("invalid docode.config.toml: {e}")))?
+    } else if let Some(global) = global_config_path().filter(|candidate| candidate.is_file()) {
+        let size = fs::metadata(&global).map(|m| m.len()).unwrap_or(u64::MAX);
+        if size > 128 * 1024 {
+            return Err(DocodeError::Config(
+                "global ~/.docode/config.toml exceeds 128 KiB.".into(),
+            ));
+        }
+        let source = fs::read_to_string(&global).map_err(|e| io_error(&global, e))?;
+        toml::from_str::<DocodeConfig>(&source).map_err(|e| {
+            DocodeError::Config(format!("invalid global ~/.docode/config.toml: {e}"))
+        })?
     } else {
         DocodeConfig::default()
     };

@@ -93,6 +93,11 @@ pub async fn run_with(
     // The mission `/test` and `/status` refer to. Only a completed task turn
     // sets it, so a failed turn cannot attach evidence to the wrong mission.
     let mut last_mission: Option<String> = None;
+    let in_project = crate::config::is_project_dir(&root);
+    let mut chat_history: Vec<(String, String)> = Vec::new();
+    if !in_project {
+        ui.line("No project here — chat answers only. Run `docode init` to start a project.\n");
+    }
 
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
@@ -285,6 +290,35 @@ pub async fn run_with(
             ui.error(&format!(
                 "error: unknown command {command}. /help lists the commands."
             ));
+            continue;
+        }
+        // Chat-first: greetings and plain questions get a text answer — no
+        // mission, no patch, no test gate. Outside a project folder every
+        // message is chat so $HOME is never scanned as a repository.
+        if crate::chat::looks_like_chat(task) {
+            if !live || !approve_context_sharing {
+                ui.error(
+                    "error: chat needs --live and --approve-context-sharing: it sends the message to the configured provider.\nRun: docode session --live --approve-context-sharing",
+                );
+                continue;
+            }
+            if std::io::stderr().is_terminal() {
+                eprintln!("thinking...");
+            }
+            let history: String = chat_history
+                .iter()
+                .map(|(user, answer)| format!("User: {user}\nAssistant: {answer}\n"))
+                .collect();
+            match crate::chat::reply(&root, task, &history, live, approve_context_sharing).await {
+                Ok(answer) => {
+                    ui.line(&answer);
+                    chat_history.push((task.to_owned(), answer));
+                    if chat_history.len() > 10 {
+                        chat_history.remove(0);
+                    }
+                }
+                Err(error) => ui.error(&format!("error: {error}\n")),
+            }
             continue;
         }
         // Only a task that would contact the model needs consent: the banner and

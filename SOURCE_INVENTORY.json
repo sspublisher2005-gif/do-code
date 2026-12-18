@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-18T17:24:42.052226+00:00",
+  "generated_at_utc": "2026-12-18T19:00:49.274894+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 159,
+  "inventory_count": 160,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -576,14 +576,19 @@
       "sha256": "cc4963618616361045ed99443f0ef6352ee01e3c719a94f9eadcf26d41249725"
     },
     {
+      "path": "src/chat.rs",
+      "bytes": 3395,
+      "sha256": "4ee0805f89dca16f2d19b8d04a78676ad16c84c6eee237e56098f1cc7b8740c2"
+    },
+    {
       "path": "src/compounding.rs",
       "bytes": 11257,
       "sha256": "2c168abb732c1d6a8123491c171b03d8517e1484b9c409b8780a36fd80f8b388"
     },
     {
       "path": "src/config.rs",
-      "bytes": 35092,
-      "sha256": "30a9f4b0a8fa0cf047f83845dce9d5fffa1891d492224c04c66814be1a46a676"
+      "bytes": 36486,
+      "sha256": "4154ea76b6defcbd4d1a85e2eaa7ab21892178d7912be62dc7e7488198dd9991"
     },
     {
       "path": "src/context.rs",
@@ -642,8 +647,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 111155,
-      "sha256": "c26b5ed0e5cfe19fcd5f3049014257e7319da4524e1c2c8d3d9833ccc178cf1e"
+      "bytes": 112286,
+      "sha256": "16921c94c6de8d915d6cb187ccbe2179a469e5d78db296b47c9a767695a7d76c"
     },
     {
       "path": "src/mcp.rs",
@@ -722,8 +727,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 16428,
-      "sha256": "301ca91cabe664b0fe53e173e503bbcade5906c79b3b745cc21b236841cf702e"
+      "bytes": 18042,
+      "sha256": "127816e0f8fef56854547931e3e04721e899075d33d319d65676f0dfc8ef56b3"
     },
     {
       "path": "src/skills.rs",

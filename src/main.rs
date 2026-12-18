@@ -1,6 +1,7 @@
 mod acp;
 mod agent_loop;
 mod audit;
+mod chat;
 mod compounding;
 mod config;
 mod context;
@@ -704,13 +705,22 @@ async fn run_prompt_shorthand(
     } else {
         crate::sandbox::enable_workspace_exec();
     }
-    if !root.join("docode.config.toml").exists() {
-        let (config_created, memory_created) = config::initialize(root)?;
-        eprintln!(
-            "Initialized local Do Code files (config {} , DOCODE.md {}); no network used.",
-            if config_created { "created" } else { "present" },
-            if memory_created { "created" } else { "present" }
-        );
+    let has_project_config = root.join("docode.config.toml").is_file();
+    let has_global = config::global_config_path().is_some_and(|path| path.is_file());
+    if !has_project_config && !has_global {
+        if config::is_project_dir(root) {
+            let (config_created, memory_created) = config::initialize(root)?;
+            eprintln!(
+                "Initialized local Do Code files (config {} , DOCODE.md {}); no network used.",
+                if config_created { "created" } else { "present" },
+                if memory_created { "created" } else { "present" }
+            );
+        } else {
+            return Err(DocodeError::Message(
+                "No project here. Run `docode init` to start one, or cd into a project folder."
+                    .into(),
+            ));
+        }
     }
     let loaded = config::load(root)?;
     let target = format!(
@@ -726,6 +736,23 @@ async fn run_prompt_shorthand(
         return Err(DocodeError::Safety(format!(
             "docode \"<task>\" asks for confirmation in a terminal because it sends the task and the selected repository files to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing (or pass --yes to accept the single-step flow)"
         )));
+    }
+    // Chat-first: a greeting or plain question gets a text answer — no
+    // mission, no patch, no test gate, and outside a project folder nothing
+    // is scanned as a repository.
+    if !config::is_project_dir(root) && !chat::looks_like_chat(prompt) {
+        return Err(DocodeError::Message(
+            "No project here. Run `docode init` to start one, or cd into a project folder.".into(),
+        ));
+    }
+    if chat::looks_like_chat(prompt) {
+        let answer = chat::reply(root, prompt, "", true, true).await?;
+        if json {
+            println!("{}", json!({"answer": answer}));
+        } else {
+            println!("{answer}");
+        }
+        return Ok(());
     }
     // The typed prompt is the consent for the single-step default flow; the
     // only question in a terminal is the Apply confirmation below.
