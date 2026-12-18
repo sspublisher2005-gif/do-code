@@ -36,17 +36,9 @@ pub fn looks_like_chat(text: &str) -> bool {
         "build ",
         "test ",
     ];
-    let has_edit = edit_verbs.iter().any(|verb| lower.contains(verb));
-    if has_edit {
-        return false;
-    }
-    trimmed.ends_with('?')
-        || [
-            "hi", "hello", "hey", "thanks", "thank ", "who ", "what ", "why ", "how ", "explain",
-            "tell ", "help",
-        ]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    // A message without an edit verb is conversation (greeting, opinion,
+    // question); only edit requests reach the tool loop.
+    !edit_verbs.iter().any(|verb| lower.contains(verb))
 }
 
 /// Ask the configured model for one plain-text reply. In a project folder a

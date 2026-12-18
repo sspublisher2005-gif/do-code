@@ -295,7 +295,7 @@ pub async fn run_with(
         // Chat-first: greetings and plain questions get a text answer — no
         // mission, no patch, no test gate. Outside a project folder every
         // message is chat so $HOME is never scanned as a repository.
-        if crate::chat::looks_like_chat(task) {
+        if !in_project || crate::chat::looks_like_chat(task) {
             if !live || !approve_context_sharing {
                 ui.error(
                     "error: chat needs --live and --approve-context-sharing: it sends the message to the configured provider.\nRun: docode session --live --approve-context-sharing",
