@@ -49,9 +49,10 @@ pub fn tool_schemas(process_run_enabled: bool, allow_writes: bool) -> Vec<Value>
             }}
         }}),
         json!({"type":"function","function":{
-            "name":"workspace.read","description":"Read a bounded workspace file. Returns redacted text. Size is capped by the project's configured read limit.",
+            "name":"workspace.read","description":"Read a bounded workspace file (or one symbol's line range with symbol) as line:hash | content. Returns redacted text. Size is capped by the project's configured read limit.",
             "parameters":{"type":"object","properties":{
-                "path":{"type":"string","description":"relative file path"}
+                "path":{"type":"string","description":"relative file path"},
+                "symbol":{"type":"string","description":"optional symbol name: return only that function/struct/class line range"}
             },"required":["path"]}
         }}),
         json!({"type":"function","function":{

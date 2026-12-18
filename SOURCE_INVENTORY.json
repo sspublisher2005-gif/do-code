@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-17T16:55:02.622214+00:00",
+  "generated_at_utc": "2026-12-18T13:48:59.514926+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 158,
@@ -567,8 +567,8 @@
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 85722,
-      "sha256": "b8300096a85e1dfadddd1c6a8aa440404f46ef081cc4f9a86e940b98d3569b87"
+      "bytes": 93279,
+      "sha256": "6febe0207c3a36f255017798b92458c63adc1856ebb542297b1ccdb1f6e8bb14"
     },
     {
       "path": "src/audit.rs",
@@ -642,13 +642,13 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 110294,
-      "sha256": "13fcd4b52745406382e23587912aa246f68e835608f8a477ac84670db5fb25b7"
+      "bytes": 110501,
+      "sha256": "5ef34bd5e290fd586e58725dccdc9e3abadf9222161bf84d7b4f52927f071870"
     },
     {
       "path": "src/mcp.rs",
-      "bytes": 18588,
-      "sha256": "731a2fb2331cde55e075862b7a65fc9ea210022da0fbd7c59323e2f73c0b99a8"
+      "bytes": 20031,
+      "sha256": "95b9d3c301b7bf42ffe7577211aff474d75788358f62fccd9d464f21c4669c62"
     },
     {
       "path": "src/memory.rs",
@@ -672,8 +672,8 @@
     },
     {
       "path": "src/outline.rs",
-      "bytes": 12007,
-      "sha256": "7b165cdee8137d30efb1f1c7f1dff6fdc1d6d832ea8f49326e7a32111fe9c3e8"
+      "bytes": 13541,
+      "sha256": "f3bfe4d1ea43b98347d4b38e25e9941278e08e441fe22b7a1daf083817e04b75"
     },
     {
       "path": "src/patches.rs",
@@ -687,8 +687,8 @@
     },
     {
       "path": "src/provider.rs",
-      "bytes": 67651,
-      "sha256": "e12520c0830f4177484a068a6df3849b044b91760c7c8650613f07d627526d57"
+      "bytes": 67847,
+      "sha256": "1d724ccf7cd14f7dcd893e906c3005c9641afa2a9a5c26b4831755cfbd01ff1d"
     },
     {
       "path": "src/qualification.rs",
@@ -752,8 +752,8 @@
     },
     {
       "path": "src/tools.rs",
-      "bytes": 68492,
-      "sha256": "28e32a0b600d8ccf6f3929644a360feff6e287a403c7572b027ea4ae160e52f4"
+      "bytes": 72233,
+      "sha256": "b4484a86d69d2173556d98d831d030cd9793029540707b0479cf8f20deae581e"
     },
     {
       "path": "src/tui.rs",

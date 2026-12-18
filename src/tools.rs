@@ -80,16 +80,43 @@ fn line_hash(line: &str) -> u8 {
 /// Render a read as `line:2hex | content` so the model can cite a line by its
 /// number and hash instead of counting newlines.
 fn annotate_read(text: &str) -> String {
+    annotate_read_from(text, 1)
+}
+
+fn annotate_read_from(text: &str, start_line: usize) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 16);
     for (index, line) in text.lines().enumerate() {
-        out.push_str(&format!(
-            "{}:{:02x} | {}\n",
-            index + 1,
-            line_hash(line),
-            line
-        ));
+        let line_no = start_line + index;
+        out.push_str(&format!("{}:{:02x} | {}\n", line_no, line_hash(line), line));
     }
     out
+}
+
+/// Fast compiler/type-check command for the project at `root`, or None.
+pub(crate) fn detect_check_command(root: &Path) -> Option<Vec<String>> {
+    if root.join("Cargo.toml").is_file() {
+        return Some(vec![
+            "cargo".into(),
+            "check".into(),
+            "--message-format=short".into(),
+        ]);
+    }
+    if root.join("tsconfig.json").is_file() {
+        return Some(vec!["tsc".into(), "--noEmit".into()]);
+    }
+    if root.join("go.mod").is_file() {
+        return Some(vec!["go".into(), "vet".into(), "./...".into()]);
+    }
+    if root.join("pyproject.toml").is_file() || root.join("setup.py").is_file() {
+        return Some(vec![
+            "python".into(),
+            "-m".into(),
+            "compileall".into(),
+            "-q".into(),
+            ".".into(),
+        ]);
+    }
+    None
 }
 
 /// Reverse of `annotate_read`. Strips `line:2hex | ` prefixes only when every
@@ -249,6 +276,7 @@ pub fn tool_policy_with(name: &str, exec_enabled: bool) -> ToolPolicy {
         // `allow_writes` (off by default) before it touches the disk.
         "workspace.write" | "workspace.delete" | "workspace.rename" => ToolPolicy::Execute,
         "process.run" if exec_enabled => ToolPolicy::Execute,
+        "workspace.check" if exec_enabled => ToolPolicy::Execute,
         _ => ToolPolicy::Deny,
     }
 }
@@ -268,12 +296,28 @@ pub fn validate_tool_call(name: &str, args: &Value) -> Result<Value> {
         }
         "workspace.read" => {
             let path = req_rel_path(obj, "path")?;
-            // The operator's limits.max_read_bytes is the cap. A model-supplied
-            // size used to override it here, which both broke the configured
-            // ceiling and let a model request 700 bytes and then fail on every
-            // real file.
-            serde_json::json!({"path": path})
+            let mut out = serde_json::json!({"path": path});
+            if let Some(value) = obj.get("symbol") {
+                let text = value.as_str().ok_or_else(|| {
+                    DocodeError::Message("tool 'workspace.read' symbol must be a string".into())
+                })?;
+                let text = text.trim();
+                if text.is_empty()
+                    || text.len() > 128
+                    || !text
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+                {
+                    return Err(DocodeError::Message(
+                        "tool 'workspace.read' symbol must be 1..128 characters of [A-Za-z0-9_:]."
+                            .into(),
+                    ));
+                }
+                out["symbol"] = serde_json::json!(text);
+            }
+            out
         }
+        "workspace.check" => serde_json::json!({}),
         "load_skill" => {
             let name = req_string(obj, "name", 128)?;
             serde_json::json!({"name": name})
@@ -474,13 +518,58 @@ pub fn execute_with(
         }
         "workspace.read" => {
             let path = args["path"].as_str().unwrap_or("");
+            let symbol = args.get("symbol").and_then(Value::as_str);
             files::read(root, path, max_read_bytes)
-                .map(|text| annotate_read(&text))
+                .and_then(|text| match symbol {
+                    None => Ok(annotate_read(&text)),
+                    Some(symbol) => {
+                        let ext = path.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
+                        if let Some((start, end)) =
+                            crate::outline::symbol_span(&text, ext, symbol)
+                        {
+                            let slice = text
+                                .lines()
+                                .skip(start - 1)
+                                .take(end - start + 1)
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            Ok(format!(
+                                "{path} (symbol {symbol}, lines {start}..{end})\n{}",
+                                annotate_read_from(&slice, start)
+                            ))
+                        } else {
+                            Err(crate::error::DocodeError::Message(format!(
+                                "symbol '{symbol}' not found in '{path}'; search or read the whole file."
+                            )))
+                        }
+                    }
+                })
                 .inspect(|_| {
                     if let Ok(resolved) = files::resolve_workspace_file(root, path) {
                         mark_seen(&resolved);
                     }
                 })
+        }
+        "workspace.check" => {
+            let Some(argv) = detect_check_command(root) else {
+                return ToolResult::err(
+                    name,
+                    "no_check_command",
+                    "no recognised project manifest found for workspace.check (Cargo.toml, tsconfig.json, go.mod, pyproject.toml).".into(),
+                    started,
+                );
+            };
+            match crate::sandbox::run_in_project(root, &argv, 120_000) {
+                Ok(outcome) => {
+                    saved_log = outcome.log.clone();
+                    if !outcome.output.is_empty() {
+                        Ok(format!("{}\n[receipt] {}", outcome.output, outcome.receipt))
+                    } else {
+                        Ok(format!("[receipt] {}", outcome.receipt))
+                    }
+                }
+                Err(error) => Err(error),
+            }
         }
         "load_skill" => crate::skills::load(root, args["name"].as_str().unwrap_or("")),
         "workspace.search" => files::search(

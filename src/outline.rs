@@ -36,6 +36,58 @@ pub fn is_noise_path(path: &str) -> bool {
         || name.ends_with(".min.css")
 }
 
+/// 1-based inclusive line span of a named symbol, or None when not found.
+pub fn symbol_span(content: &str, ext: &str, name: &str) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = content.lines().collect();
+    let (line_no, _, _) = symbols(content, ext)
+        .into_iter()
+        .find(|(_, _, symbol)| symbol == name)?;
+    let start = line_no;
+    if ext == "py" {
+        let base_indent = lines[start - 1]
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .count();
+        let mut end = start;
+        for (i, line) in lines.iter().enumerate().skip(start) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+            if indent <= base_indent {
+                break;
+            }
+            end = i + 1;
+        }
+        return Some((start, end));
+    }
+    let mut depth = 0i32;
+    let mut seen = false;
+    for (i, line) in lines.iter().enumerate().skip(start - 1) {
+        for ch in line.chars() {
+            match ch {
+                '{' => {
+                    depth += 1;
+                    seen = true;
+                }
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if seen && depth <= 0 {
+            return Some((start, i + 1));
+        }
+        if !seen && i > start + 3 {
+            break;
+        }
+    }
+    if seen {
+        Some((start, lines.len()))
+    } else {
+        Some((start, start))
+    }
+}
+
 pub fn outline(root: &Path, max_lines: usize) -> Result<String> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_files(root, root, &mut files)?;

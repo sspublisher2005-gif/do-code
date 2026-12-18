@@ -81,23 +81,36 @@ pub fn validate(config: &McpConfig) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct McpTool {
     pub name: String,
     pub description: String,
     pub read_only: bool,
+    pub input_schema: Option<Value>,
+}
+
+static APPROVE_MCP_MUTATIONS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// `--approve-mcp`: allow non-read-only MCP tools for this process.
+pub fn set_approve_mutations(value: bool) {
+    APPROVE_MCP_MUTATIONS.store(value, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn mutations_approved() -> bool {
+    APPROVE_MCP_MUTATIONS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// One running stdio server. Dropping it kills the child.
-struct StdioServer {
+pub struct McpClient {
     child: Child,
     stdin: ChildStdin,
     responses: mpsc::Receiver<Value>,
     next_id: u64,
 }
 
-impl StdioServer {
-    fn spawn(server: &McpServerConfig) -> Result<Self> {
+impl McpClient {
+    pub fn spawn(server: &McpServerConfig) -> Result<Self> {
         let mut command = Command::new(&server.command);
         command.args(&server.args).env_clear();
         for key in crate::sandbox::ENV_ALLOWLIST {
@@ -203,7 +216,7 @@ impl StdioServer {
         }
     }
 
-    fn initialize(&mut self) -> Result<()> {
+    pub fn initialize(&mut self) -> Result<()> {
         self.request(
             "initialize",
             json!({
@@ -215,7 +228,7 @@ impl StdioServer {
         self.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
     }
 
-    fn list_tools(&mut self) -> Result<Vec<McpTool>> {
+    pub fn list_tools(&mut self) -> Result<Vec<McpTool>> {
         let result = self.request("tools/list", json!({}))?;
         let tools = result
             .get("tools")
@@ -237,24 +250,49 @@ impl StdioServer {
                         .and_then(|annotations| annotations.get("readOnlyHint"))
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    input_schema: tool.get("inputSchema").cloned(),
                 })
             })
             .collect())
     }
 
-    fn call_tool(&mut self, name: &str, arguments: Value) -> Result<Value> {
+    pub fn call_tool(&mut self, name: &str, arguments: Value) -> Result<Value> {
         self.request("tools/call", json!({"name": name, "arguments": arguments}))
+    }
+
+    /// Call a tool and flatten its text content for the agent transcript.
+    pub fn call_text(&mut self, tool: &str, arguments: Value) -> Result<String> {
+        let result = self.call_tool(tool, arguments)?;
+        let mut texts: Vec<String> = Vec::new();
+        if let Some(content) = result.get("content").and_then(Value::as_array) {
+            for item in content {
+                if let Some(text) = item.get("text").and_then(Value::as_str) {
+                    texts.push(safe_text(text));
+                }
+            }
+        }
+        let joined = if texts.is_empty() {
+            safe_text(&result.to_string())
+        } else {
+            texts.join("\n")
+        };
+        if result.get("isError").and_then(Value::as_bool) == Some(true) {
+            return Err(DocodeError::Message(format!(
+                "MCP tool '{tool}' reported an error: {joined}"
+            )));
+        }
+        Ok(joined)
     }
 }
 
-impl Drop for StdioServer {
+impl Drop for McpClient {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
-fn connect(root: &Path, server: &str) -> Result<StdioServer> {
+fn connect(root: &Path, server: &str) -> Result<McpClient> {
     let loaded = crate::config::load(root)?;
     let config = loaded
         .config
@@ -267,7 +305,7 @@ fn connect(root: &Path, server: &str) -> Result<StdioServer> {
                 "no MCP server named '{server}' is configured in docode.config.toml ([mcp].servers)."
             ))
         })?;
-    let mut client = StdioServer::spawn(config)?;
+    let mut client = McpClient::spawn(config)?;
     client.initialize()?;
     Ok(client)
 }
@@ -295,7 +333,7 @@ pub fn list(root: &Path) -> Result<String> {
     }
     let mut out = String::new();
     for config in &loaded.config.mcp.servers {
-        let mut client = StdioServer::spawn(config)?;
+        let mut client = McpClient::spawn(config)?;
         client.initialize()?;
         let tools = client.list_tools()?;
         out.push_str(&format!("{}: {} tool(s)\n", config.name, tools.len()));

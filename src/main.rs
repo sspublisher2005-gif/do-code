@@ -65,6 +65,9 @@ struct Cli {
     /// After `agent`, list the evidence receipts this mission recorded.
     #[arg(long, global = true)]
     receipt: bool,
+    /// Allow non-read-only MCP tools (not marked readOnlyHint) in the agent loop for this run.
+    #[arg(long, global = true)]
+    approve_mcp: bool,
     /// Mode: default/vibe/pro run commands with the workspace-allowlisted driver; strict forces the OS containment sandbox (same as --sandbox).
     #[arg(long, global = true, value_name = "MODE")]
     mode: Option<String>,
@@ -1001,6 +1004,7 @@ async fn run(cli: Cli) -> Result<()> {
     if cli.offline {
         config::force_local_only();
     }
+    crate::mcp::set_approve_mutations(cli.approve_mcp);
     // Mode selection (see run_prompt_shorthand / session):
     //   default when a prompt or session runs -> workspace-allowlisted driver
     //   strict (--sandbox / --mode strict) -> OS containment driver only

@@ -769,6 +769,43 @@ async fn agent_run(
             system_prompt.push('\n');
         }
     }
+    // In-loop MCP: connect configured servers once, index their tools, and
+    // expose them as <server>_<tool> (or one mcp_call meta-tool past the cap).
+    let mut mcp_clients: Vec<crate::mcp::McpClient> = Vec::new();
+    let mut mcp_tools: Vec<(String, usize, crate::mcp::McpTool)> = Vec::new();
+    for server in &loaded.config.mcp.servers {
+        match crate::mcp::McpClient::spawn(server).and_then(|mut client| {
+            client.initialize()?;
+            let tools = client.list_tools()?;
+            Ok((client, tools))
+        }) {
+            Ok((client, tools)) => {
+                let index = mcp_clients.len();
+                mcp_clients.push(client);
+                for tool in tools {
+                    mcp_tools.push((format!("{}_{}", server.name, tool.name), index, tool));
+                }
+            }
+            Err(error) => progress(&format!(
+                "MCP server '{}' unavailable: {}",
+                server.name,
+                clip(&error.to_string(), 120)
+            )),
+        }
+    }
+    let mcp_direct = mcp_tools.len() <= 16;
+    if !mcp_tools.is_empty() {
+        system_prompt.push_str(
+            "\n\nMCP tools (call directly by name; mutating tools need --approve-mcp):\n",
+        );
+        for (name, _, tool) in mcp_tools.iter().take(40) {
+            system_prompt.push_str(&format!(
+                "- {name}: {}{}\n",
+                if tool.read_only { "" } else { "[mutating] " },
+                clip(&tool.description.replace('\n', " "), 100)
+            ));
+        }
+    }
     // Approvals are read once: a mutation the risk engine scores as "ask" is
     // refused unless the user remembered it with `docode approvals allow`.
     let mut approvals = crate::risk::ApprovalMemory::load(&root)?;
@@ -854,6 +891,30 @@ async fn agent_run(
                 "description":"Load the full instructions of a workspace skill listed in the system prompt. Arguments: {\"name\": \"<skill>\"}.",
                 "parameters":{"type":"object","properties":{"name":{"type":"string","description":"skill name from the index"}},"required":["name"]}
             }}));
+            if process_run_enabled {
+                schemas.push(serde_json::json!({"type":"function","function":{
+                    "name":"workspace.check",
+                    "description":"Run a fast compile/type check for this project (cargo check / tsc --noEmit / go vet / python compileall) and return bounded diagnostics. Feedback only, not test evidence.",
+                    "parameters":{"type":"object","properties":{}}
+                }}));
+            }
+            if !mcp_tools.is_empty() {
+                if mcp_direct {
+                    for (name, _, tool) in &mcp_tools {
+                        schemas.push(serde_json::json!({"type":"function","function":{
+                            "name": name,
+                            "description": clip(&format!("MCP tool: {}", tool.description.replace('\n', " ")), 140),
+                            "parameters": tool.input_schema.clone().unwrap_or_else(|| serde_json::json!({"type":"object"}))
+                        }}));
+                    }
+                } else {
+                    schemas.push(serde_json::json!({"type":"function","function":{
+                        "name": "mcp_call",
+                        "description": "Call one MCP tool by its full name from the system prompt index. Arguments: {\"tool\": \"<server>_<tool>\", \"arguments\": {...}}.",
+                        "parameters": {"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"object"}},"required":["tool"]}
+                    }}));
+                }
+            }
             let route_cfg = crate::router::config_for_route(&loaded.config, &routes[route_index]);
             let turn = match provider::generate_text(
                 &root,
@@ -966,6 +1027,84 @@ async fn agent_run(
                             .collect();
                     let mut approved: Vec<(String, serde_json::Value)> = Vec::new();
                     for (call_name, call_args) in calls {
+                        let mcp_request = if call_name == "mcp_call" && !mcp_direct {
+                            call_args
+                                .get("tool")
+                                .and_then(serde_json::Value::as_str)
+                                .map(|tool| {
+                                    (
+                                        tool.to_owned(),
+                                        call_args
+                                            .get("arguments")
+                                            .cloned()
+                                            .unwrap_or_else(|| serde_json::json!({})),
+                                    )
+                                })
+                        } else {
+                            Some((call_name.clone(), call_args.clone()))
+                        };
+                        if let Some((mcp_name, mcp_args)) = mcp_request
+                            && let Some((_, server_index, tool)) =
+                                mcp_tools.iter().find(|(name, _, _)| name == &mcp_name)
+                        {
+                            let server_index = *server_index;
+                            let tool_name = tool.name.clone();
+                            let read_only = tool.read_only;
+                            if !read_only && !crate::mcp::mutations_approved() {
+                                audit::append(
+                                    &root,
+                                    "agent.tool_denied",
+                                    "denied",
+                                    BTreeMap::from([
+                                        ("missionId".into(), serde_json::json!(mission_id)),
+                                        ("tool".into(), serde_json::json!(mcp_name)),
+                                        (
+                                            "reason".into(),
+                                            serde_json::json!("mcp_mutation_needs_approval"),
+                                        ),
+                                    ]),
+                                )?;
+                                transcript.push_str(&format!(
+                                    "Turn {model_requests}: tool {mcp_name} -> DENIED: this MCP tool is not read-only; re-run with --approve-mcp to allow it. No call was sent.\n"
+                                ));
+                                consecutive_tool_failures += 1;
+                                continue;
+                            }
+                            let outcome = match mcp_clients.get_mut(server_index) {
+                                Some(client) => client.call_text(&tool_name, mcp_args),
+                                None => Err(crate::error::DocodeError::Message(
+                                    "MCP server is not connected".into(),
+                                )),
+                            };
+                            let (ok, text) = match outcome {
+                                Ok(text) => (true, text),
+                                Err(error) => (false, error.to_string()),
+                            };
+                            audit::append(
+                                &root,
+                                "agent.tool_call",
+                                if ok { "succeeded" } else { "tool_error" },
+                                BTreeMap::from([
+                                    ("missionId".into(), serde_json::json!(mission_id)),
+                                    ("tool".into(), serde_json::json!(mcp_name)),
+                                    ("ok".into(), serde_json::json!(ok)),
+                                    ("mcp".into(), serde_json::json!(true)),
+                                ]),
+                            )?;
+                            progress(&format!(
+                                "tool {mcp_name}: {}",
+                                if ok { "ok" } else { "FAILED" }
+                            ));
+                            tools_called.push(mcp_name.clone());
+                            if !ok {
+                                consecutive_tool_failures += 1;
+                            }
+                            transcript.push_str(&format!(
+                                "Turn {model_requests}: tool {mcp_name} -> {}\n",
+                                clip(&text, 8000)
+                            ));
+                            continue;
+                        }
                         let normalized = match tools::validate_tool_call(&call_name, &call_args) {
                             Ok(value) => value,
                             Err(error) => {
