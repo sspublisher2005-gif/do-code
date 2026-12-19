@@ -11,7 +11,9 @@
 //!     Full adversarial proof is still pending; command execution stays
 //!     disabled until `sandbox self-test` passes on a real disposable
 //!     Windows runner.
-//!   - Linux / macOS: not yet implemented; execution stays disabled.
+//!   - Linux / macOS: the default workspace-allowlisted driver runs commands
+//!     (env-scrubbed only, no OS jail); --sandbox/--mode strict wraps bwrap
+//!     (Linux) or sandbox-exec (macOS) when present.
 
 #[cfg(windows)]
 use crate::error::{DocodeError, Result};
@@ -1344,7 +1346,10 @@ pub fn run_in_project(
 /// The default driver: start the command in the project directory with a
 /// scrubbed environment (only `ENV_ALLOWLIST` names, values that look like
 /// credentials skipped), capture both streams head+tail, stream the full log,
-/// and redact before returning.
+/// and redact before returning. This is NOT an OS sandbox: there is no
+/// filesystem or network jail (the child runs with the user's full privileges);
+/// `--sandbox` / `--mode strict` selects the AppContainer / bwrap /
+/// sandbox-exec drivers instead.
 fn run_captured_command(
     root: &std::path::Path,
     argv: &[String],
@@ -1495,6 +1500,9 @@ fn run_captured_command(
         "output_truncated": truncated,
         "patch_hash": serde_json::Value::Null,
         "sandbox": sandbox_label,
+        "confinement": "env-allowlist-only",
+        "filesystem_jail": false,
+        "network_jail": false,
         "timestamp": crate::storage::timestamp(),
     })
     .to_string();
