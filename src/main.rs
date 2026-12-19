@@ -877,10 +877,7 @@ async fn run_prompt_shorthand(
                 println!("{value}");
             } else {
                 println!("\nStatus: VERIFIED ({detail})");
-                println!(
-                    "Receipt: {} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)",
-                    receipt
-                );
+                println!("Receipt: {receipt} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)");
             }
             Ok(())
         }
