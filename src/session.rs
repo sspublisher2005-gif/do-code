@@ -110,7 +110,12 @@ pub async fn run_with(
         if !interactive {
             ui.prompt(allow_writes)?;
         }
-        let line = match read_answer(&root, interactive, &mut input_history, prompt_label)? {
+        let line = match read_answer(
+            &root,
+            interactive,
+            &mut input_history,
+            if interactive { prompt_label } else { "" },
+        )? {
             Some(line) => line,
             None => {
                 println!();
