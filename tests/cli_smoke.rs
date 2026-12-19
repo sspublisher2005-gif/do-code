@@ -890,3 +890,32 @@ fn acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn default_help_shows_only_the_four_first_run_commands() {
+    let help = docode().arg("--help").output().unwrap();
+    let text = String::from_utf8_lossy(&help.stdout);
+    for visible in ["init", "doctor", "session"] {
+        assert!(
+            text.contains(&format!("  {visible} ")),
+            "missing {visible}: {text}"
+        );
+    }
+    for legacy in [
+        "plan",
+        "run",
+        "agent",
+        "mcp",
+        "pilot",
+        "freeze",
+        "receipt-verify",
+    ] {
+        let line = text
+            .lines()
+            .find(|line| line.trim_start().starts_with(&format!("{legacy} ")));
+        assert!(
+            line.is_none(),
+            "legacy command {legacy} leaked into --help: {text}"
+        );
+    }
+}

@@ -96,21 +96,25 @@ enum Command {
     /// Diagnose local configuration, privacy, state storage, and execution limits.
     Doctor,
     /// Read validated Do Code configuration.
+    #[command(hide = true)]
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
     },
     /// Inspect workspace files using bounded, read-only tools.
+    #[command(hide = true)]
     Files {
         #[command(subcommand)]
         command: FilesCommand,
     },
     /// Inspect the local, redacted JSONL audit trail.
+    #[command(hide = true)]
     Audit {
         #[arg(long = "tail", default_value_t = 20)]
         count: usize,
     },
     /// Build or refresh a hash-bound repository index (local only).
+    #[command(hide = true)]
     Index {
         #[arg(long, default_value_t = 1_000)]
         max_files: usize,
@@ -120,6 +124,7 @@ enum Command {
         max_total_bytes: u64,
     },
     /// Select bounded task-relevant repository context locally; this does not contact a model.
+    #[command(hide = true)]
     Context {
         task: String,
         #[arg(long, default_value_t = 12)]
@@ -128,30 +133,38 @@ enum Command {
         max_chars: usize,
     },
     /// List the available Do Code AI roles and their current execution limits.
+    #[command(hide = true)]
     Agents {
         #[command(subcommand)]
         command: Option<AgentsCommand>,
     },
     /// Ask the configured model for repository research and an architecture plan. Requires explicit consent.
+    #[command(hide = true)]
     Plan(WorkflowArgs),
     /// Run the multi-role proposal workflow; changes remain a patch until explicitly applied.
+    #[command(hide = true)]
     Run(WorkflowArgs),
     /// Run the single-agent tool loop: the model decides its own tool calls; changes remain a patch until explicitly applied.
+    #[command(hide = true)]
     Agent(AgentArgs),
     /// Interactive line-mode session: one task per line, read the diff, apply with an explicit y.
     Session(SessionArgs),
     /// Same loop and flags as `session`; kept so existing scripts keep working
     /// on a pipe.
+    #[command(hide = true)]
     Tui(SessionArgs),
     /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
     /// drive a mission. JSON-RPC only: diagnostics go to stderr.
+    #[command(hide = true)]
     Acp(SessionArgs),
     /// Inspect saved missions.
+    #[command(hide = true)]
     Mission {
         #[command(subcommand)]
         command: MissionCommand,
     },
     /// Preview a stored proposal, or apply it only with --approve.
+    #[command(hide = true)]
     Apply {
         mission_id: String,
         #[arg(long)]
@@ -165,12 +178,15 @@ enum Command {
         unlock_tests: Option<String>,
     },
     /// Verify mission evidence. This reports missing checks and never invents test results.
+    #[command(hide = true)]
     Verify { mission_id: String },
     /// Mark a mission as completed. Only succeeds when passing test evidence exists.
+    #[command(hide = true)]
     Complete { mission_id: String },
     /// Run a test command yourself and record the result as LOCAL_UNSANDBOXED
     /// evidence for a mission. The agent cannot trigger this; you type it.
     /// The command runs in the project root, outside the OS sandbox.
+    #[command(hide = true)]
     RecordTest {
         mission_id: String,
         /// Stop the command after this many seconds (nonzero).
@@ -183,6 +199,7 @@ enum Command {
     /// Re-check a saved evidence receipt offline. No project, no model, no network:
     /// pass the path to `<evidence-id>.json` and it re-hashes the record and its log.
     /// Proves the receipt is exactly what was written, not that the test proved the change.
+    #[command(hide = true)]
     ReceiptVerify {
         /// Path to a saved `<evidence-id>.json` (its log must sit beside it).
         manifest: PathBuf,
@@ -191,12 +208,14 @@ enum Command {
         binary: Option<PathBuf>,
     },
     /// List and call tools exposed by configured stdio MCP servers.
+    #[command(hide = true)]
     Mcp {
         #[command(subcommand)]
         command: McpCommand,
     },
     /// Inspect a saved mission's state and the next safe action. With
     /// --continue, re-enter the agent loop on the same mission instead.
+    #[command(hide = true)]
     Resume {
         mission_id: String,
         /// Continue the stored mission in a live agent loop instead of only
@@ -216,6 +235,7 @@ enum Command {
         allow_writes: bool,
     },
     /// Restore a prior checkpoint only with explicit approval and conflict checks.
+    #[command(hide = true)]
     Undo {
         mission_id: String,
         checkpoint_id: Option<String>,
@@ -223,62 +243,76 @@ enum Command {
         approve: bool,
     },
     /// Emergency stop for new remote-model workflows and patch writes.
+    #[command(hide = true)]
     Freeze {
         #[command(subcommand)]
         command: FreezeCommand,
     },
     /// Unfreeze requires explicit approval.
+    #[command(hide = true)]
     Unfreeze {
         #[arg(long)]
         approve: bool,
     },
     /// Inspect native sandbox readiness and what stays off without a qualification record.
+    #[command(hide = true)]
     Sandbox {
         #[command(subcommand)]
         command: SandboxCommand,
     },
     /// Print a compact outline of the repository's top-level symbols.
+    #[command(hide = true)]
     Outline {
         #[arg(long, default_value_t = 500)]
         max_lines: usize,
     },
     /// Manage human-readable, user-confirmed local learning memory.
+    #[command(hide = true)]
     Memory {
         #[command(subcommand)]
         command: MemoryCommand,
     },
     /// Create a Decision Arena brief without attaching repository files or memory.
+    #[command(hide = true)]
     Pilot(DecisionArgs),
     /// Browse previously saved Decision Arena records.
+    #[command(hide = true)]
     Decisions {
         #[command(subcommand)]
         command: DecisionHistoryCommand,
     },
     /// Browse integrity-checked evidence for a mission.
+    #[command(hide = true)]
     Evidence {
         #[command(subcommand)]
         command: EvidenceCommand,
     },
     /// Check model configuration or send an explicitly approved diagnostic request.
+    #[command(hide = true)]
     Model {
         #[command(subcommand)]
         command: ModelCommand,
     },
     /// Show a mission's task board with owners, file locks, and acceptance criteria.
+    #[command(hide = true)]
     Tasks { mission_id: String },
     /// Show a mission's spec-first contract (goal, allowed paths, required tests).
+    #[command(hide = true)]
     Contract { mission_id: String },
     /// Manage the compounding loop: propose lessons, approve them into playbooks.
+    #[command(hide = true)]
     Lessons {
         #[command(subcommand)]
         command: LessonsCommand,
     },
     /// Show remembered approval decisions (never includes dangerous-action grants).
+    #[command(hide = true)]
     Approvals {
         #[command(subcommand)]
         command: Option<ApprovalsCommand>,
     },
     /// Show how the risk engine classifies a command (transparency; no execution).
+    #[command(hide = true)]
     Risk {
         /// The command text to classify, e.g. "cargo test" or "git push --force".
         command: String,
