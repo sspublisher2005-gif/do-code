@@ -295,7 +295,7 @@ pub async fn run_with(
         // Chat-first: greetings and plain questions get a text answer — no
         // mission, no patch, no test gate. Outside a project folder every
         // message is chat so $HOME is never scanned as a repository.
-        if !in_project || crate::chat::looks_like_chat(task) {
+        if !in_project {
             if !live || !approve_context_sharing {
                 ui.error(
                     "error: chat needs --live and --approve-context-sharing: it sends the message to the configured provider.\nRun: docode session --live --approve-context-sharing",
@@ -336,7 +336,7 @@ pub async fn run_with(
             eprintln!("working... one task can take several minutes. Ctrl-C ends the session.");
         }
         let started = std::time::Instant::now();
-        let outcome = match agent_loop::agent_with(
+        let outcome = match agent_loop::interactive_with(
             &root,
             task,
             live,
@@ -357,6 +357,14 @@ pub async fn run_with(
             }
         };
         last_mission = Some(outcome.mission_id.clone());
+        if let Some(answer) = &outcome.answer {
+            ui.line(answer);
+            chat_history.push((task.to_owned(), answer.clone()));
+            if chat_history.len() > 10 {
+                chat_history.remove(0);
+            }
+            continue;
+        }
         let elapsed = started.elapsed();
         ui.status(
             crate::evidence::EvidenceTier::current(),

@@ -244,6 +244,8 @@ pub struct AgentOutcome {
     /// The model's closing summary. A delegated subtask reports through this and
     /// never through a patch, so its parent has text to read, not a claim.
     pub summary: Option<String>,
+    /// Plain-text chat answer from the unified interactive loop (no patch).
+    pub answer: Option<String>,
 }
 
 /// Evidence provenance for a proposal accepted with no executed test.
@@ -386,6 +388,8 @@ enum ModelTurn {
     Report {
         summary: String,
     },
+    /// Plain-text conversational answer.
+    Answer(String),
     Invalid(String),
 }
 
@@ -400,6 +404,10 @@ enum LoopEnd {
     },
     Reported {
         summary: String,
+    },
+    /// Plain-text answer in the unified interactive loop.
+    Answered {
+        text: String,
     },
 }
 
@@ -451,6 +459,24 @@ fn files_not_in_journal(
 }
 
 /// Strip optional markdown fences and parse the model's single JSON object.
+/// In the interactive loop a plain-text reply (not a JSON tool/patch object) or
+/// {"answer": "..."} is a normal assistant answer.
+fn chat_answer_from_text(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        if let Some(answer) = value.get("answer").and_then(|v| v.as_str()) {
+            return Some(answer.to_owned());
+        }
+        // A JSON object that is not an answer (tool_call/final/...) goes
+        // through the normal parser.
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 fn parse_model_turn(text: &str) -> ModelTurn {
     let trimmed = text.trim();
     let cleaned = trimmed
@@ -538,6 +564,7 @@ pub async fn agent_with(
         allow_writes,
         unlock_tests,
         None,
+        false,
     )
     .await
 }
@@ -585,6 +612,35 @@ pub async fn continue_mission(
         allow_writes,
         None,
         Some(mission_id),
+        false,
+    )
+    .await
+}
+
+/// Interactive entry (session / bare `docode`): one unified loop where a
+/// plain-text or {"answer": ...} reply is a valid turn — no JSON patch needed.
+#[allow(clippy::too_many_arguments)]
+pub async fn interactive_with(
+    root: &Path,
+    task: &str,
+    live: bool,
+    approve_context_sharing: bool,
+    allow_unverified_proposal: bool,
+    parallel: usize,
+    allow_writes: bool,
+    unlock_tests: Option<&str>,
+) -> Result<AgentOutcome> {
+    agent_run(
+        root,
+        task,
+        live,
+        approve_context_sharing,
+        allow_unverified_proposal,
+        parallel,
+        allow_writes,
+        unlock_tests,
+        None,
+        true,
     )
     .await
 }
@@ -633,6 +689,7 @@ async fn agent_run(
     allow_writes: bool,
     unlock_tests: Option<&str>,
     resume_mission: Option<&str>,
+    chat_mode: bool,
 ) -> Result<AgentOutcome> {
     if !(1..=MAX_PARALLEL).contains(&parallel) {
         return Err(DocodeError::Safety(format!(
@@ -645,7 +702,15 @@ async fn agent_run(
         ));
     }
     crate::freeze::ensure_not_frozen(root, "live agent mode")?;
-    workflow::validate_task(task)?;
+    if chat_mode {
+        if task.trim().is_empty() || task.len() > 20_000 {
+            return Err(DocodeError::Message(
+                "message must be 1..20000 bytes.".into(),
+            ));
+        }
+    } else {
+        workflow::validate_task(task)?;
+    }
     let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
     let loaded = config::load(&root)?;
     let pack = context::build_context(
@@ -671,7 +736,12 @@ async fn agent_run(
     let store = MissionStore::open(&root)?;
     let (mission_id, task_text) = match resume_mission {
         None => {
-            let mission = store.create(task)?;
+            let objective = if chat_mode && task.trim().len() < 8 {
+                format!("chat: {task}")
+            } else {
+                task.to_owned()
+            };
+            let mission = store.create(&objective)?;
             let id = mission.id.clone();
             store.transition(&id, MissionStatus::Ready)?;
             store.transition(&id, MissionStatus::Running)?;
@@ -768,6 +838,11 @@ async fn agent_run(
             system_prompt.push_str(line);
             system_prompt.push('\n');
         }
+    }
+    if chat_mode {
+        system_prompt.push_str(
+            "\n\nInteractive session: answer greetings, questions and opinions in plain text (or {\"answer\": \"...\"}). Use {\"tool_call\": ...} only when you need to inspect or run something, and {\"final\": {...}} only when proposing a file change. Never refuse a conversational message because it has no files.",
+        );
     }
     // In-loop MCP: connect configured servers once, index their tools, and
     // expose them as <server>_<tool> (or one mcp_call meta-tool past the cap).
@@ -1010,6 +1085,12 @@ async fn agent_run(
                     name: call.name.clone(),
                     arguments,
                 }
+            } else if let Some(answer) = if chat_mode {
+                chat_answer_from_text(&turn.text)
+            } else {
+                None
+            } {
+                ModelTurn::Answer(answer)
             } else {
                 parse_model_turn(&turn.text)
             };
@@ -1421,6 +1502,12 @@ async fn agent_run(
                     }
                     continue;
                 }
+                ModelTurn::Answer(text) => {
+                    transcript.push_str(&format!(
+                        "Turn {model_requests}: assistant answer: {text}\n"
+                    ));
+                    return Ok(LoopEnd::Answered { text });
+                }
                 ModelTurn::Report { summary } => {
                     // A child ends on a report. At the top level that is a claim
                     // with no run behind it, which is what this loop refuses.
@@ -1487,6 +1574,9 @@ async fn agent_run(
                             .collect();
                     let files = files_not_in_journal(files, &journaled);
                     if files.is_empty() {
+                        if chat_mode {
+                            return Ok(LoopEnd::Answered { text: summary });
+                        }
                         if journaled.is_empty() {
                             return Err(DocodeError::Message(
                                 "agent proposed an empty file list; nothing was saved.".into(),
@@ -1637,6 +1727,22 @@ async fn agent_run(
                 tests_run,
                 tests_recorded,
                 summary: Some(summary),
+                answer: None,
+            })
+        }
+        Ok(LoopEnd::Answered { text }) => {
+            let status = store.get(&mission_id)?.status;
+            Ok(AgentOutcome {
+                mission_id,
+                status,
+                model_requests,
+                tools_called,
+                patch_preview: None,
+                unverified: false,
+                tests_run,
+                tests_recorded,
+                summary: Some(text.clone()),
+                answer: Some(text),
             })
         }
         Ok(LoopEnd::Reported { summary }) => {
@@ -1657,6 +1763,7 @@ async fn agent_run(
                 tests_run,
                 tests_recorded,
                 summary: Some(summary),
+                answer: None,
             })
         }
         Err(error) => {
