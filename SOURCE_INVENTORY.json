@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-19T08:53:48.653701+00:00",
+  "generated_at_utc": "2026-12-19T09:19:10.022403+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 163,
@@ -87,8 +87,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 5964,
-      "sha256": "64cdd8a75c6f45bcf8cca4a2f2c1096e585b9aa8642cd360b862e013aed21f62"
+      "bytes": 6394,
+      "sha256": "cee676b09686214693cb2a617147f1f2351497a353ccefe7ac456bef4afd97f7"
     },
     {
       "path": "artifacts-sandbox/sandbox-adversarial.json",
@@ -172,8 +172,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 20509,
-      "sha256": "c9a70870f89206ba39f444891bb42a16ca5e38061dfdcebc1d0a065977d771c9"
+      "bytes": 21196,
+      "sha256": "2ca59269ff17a0fc8002a5a4aba80e8845d7c5cbf6366d648a9219cc7997c828"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -567,8 +567,8 @@
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 96901,
-      "sha256": "41545fa3557d5eb4542993c7f75bb89abd294ffed73054327cfcdfa131e4ae49"
+      "bytes": 96946,
+      "sha256": "c343c76e61dfe205a00889500d25f34c6e26cdfafad24619ace25c4b1b023b10"
     },
     {
       "path": "src/audit.rs",
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/inline_tui.rs",
-      "bytes": 17313,
-      "sha256": "6e3772e7ca5718ab4a5354657a78971daf63ceb4e9c256dcd10ccc3f674a50c1"
+      "bytes": 17412,
+      "sha256": "65e94c9d7205b62e45ccf7e5f8b9f03d9a1a7479f80956a9b5605be2f7d8cb26"
     },
     {
       "path": "src/localtest.rs",
@@ -662,8 +662,8 @@
     },
     {
       "path": "src/mcp.rs",
-      "bytes": 20031,
-      "sha256": "95b9d3c301b7bf42ffe7577211aff474d75788358f62fccd9d464f21c4669c62"
+      "bytes": 22120,
+      "sha256": "a3b114a6b6cc19d21f2f9ab74484749458b9c7a0358a318ee1c3d50d8b5e5fd4"
     },
     {
       "path": "src/memory.rs",
@@ -737,8 +737,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 28129,
-      "sha256": "59ad393c484696e22711b8ad28e2d9f652c06d0484400b8c10123888d876ca29"
+      "bytes": 32677,
+      "sha256": "452bec181a3592e2dbfbf6433372c32689445e820ab1beff19a967c8462d3f1f"
     },
     {
       "path": "src/skills.rs",
@@ -807,8 +807,8 @@
     },
     {
       "path": "tests/ergonomics_cli.rs",
-      "bytes": 12027,
-      "sha256": "d356ed9de614ab2679daca2cea559e1c6ab2eaacc47d35f052b77d6f121b4e77"
+      "bytes": 13850,
+      "sha256": "ae047f29941d6a3b4325b753b1e56e6241e11c921faaed4cd6dde405fd1e7abe"
     },
     {
       "path": "tests/features81_cli.rs",

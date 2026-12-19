@@ -346,3 +346,62 @@ fn mcp_lists_tools_strips_credentials_and_gates_mutating_calls() {
     assert!(approved.status.success(), "{approved_text}");
     assert!(approved_text.contains("NOTE_SAVED:x"), "{approved_text}");
 }
+
+#[test]
+fn session_commit_commits_only_after_yes_and_undo_is_an_alias() {
+    let root = tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    std::fs::write(root.path().join("notes.txt"), "one\n").unwrap();
+    let mut child = Command::new(bin())
+        .env("GIT_AUTHOR_NAME", "Docode Test")
+        .env("GIT_AUTHOR_EMAIL", "docode@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Docode Test")
+        .env("GIT_COMMITTER_EMAIL", "docode@example.invalid")
+        .args(["--root", root.path().to_str().unwrap(), "session"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"/commit test commit from session\ny\n/undo\n/quit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("Committed locally. Nothing was pushed."),
+        "{text}"
+    );
+    git(&["log", "--oneline", "-1"]);
+    let log = Command::new("git")
+        .arg("-C")
+        .arg(root.path())
+        .args(["log", "-1", "--pretty=%s"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout).trim(),
+        "test commit from session"
+    );
+}

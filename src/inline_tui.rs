@@ -13,6 +13,8 @@ pub const SLASH_COMMANDS: &[(&str, &str)] = &[
     ("/status", "mission status and next step"),
     ("/diff", "git diff or last proposal diff"),
     ("/rewind", "list or restore checkpoints"),
+    ("/undo", "alias for /rewind"),
+    ("/commit", "commit working-tree changes (never pushes)"),
     ("/test", "run a command and record evidence"),
     ("/theme", "dark | contrast"),
     ("/quit", "leave the session"),

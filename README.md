@@ -77,18 +77,21 @@ mission still needs. `/help` lists every command.
 
 ## What does not work yet
 
-- **`process.run` is off.** The model cannot execute a command. It stays off until the build
-  carries a qualification record from a disposable runner; the current build has none. Tests run
-  only through `docode record-test`, which you type.
-- **No sandbox qualification record exists.** The Windows sandbox (AppContainer +
-  restricted token + Job Object, default-deny) is implemented, and a fixture spot
-  check passes, but a spot check is not a qualification.
-- Windows only. There is no Linux or macOS sandbox driver.
-- No MCP, no LSP, no editor protocol. `docode session` is line mode, not full-screen; on a real
-  terminal it uses colour and `/theme`, and a pipe gets the plain text.
-- No streaming UI; the streaming parser is tested, the surface is not built.
-- Per-action approval, not per-session autonomy.
-- Inside the sandbox, a project `.env` is readable. Keep secrets out of the repo.
+- **The default test driver is not an OS sandbox.** `docode "<task>"` and `docode session` run
+  tests with `WORKSPACE_ALLOWLISTED`: an env-allowlisted local process with your full privileges
+  (receipts say `filesystem_jail:false`, `network_jail:false`). Pass `--sandbox` / `--mode strict`
+  to use AppContainer (Windows), `bwrap` (Linux) or `sandbox-exec` (macOS) instead.
+- **No sandbox qualification record exists.** The Windows sandbox (AppContainer + restricted token +
+  Job Object, default-deny) is implemented and the CI matrix runs it; a spot check is not a
+  qualification. Without a qualified `docode-qualification.json` next to the binary, `process.run`
+  stays off.
+- **Commands may not reference `.env*`, `secrets.*`, or private-key paths.** This checks literal
+  arguments only; an interpreter script that opens a file by an obfuscated name still needs
+  `--sandbox`. MCP children are env-allowlisted but not OS-confined, and strict mode refuses them.
+- **No streaming UI:** model replies arrive whole, then print. No LSP, hooks, or session import.
+- **Linux/macOS** are verified by CI only; live execution on those platforms is untested here.
+- **Honest limits of approval:** patch apply is still an explicit y/N (or single-key modal in the
+  TTY HUD); `/commit` commits locally only after y/N and never pushes.
 
 ## Evidence, and what it does not mean
 

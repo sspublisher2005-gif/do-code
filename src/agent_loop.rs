@@ -1131,7 +1131,7 @@ async fn agent_run(
                             let server_index = *server_index;
                             let tool_name = tool.name.clone();
                             let read_only = tool.read_only;
-                            if !read_only && !crate::mcp::mutations_approved() {
+                            if !read_only && !crate::mcp::mutation_allowed(&mcp_name) {
                                 audit::append(
                                     &root,
                                     "agent.tool_denied",
@@ -1146,7 +1146,7 @@ async fn agent_run(
                                     ]),
                                 )?;
                                 transcript.push_str(&format!(
-                                    "Turn {model_requests}: tool {mcp_name} -> DENIED: this MCP tool is not read-only; re-run with --approve-mcp to allow it. No call was sent.\n"
+                                    "Turn {model_requests}: tool {mcp_name} -> DENIED: this MCP tool is not read-only; answer y at the interactive prompt or re-run with --approve-mcp to allow it. No call was sent.\n"
                                 ));
                                 consecutive_tool_failures += 1;
                                 continue;

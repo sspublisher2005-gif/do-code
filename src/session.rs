@@ -26,6 +26,8 @@ const HELP: &str = "/help              show this help
                    whether it passed. No shell: /test cargo test --quiet
 /rewind            list this mission's checkpoints
 /rewind <id>       restore one checkpoint after y/N (same restore as docode undo)
+/undo [id]         alias for /rewind
+/commit [message]  commit the current working-tree changes after y/N (never pushes)
 /theme dark        low-glare palette (default)
 /theme contrast    high-contrast palette
 /quit              leave the session (also /exit)
@@ -100,6 +102,9 @@ pub async fn run_with(
     }
 
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if interactive {
+        crate::mcp::set_interactive_approver(Some(prompt_mcp_approval));
+    }
     let safety = if !in_project {
         crate::dashboard::Safety::ChatOnly
     } else if crate::sandbox::strict_mode_enabled() {
@@ -205,6 +210,95 @@ pub async fn run_with(
             }
             continue;
         }
+        if task == "/commit" || task.starts_with("/commit ") {
+            if !root.join(".git").exists() {
+                ui.line("Not a git repository; nothing to commit.");
+                continue;
+            }
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["status", "--short"])
+                .output();
+            let status_text = match status {
+                Ok(output) if output.status.success() => {
+                    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+                }
+                Ok(output) => {
+                    ui.error(&format!(
+                        "git status failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                    continue;
+                }
+                Err(error) => {
+                    ui.error(&format!("could not run git: {error}"));
+                    continue;
+                }
+            };
+            if status_text.is_empty() {
+                ui.line("Nothing to commit.");
+                continue;
+            }
+            ui.line(&format!("Changes to commit:\n{status_text}"));
+            let typed = task["/commit".len()..].trim();
+            let message = if typed.is_empty() {
+                "docode: session changes"
+            } else {
+                typed
+            };
+            let answer = match read_answer(
+                &root,
+                interactive,
+                &mut input_history,
+                &mut dashboard,
+                &format!("commit these changes with message \"{message}\"? [y/N] "),
+            )? {
+                Some(answer) => answer,
+                None => break,
+            };
+            if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                ui.line("Not committed.\n");
+                continue;
+            }
+            let add = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["add", "-A"])
+                .output();
+            match add {
+                Ok(output) if output.status.success() => {}
+                Ok(output) => {
+                    ui.error(&format!(
+                        "git add failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                    continue;
+                }
+                Err(error) => {
+                    ui.error(&format!("could not run git add: {error}"));
+                    continue;
+                }
+            }
+            match std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["commit", "-m", message])
+                .output()
+            {
+                Ok(output) if output.status.success() => {
+                    let summary = String::from_utf8_lossy(&output.stdout);
+                    ui.line(summary.trim());
+                    ui.line("Committed locally. Nothing was pushed.\n");
+                }
+                Ok(output) => ui.error(&format!(
+                    "git commit failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )),
+                Err(error) => ui.error(&format!("could not run git commit: {error}")),
+            }
+            continue;
+        }
         if task == "/diff" {
             let mut printed = false;
             if root.join(".git").exists()
@@ -243,8 +337,17 @@ pub async fn run_with(
             }
             continue;
         }
-        if task == "/rewind" || task.starts_with("/rewind ") {
-            let rest = task["/rewind".len()..].trim().to_owned();
+        if task == "/rewind"
+            || task.starts_with("/rewind ")
+            || task == "/undo"
+            || task.starts_with("/undo ")
+        {
+            let prefix = if task.starts_with("/rewind") {
+                "/rewind"
+            } else {
+                "/undo"
+            };
+            let rest = task[prefix.len()..].trim().to_owned();
             let Some(mission_id) = last_mission.clone() else {
                 ui.line("no mission yet");
                 continue;
@@ -630,7 +733,26 @@ pub async fn run_with(
             Err(error) => ui.error(&format!("apply failed: {error}\n")),
         }
     }
+    if interactive {
+        crate::mcp::set_interactive_approver(None);
+    }
     Ok(())
+}
+
+/// Per-call y/N prompt for a mutating MCP tool (interactive session only).
+fn prompt_mcp_approval(tool: &str) -> bool {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stdout(),
+        "\nMCP tool {tool} is not read-only and may change state outside the workspace."
+    );
+    let _ = write!(std::io::stdout(), "Allow this MCP call? [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    if std::io::stdin().read_line(&mut answer).is_err() {
+        return false;
+    }
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 fn reset_dashboard_step(dashboard: &mut crate::dashboard::DashboardState) {

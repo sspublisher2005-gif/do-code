@@ -1,4 +1,12 @@
-# Known limits (beta, 2026-11-26)
+# Known limits (beta, 2026-11-26; corrected 2026-12-19)
+
+> **2026-12-19 correction:** items 1 and 4 below are partly superseded. The default prompt/session
+> flow now runs auto-detected/configured tests through the `WORKSPACE_ALLOWLISTED` driver
+> (env-allowlisted local process, **not** an OS jail) and prints `VERIFIED` / `NOT_TESTED` /
+> `FAILED`; `--sandbox` / `--mode strict` selects the containment driver. Chat-first answers,
+> global config, the Honest Dashboard inline HUD + confirm modal, in-loop MCP tools with per-call
+> y/N approval (and strict-mode refusal), and `/commit` + `/undo` exist. Streaming and the real-repo
+> benchmark are still open; `process.run` remains denied without a qualification record.
 
 This file exists so nobody - including the maintainer - can describe the build as more than it is.
 Each line is checkable.

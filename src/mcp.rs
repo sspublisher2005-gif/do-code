@@ -101,6 +101,32 @@ pub fn mutations_approved() -> bool {
     APPROVE_MCP_MUTATIONS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Label shown by `docode mcp list`: the default child process is env-scrubbed
+/// but NOT OS-confined (strict mode refuses MCP children instead).
+pub const MCP_CONFINEMENT_LABEL: &str =
+    "env-allowlist-only (MCP children are not OS-confined; strict mode refuses them)";
+
+type InteractiveApprover = fn(&str) -> bool;
+static INTERACTIVE_APPROVER: std::sync::Mutex<Option<InteractiveApprover>> =
+    std::sync::Mutex::new(None);
+
+/// Install (or clear) the session's per-call y/N prompt for mutating MCP tools.
+pub fn set_interactive_approver(approver: Option<InteractiveApprover>) {
+    if let Ok(mut guard) = INTERACTIVE_APPROVER.lock() {
+        *guard = approver;
+    }
+}
+
+/// True when a non-read-only MCP tool may run: `--approve-mcp`, or the
+/// interactive session's approver answered yes for this call.
+pub fn mutation_allowed(tool: &str) -> bool {
+    if mutations_approved() {
+        return true;
+    }
+    let approver = INTERACTIVE_APPROVER.lock().ok().and_then(|guard| *guard);
+    approver.map(|ask| ask(tool)).unwrap_or(false)
+}
+
 /// One running stdio server. Dropping it kills the child.
 pub struct McpClient {
     child: Child,
@@ -110,7 +136,16 @@ pub struct McpClient {
 }
 
 impl McpClient {
+    /// Spawn one stdio MCP server. The child gets the env allowlist only and is
+    /// NOT OS-contained in the default mode; strict mode refuses it because
+    /// unconfined children are not allowed there.
     pub fn spawn(server: &McpServerConfig) -> Result<Self> {
+        if crate::sandbox::strict_mode_enabled() {
+            return Err(DocodeError::Safety(format!(
+                "MCP server '{}' refused in strict mode: MCP child processes are not OS-contained in this build. Remove [mcp] or run without --sandbox/--mode strict.",
+                server.name
+            )));
+        }
         let mut command = Command::new(&server.command);
         command.args(&server.args).env_clear();
         for key in crate::sandbox::ENV_ALLOWLIST {
@@ -332,6 +367,7 @@ pub fn list(root: &Path) -> Result<String> {
         );
     }
     let mut out = String::new();
+    out.push_str(&format!("MCP confinement: {MCP_CONFINEMENT_LABEL}\n"));
     for config in &loaded.config.mcp.servers {
         let mut client = McpClient::spawn(config)?;
         client.initialize()?;
@@ -534,6 +570,20 @@ mod tests {
             }],
         };
         assert!(validate(&empty_command).is_err());
+    }
+
+    fn yes_approver(_tool: &str) -> bool {
+        true
+    }
+
+    #[test]
+    fn interactive_approver_gates_mutating_mcp_tools_per_call() {
+        set_interactive_approver(None);
+        assert!(!mutation_allowed("mock_write"));
+        set_interactive_approver(Some(yes_approver));
+        assert!(mutation_allowed("mock_write"));
+        set_interactive_approver(None);
+        assert!(!mutation_allowed("mock_write"));
     }
 
     #[test]
