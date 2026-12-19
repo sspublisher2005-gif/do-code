@@ -153,13 +153,6 @@ impl Ui {
         self.flush()
     }
 
-    /// A question the user answers, e.g. the apply confirmation. Printed raw so
-    /// it stays readable on any terminal and identical on a pipe.
-    pub fn question(&self, text: &str) -> Result<()> {
-        print!("{text}");
-        self.flush()
-    }
-
     pub fn status(
         &self,
         tier: EvidenceTier,

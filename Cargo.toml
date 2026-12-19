@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6.7", default-features = false, features = ["derive", "help", "usage", "error-context", "std"] }
+crossterm = { version = "0.28", default-features = false, features = ["events", "windows"] }
 fs2 = "0.4.3"
 libc = "0.2"
 regex = "1.12"

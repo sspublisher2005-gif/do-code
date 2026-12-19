@@ -16,7 +16,7 @@ use crate::{
     tui::{Theme, Ui, display_path},
     workflow,
 };
-use std::io::{BufRead, IsTerminal};
+use std::io::IsTerminal;
 use std::path::Path;
 
 const HELP: &str = "/help              show this help
@@ -99,13 +99,19 @@ pub async fn run_with(
         ui.line("No project here — chat answers only. Run `docode init` to start a project.\n");
     }
 
-    let stdin = std::io::stdin();
-    let mut lines = stdin.lock().lines();
+    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let mut input_history: Vec<String> = Vec::new();
     loop {
-        ui.prompt(allow_writes)?;
-        let line = match lines.next() {
-            Some(Ok(line)) => line,
-            Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
+        let prompt_label = if allow_writes {
+            "docode [writes]> "
+        } else {
+            "docode> "
+        };
+        if !interactive {
+            ui.prompt(allow_writes)?;
+        }
+        let line = match read_answer(&root, interactive, &mut input_history, prompt_label)? {
+            Some(line) => line,
             None => {
                 println!();
                 break;
@@ -262,12 +268,13 @@ pub async fn run_with(
                     continue;
                 }
             }
-            ui.question("restore this checkpoint? [y/N] ")?;
-            let answer = match lines.next() {
-                Some(Ok(answer)) => answer,
-                Some(Err(error)) => {
-                    return Err(crate::error::io_error(Path::new("<stdin>"), error));
-                }
+            let answer = match read_answer(
+                &root,
+                interactive,
+                &mut input_history,
+                "restore this checkpoint? [y/N] ",
+            )? {
+                Some(answer) => answer,
                 None => break,
             };
             if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
@@ -413,10 +420,13 @@ pub async fn run_with(
             ui.line("\nDIFF (unified)");
             ui.line(&ui.diff(diff.trim_end_matches('\n')));
         }
-        ui.question("apply this patch? [y/N] ")?;
-        let answer = match lines.next() {
-            Some(Ok(answer)) => answer,
-            Some(Err(error)) => return Err(crate::error::io_error(Path::new("<stdin>"), error)),
+        let answer = match read_answer(
+            &root,
+            interactive,
+            &mut input_history,
+            "apply this patch? [y/N] ",
+        )? {
+            Some(answer) => answer,
             None => break,
         };
         if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
@@ -446,4 +456,23 @@ pub async fn run_with(
         }
     }
     Ok(())
+}
+
+fn read_answer(
+    root: &Path,
+    interactive: bool,
+    history: &mut Vec<String>,
+    prompt: &str,
+) -> Result<Option<String>> {
+    if interactive {
+        return crate::inline_tui::read_line(root, prompt, history);
+    }
+    use std::io::Write;
+    let _ = write!(std::io::stdout(), "{prompt}");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let read = std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|error| crate::error::io_error(Path::new("<stdin>"), error))?;
+    if read == 0 { Ok(None) } else { Ok(Some(line)) }
 }

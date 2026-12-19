@@ -13,6 +13,7 @@ mod evidence;
 mod files;
 mod freeze;
 mod gitignore;
+mod inline_tui;
 mod localtest;
 mod loopctl;
 mod mcp;
