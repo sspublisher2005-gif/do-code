@@ -424,3 +424,53 @@ fn default_session_allows_a_new_test_file_but_blocks_editing_an_existing_one() {
         "expected the test-lock refusal in the audit trail: {audit_text}"
     );
 }
+
+#[test]
+fn session_apply_runs_tests_and_reports_the_same_verified_badge_as_one_shot() {
+    let root = tempdir().unwrap();
+    cargo_project(
+        root.path(),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 3), 5);\n    }\n}\n",
+    );
+    let url = spawn_fixture(vec![final_edit("src/lib.rs", "    a - b", "    a + b")]);
+    init(root.path());
+    point_provider_at(root.path(), &url);
+    let mut child = Command::new(bin())
+        .env("OPENAI_API_KEY", "fixture-not-a-real-key")
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "session",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"Fix add in src/lib.rs\ny\n/quit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("Status: VERIFIED (tests passed:"),
+        "session apply must run the auto-detected tests and print the same badge: {text}"
+    );
+    assert!(
+        std::fs::read_to_string(root.path().join("src/lib.rs"))
+            .unwrap()
+            .contains("a + b"),
+        "{text}"
+    );
+}

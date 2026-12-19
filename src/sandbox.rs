@@ -1322,6 +1322,34 @@ pub fn exec_enabled() -> bool {
     is_qualified() || UNTESTED_EXEC.load(Ordering::SeqCst) || workspace_exec_enabled()
 }
 
+/// Refuse commands whose arguments point at credential files (`.env`,
+/// `.env.*`, `.envrc`, `secrets.*`, private keys). No shell expansion is done
+/// by the drivers, so checking each argument catches direct references; a
+/// deliberate obfuscation inside an interpreter script (`-c "open(chr(...))"`)
+/// still needs the OS sandbox (`--sandbox` / `--mode strict`).
+pub fn credential_argument(argv: &[String]) -> Option<&str> {
+    argv.iter().map(String::as_str).find(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        if lower.contains(".env") || lower.contains("secrets.") {
+            return true;
+        }
+        lower
+            .split(['/', '\\', ' ', '\t', '\'', '"', '=', ':', ';', ','])
+            .any(|part| {
+                part == "id_rsa"
+                    || part == "id_ed25519"
+                    || part == "id_ecdsa"
+                    || part == "id_dsa"
+                    || part.starts_with("id_rsa.")
+                    || part.starts_with("id_ed25519.")
+                    || part.ends_with(".pem")
+                    || part.ends_with(".key")
+                    || part.ends_with(".p12")
+                    || part.ends_with(".pfx")
+            })
+    })
+}
+
 /// Run one command: workspace-allowlisted in the smooth default mode, the OS
 /// containment driver under `--sandbox` / `--mode strict` (and the legacy
 /// explicit-pipeline default when neither flag is set).
@@ -1330,6 +1358,12 @@ pub fn run_in_project(
     argv: &[String],
     timeout_ms: u32,
 ) -> crate::error::Result<CommandOutcome> {
+    if let Some(token) = credential_argument(argv) {
+        return Err(crate::error::DocodeError::Safety(format!(
+            "command refused: arguments may not reference credential files (found '{}').",
+            crate::redaction::safe_terminal(token)
+        )));
+    }
     if workspace_exec_enabled() {
         run_captured_command(
             root,
@@ -1613,9 +1647,22 @@ pub fn status_text() -> String {
 mod capture_tests {
     use super::{
         CAPTURE_HEAD_BYTES, CAPTURE_TAIL_BYTES, assemble_capture, capture_chunk,
-        executable_read_root,
+        credential_argument, executable_read_root,
     };
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn refuses_command_arguments_that_name_credential_files() {
+        let argv = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(credential_argument(&argv(&["cat", ".env"])).is_some());
+        assert!(credential_argument(&argv(&["cat", ".env.local"])).is_some());
+        assert!(credential_argument(&argv(&["sh", "-c", "cat .env.local"])).is_some());
+        assert!(credential_argument(&argv(&["type", r"config\.env"])).is_some());
+        assert!(credential_argument(&argv(&["cat", "secrets.toml"])).is_some());
+        assert!(credential_argument(&argv(&["cat", "id_rsa"])).is_some());
+        assert!(credential_argument(&argv(&["cargo", "test", "--quiet"])).is_none());
+        assert!(credential_argument(&argv(&["git", "status"])).is_none());
+    }
 
     #[test]
     fn status_text_names_the_opt_in_instead_of_claiming_execution_is_disabled() {

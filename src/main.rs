@@ -40,6 +40,7 @@ mod teams;
 mod testlock;
 mod tools;
 mod tui;
+mod verify_flow;
 mod workflow;
 mod workspace;
 
@@ -817,46 +818,20 @@ async fn run_prompt_shorthand(
     // Baseline test status BEFORE the first patch: a repo that was already red
     // must not trap the user in "cannot complete". The failing names are kept
     // in a test_baseline record so complete() can compare after the patch.
-    let mut baseline_failed = false;
-    let mut baseline_failing: Vec<String> = Vec::new();
     if !declared.is_empty() {
         println!(
             "\nRunning baseline tests (before the change): {}",
             declared.join(" ")
         );
-        let baseline = sandbox::run_in_project(root, &declared, 300_000)?;
-        baseline_failed = baseline.exit_code != 0 || baseline.timed_out;
-        baseline_failing = workflow::extract_failing_tests(&baseline.output)
-            .into_iter()
-            .collect();
-        let mut baseline_metadata = BTreeMap::new();
-        baseline_metadata.insert("command".into(), json!(declared.join(" ")));
-        baseline_metadata.insert("exitCode".into(), json!(baseline.exit_code));
-        baseline_metadata.insert("timedOut".into(), json!(baseline.timed_out));
-        baseline_metadata.insert("failingTests".into(), json!(baseline_failing));
-        baseline_metadata.insert("sandboxed".into(), json!(false));
-        baseline_metadata.insert("driver".into(), json!("WORKSPACE_ALLOWLISTED"));
-        let baseline_log = if baseline.output.trim().is_empty() {
-            "(the command produced no output)\n".to_string()
-        } else {
-            baseline.output.clone()
-        };
-        let _ = evidence::put_with_tier(
-            root,
-            &outcome.mission_id,
-            "test_baseline",
-            "docode baseline test run (before the first patch)",
-            baseline_log.as_bytes(),
-            "text/plain",
-            baseline_metadata,
-            evidence::EvidenceTier::LocalUnsandboxed,
-        )?;
+    }
+    let baseline = verify_flow::record_baseline(root, &outcome.mission_id, &declared)?;
+    if baseline.ran {
         println!(
             "Baseline: {}",
-            if baseline_failed {
+            if baseline.failed {
                 format!(
                     "failing ({} failing test(s) recorded)",
-                    baseline_failing.len()
+                    baseline.failing.len()
                 )
             } else {
                 "passing".to_string()
@@ -865,156 +840,72 @@ async fn run_prompt_shorthand(
     }
     let (_, paths) = patches::apply(root, &outcome.mission_id, true, None)?;
     ui.applied(&format!("Applied {} file(s).", paths.len()));
-    if declared.is_empty() {
-        let store = mission_store::MissionStore::open(root)?;
-        let mission = store.get(&outcome.mission_id)?;
-        if mission.status != crate::mission::MissionStatus::Completed {
-            if !matches!(
-                mission.status,
-                crate::mission::MissionStatus::NeedsReview
-                    | crate::mission::MissionStatus::Verifying
-            ) {
-                store.transition(
-                    &outcome.mission_id,
-                    crate::mission::MissionStatus::NeedsReview,
-                )?;
+    if !declared.is_empty() {
+        println!("\nRunning tests: {}", declared.join(" "));
+    }
+    let verification =
+        verify_flow::verify_after_apply(root, &outcome.mission_id, &declared, &baseline)?;
+    let receipt = verification.receipt.as_deref().unwrap_or("");
+    match &verification.badge {
+        verify_flow::Badge::NotTested => {
+            if json {
+                println!(
+                    "{}",
+                    json!({"mission": outcome.mission_id, "status_badge": "NOT_TESTED", "applied_files": paths})
+                );
+            } else {
+                println!("\nStatus: NOT_TESTED (no test runner configured)");
+                println!(
+                    "Receipt: change applied with the workspace-allowlisted driver; no tests were declared or auto-detected."
+                );
             }
-            store.transition(
-                &outcome.mission_id,
-                crate::mission::MissionStatus::Completed,
-            )?;
+            Ok(())
         }
-        if json {
-            println!(
-                "{}",
-                json!({"mission": outcome.mission_id, "status_badge": "NOT_TESTED", "applied_files": paths})
-            );
-        } else {
-            println!("\nStatus: NOT_TESTED (no test runner configured)");
-            println!(
-                "Receipt: change applied with the workspace-allowlisted driver; no tests were declared or auto-detected."
-            );
-        }
-        return Ok(());
-    }
-    println!("\nRunning tests: {}", declared.join(" "));
-    let test_outcome = sandbox::run_in_project(root, &declared, 300_000)?;
-    let mut metadata = BTreeMap::new();
-    let post_failing: Vec<String> = workflow::extract_failing_tests(&test_outcome.output)
-        .into_iter()
-        .collect();
-    metadata.insert("failingTests".into(), json!(post_failing));
-    metadata.insert("command".into(), json!(declared.join(" ")));
-    metadata.insert("exitCode".into(), json!(test_outcome.exit_code));
-    metadata.insert("timedOut".into(), json!(test_outcome.timed_out));
-    metadata.insert("sandboxed".into(), json!(false));
-    metadata.insert("driver".into(), json!("WORKSPACE_ALLOWLISTED"));
-    if let Some(sha) = std::env::current_exe()
-        .ok()
-        .and_then(|path| std::fs::read(path).ok())
-        .map(|bytes| evidence::hash(&bytes))
-    {
-        metadata.insert("binarySha256".into(), json!(sha));
-    }
-    let log = if test_outcome.output.trim().is_empty() {
-        "(the command produced no output)\n".to_string()
-    } else {
-        test_outcome.output.clone()
-    };
-    let manifest = evidence::put_with_tier(
-        root,
-        &outcome.mission_id,
-        "test_log",
-        "docode prompt flow (workspace-allowlisted driver)",
-        log.as_bytes(),
-        "text/plain",
-        metadata,
-        evidence::EvidenceTier::LocalUnsandboxed,
-    )?;
-    if test_outcome.exit_code == 0 && !test_outcome.timed_out {
-        let _ = workflow::complete(root, &outcome.mission_id)?;
-        if json {
-            println!(
-                "{}",
-                json!({
+        verify_flow::Badge::Verified { detail } => {
+            let no_new = detail.contains("no new test failures");
+            if json {
+                let mut value = json!({
                     "mission": outcome.mission_id,
                     "status_badge": "VERIFIED",
                     "applied_files": paths,
-                    "evidence": manifest.id,
-                })
-            );
-        } else {
-            println!("\nStatus: VERIFIED (tests passed: {})", declared.join(" "));
-            println!(
-                "Receipt: {} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)",
-                manifest.id
-            );
+                    "evidence": receipt,
+                });
+                if no_new {
+                    value["no_new_failures"] = json!(true);
+                    value["baseline_failing_tests"] = json!(baseline.failing.len());
+                }
+                println!("{value}");
+            } else {
+                println!("\nStatus: VERIFIED ({detail})");
+                println!(
+                    "Receipt: {} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)",
+                    receipt
+                );
+            }
+            Ok(())
         }
-        Ok(())
-    } else {
-        let baseline_set: std::collections::BTreeSet<String> =
-            baseline_failing.iter().cloned().collect();
-        let post_set: std::collections::BTreeSet<String> = post_failing.iter().cloned().collect();
-        if workflow::baseline_absorbs_failures(baseline_failed, &baseline_set, &post_set) {
-            // The repo was already failing these exact tests before the patch:
-            // the agent introduced no new failure, so completion is not blocked.
-            let _ = workflow::complete(root, &outcome.mission_id)?;
+        verify_flow::Badge::Failed { exit_code, tail } => {
             if json {
                 println!(
                     "{}",
                     json!({
                         "mission": outcome.mission_id,
-                        "status_badge": "VERIFIED",
-                        "no_new_failures": true,
-                        "baseline_failing_tests": baseline_failing.len(),
+                        "status_badge": "FAILED",
                         "applied_files": paths,
-                        "evidence": manifest.id,
+                        "exit_code": exit_code,
                     })
                 );
             } else {
-                println!(
-                    "\nStatus: VERIFIED (no new test failures; baseline already had {} failing test(s))",
-                    baseline_failing.len()
-                );
-                println!(
-                    "Receipt: {} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)",
-                    manifest.id
-                );
+                println!("\nStatus: FAILED (configured tests failed, exit code {exit_code})");
+                if !tail.is_empty() {
+                    eprintln!("{tail}");
+                }
             }
-            return Ok(());
+            Err(DocodeError::Message(format!(
+                "configured tests failed for mission {}; the change is applied and the mission is left for review. Evidence: {}",
+                outcome.mission_id, receipt
+            )))
         }
-        let tail = log
-            .lines()
-            .rev()
-            .take(8)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n");
-        if json {
-            println!(
-                "{}",
-                json!({
-                    "mission": outcome.mission_id,
-                    "status_badge": "FAILED",
-                    "applied_files": paths,
-                    "exit_code": test_outcome.exit_code,
-                })
-            );
-        } else {
-            println!(
-                "\nStatus: FAILED (configured tests failed, exit code {})",
-                test_outcome.exit_code
-            );
-            if !tail.is_empty() {
-                eprintln!("{tail}");
-            }
-        }
-        Err(DocodeError::Message(format!(
-            "configured tests failed for mission {}; the change is applied and the mission is left for review. Evidence: {}",
-            outcome.mission_id, manifest.id
-        )))
     }
 }
 

@@ -441,18 +441,95 @@ pub async fn run_with(
             ));
             continue;
         }
+        // Same test gate as the one-shot prompt flow: baseline before the patch,
+        // auto-detected/configured tests after it, one truthful status badge.
+        let configured_tests = crate::config::load(&root)
+            .map(|loaded| loaded.config.tests.command.clone())
+            .unwrap_or_default();
+        let declared = crate::verify_flow::declared_tests(&root, &configured_tests);
+        if !declared.is_empty() {
+            ui.line(&format!(
+                "Running baseline tests (before the change): {}",
+                declared.join(" ")
+            ));
+        }
+        let baseline =
+            match crate::verify_flow::record_baseline(&root, &outcome.mission_id, &declared) {
+                Ok(baseline) => baseline,
+                Err(error) => {
+                    ui.error(&format!("baseline tests failed to run: {error}\n"));
+                    continue;
+                }
+            };
+        if baseline.ran {
+            ui.line(&format!(
+                "Baseline: {}",
+                if baseline.failed {
+                    format!(
+                        "failing ({} failing test(s) recorded)",
+                        baseline.failing.len()
+                    )
+                } else {
+                    "passing".to_string()
+                }
+            ));
+        }
         match patches::apply(&root, &outcome.mission_id, true, unlock_tests) {
             Ok((Some(checkpoint), paths)) => {
                 ui.applied(&format!(
                     "Applied {} file(s). Checkpoint: {checkpoint}",
                     paths.len()
                 ));
+                if declared.is_empty() {
+                    match crate::verify_flow::verify_after_apply(
+                        &root,
+                        &outcome.mission_id,
+                        &declared,
+                        &baseline,
+                    ) {
+                        Ok(verification) => {
+                            ui.line(&format!(
+                                "\nStatus: {} ({})",
+                                verification.badge.label(),
+                                verification.badge.detail_line()
+                            ));
+                            ui.line(
+                                "Receipt: change applied with the workspace-allowlisted driver; no tests were declared or auto-detected.",
+                            );
+                        }
+                        Err(error) => ui.error(&format!("verification failed: {error}\n")),
+                    }
+                } else {
+                    ui.line(&format!("Running tests: {}", declared.join(" ")));
+                    match crate::verify_flow::verify_after_apply(
+                        &root,
+                        &outcome.mission_id,
+                        &declared,
+                        &baseline,
+                    ) {
+                        Ok(verification) => {
+                            ui.line(&format!(
+                                "\nStatus: {} ({})",
+                                verification.badge.label(),
+                                verification.badge.detail_line()
+                            ));
+                            if let Some(receipt) = &verification.receipt {
+                                ui.line(&format!(
+                                    "Receipt: {receipt} (LOCAL_UNSANDBOXED; driver WORKSPACE_ALLOWLISTED)"
+                                ));
+                            }
+                            if let crate::verify_flow::Badge::Failed { tail, .. } =
+                                &verification.badge
+                                && !tail.is_empty()
+                            {
+                                ui.error(tail);
+                            }
+                        }
+                        Err(error) => ui.error(&format!("verification failed: {error}\n")),
+                    }
+                }
                 ui.line(&format!(
-                    "Undo: docode undo {} {checkpoint} --approve",
-                    outcome.mission_id
-                ));
-                ui.line(&format!(
-                    "Next: /test <your test command>   records the run for mission {}\n",
+                    "Undo: docode undo {} {checkpoint} --approve\n",
                     outcome.mission_id
                 ));
             }

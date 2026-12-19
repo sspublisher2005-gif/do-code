@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-19T08:24:53.065870+00:00",
+  "generated_at_utc": "2026-12-19T08:39:04.800550+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 162,
+  "inventory_count": 163,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -657,8 +657,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 112317,
-      "sha256": "31bd59005a9e0fdee9a4bba450cf30fd883016450daf5ece41a41197c1d1974c"
+      "bytes": 107876,
+      "sha256": "d1f9b1e11cdf8c16f35aaf0b01cb18cc69f677c8ff8451abbbf3557393cad65d"
     },
     {
       "path": "src/mcp.rs",
@@ -732,13 +732,13 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 73558,
-      "sha256": "de07d2e1c870dd8ce54d26932fa174da61d528ee98b9a6044a2bb664e93fb109"
+      "bytes": 75885,
+      "sha256": "56f47e43aa1a5068977d60cbe65b7dfdaada511bdfecf95dcfb67649926e7274"
     },
     {
       "path": "src/session.rs",
-      "bytes": 19062,
-      "sha256": "475f5576bdcd7fdbc51ef563346316c333705ab7c114748513f69d523dcbfb5c"
+      "bytes": 22531,
+      "sha256": "b55c3b33ab1eeb0bfeb9355b5aebde22cf10435e5bd059521a051176de00fd6d"
     },
     {
       "path": "src/skills.rs",
@@ -776,6 +776,11 @@
       "sha256": "3f2ac19f5e7d88ecde61dcad8ed148d8829ed512c5979d00f7d73ca8f64d5620"
     },
     {
+      "path": "src/verify_flow.rs",
+      "bytes": 8356,
+      "sha256": "5d13f809899a2c9a2d7960fbbf1d464f1cf05ae76c5b8e4fb0ce8a89b1589e97"
+    },
+    {
       "path": "src/workflow.rs",
       "bytes": 87395,
       "sha256": "b5840ff243f5160bd5e5e774f062f092221457ea28ed395708b3a5080ceca868"
@@ -797,8 +802,8 @@
     },
     {
       "path": "tests/default_flow_cli.rs",
-      "bytes": 15774,
-      "sha256": "aca76126bd7967cdcfc51d0997c6d3e1f1ced7d020d3e8e75b07fff220ea26fa"
+      "bytes": 17424,
+      "sha256": "b55cd083032d9a1d790d97e9d28f9443fedef374b0d69b9341c44b51fac175e6"
     },
     {
       "path": "tests/ergonomics_cli.rs",
