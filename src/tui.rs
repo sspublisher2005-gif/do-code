@@ -98,6 +98,10 @@ impl Ui {
         self.theme = theme;
     }
 
+    pub fn uses_color(&self) -> bool {
+        self.color
+    }
+
     pub fn paint(&self, code: &str, text: &str) -> String {
         if self.color {
             format!("{code}{text}{RESET}")

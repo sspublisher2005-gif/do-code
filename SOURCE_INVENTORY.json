@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-19T08:39:04.800550+00:00",
+  "generated_at_utc": "2026-12-19T08:53:48.653701+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 163,
@@ -642,8 +642,8 @@
     },
     {
       "path": "src/inline_tui.rs",
-      "bytes": 12134,
-      "sha256": "71f8bd8b25a0c4ac4373be5942aac9ba521d94f8daac13be326df631fff9be6d"
+      "bytes": 17313,
+      "sha256": "6e3772e7ca5718ab4a5354657a78971daf63ceb4e9c256dcd10ccc3f674a50c1"
     },
     {
       "path": "src/localtest.rs",
@@ -732,13 +732,13 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 75885,
-      "sha256": "56f47e43aa1a5068977d60cbe65b7dfdaada511bdfecf95dcfb67649926e7274"
+      "bytes": 75966,
+      "sha256": "3638b28d794746de24b83cb1732555435af5fafcc6737c829432565b59fda117"
     },
     {
       "path": "src/session.rs",
-      "bytes": 22531,
-      "sha256": "b55c3b33ab1eeb0bfeb9355b5aebde22cf10435e5bd059521a051176de00fd6d"
+      "bytes": 28129,
+      "sha256": "59ad393c484696e22711b8ad28e2d9f652c06d0484400b8c10123888d876ca29"
     },
     {
       "path": "src/skills.rs",
@@ -772,8 +772,8 @@
     },
     {
       "path": "src/tui.rs",
-      "bytes": 10145,
-      "sha256": "3f2ac19f5e7d88ecde61dcad8ed148d8829ed512c5979d00f7d73ca8f64d5620"
+      "bytes": 10210,
+      "sha256": "2d1d6d30ba7d08d3578702d56ed54a14fb2162b63be2a1d3b11d1942574f1561"
     },
     {
       "path": "src/verify_flow.rs",

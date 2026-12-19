@@ -1,6 +1,7 @@
 //! Inline TUI line reader (TTY only, no alternate screen): editing, history,
 //! a filterable `/` command menu and an `@` fuzzy workspace-file picker.
 //! Piped stdin never reaches this module — scripts keep `read_line` semantics.
+use crate::dashboard::{DashboardAction, DashboardState, KeyInput, MIN_WIDTH};
 use crate::error::{DocodeError, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
@@ -113,11 +114,36 @@ fn popup_for(input: &str, files: &[String]) -> (Vec<String>, Option<usize>, Stri
     }
 }
 
-/// Read one line with editing/history/menu. Returns None on Ctrl+C / Ctrl+D.
-pub fn read_line(root: &Path, prompt: &str, history: &mut Vec<String>) -> Result<Option<String>> {
+/// Current terminal width, or 80 when the probe is unavailable.
+pub fn terminal_width() -> u16 {
+    terminal::size().map(|(width, _)| width).unwrap_or(80)
+}
+
+/// The pinned HUD needs room: below 50 columns or 12 rows the line reader
+/// falls back to its plain prompt (no header block).
+fn hud_available() -> bool {
+    if std::env::var("TERM")
+        .map(|term| term == "dumb")
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    terminal::size()
+        .map(|(width, height)| width >= MIN_WIDTH && height >= 12)
+        .unwrap_or(false)
+}
+
+/// Read one line with editing/history/menu (and the pinned HUD on a TTY).
+/// Returns None on Ctrl+C / Ctrl+D.
+pub fn read_line(
+    root: &Path,
+    prompt: &str,
+    history: &mut Vec<String>,
+    dashboard: &mut DashboardState,
+) -> Result<Option<String>> {
     let mut stdout = std::io::stdout();
     terminal::enable_raw_mode().map_err(|e| DocodeError::Message(format!("raw mode: {e}")))?;
-    let outcome = read_loop(root, prompt, history, &mut stdout);
+    let outcome = read_loop(root, prompt, history, dashboard, &mut stdout);
     let _ = terminal::disable_raw_mode();
     let _ = write!(stdout, "\r\x1b[2K\x1b[?25h");
     let _ = stdout.flush();
@@ -128,8 +154,11 @@ fn read_loop(
     root: &Path,
     prompt: &str,
     history: &mut Vec<String>,
+    dashboard: &mut DashboardState,
     stdout: &mut std::io::Stdout,
 ) -> Result<Option<String>> {
+    let hud_enabled = hud_available();
+    let mut hud_drawn = false;
     let mut chars: Vec<char> = Vec::new();
     let mut cursor = 0usize;
     let mut files: Option<Vec<String>> = None;
@@ -149,10 +178,31 @@ fn read_loop(
         } else {
             Some(menu_index.min(menu.len() - 1))
         };
+        let header: Vec<String> = if hud_enabled {
+            dashboard
+                .render_hud(terminal_width())
+                .into_iter()
+                .take(3)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut out = String::new();
+        if !header.is_empty() {
+            if hud_drawn {
+                out.push_str(&format!("\x1b[{}A", header.len()));
+            }
+            for line in &header {
+                out.push_str("\r\x1b[2K");
+                out.push_str(line);
+                out.push_str("\r\n");
+            }
+            hud_drawn = true;
+        }
         out.push_str("\r\x1b[2K");
         out.push_str(prompt);
         out.push_str(&input);
+        out.push_str("\x1b[J");
         let below = menu.len();
         for (index, line) in menu.iter().enumerate() {
             out.push_str(&format!(
@@ -186,6 +236,10 @@ fn read_loop(
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('c') | KeyCode::Char('d') if ctrl => {
+                if hud_drawn {
+                    let _ = write!(stdout, "\x1b[{}A\r\x1b[J", header.len());
+                    let _ = stdout.flush();
+                }
                 return Ok(None);
             }
             KeyCode::Char(ch) if !ctrl => {
@@ -271,7 +325,11 @@ fn read_loop(
                     menu_index = 0;
                     continue;
                 }
-                let _ = write!(stdout, "\r\x1b[2K{prompt}{input}\x1b[J\r\n");
+                if hud_drawn {
+                    let _ = write!(stdout, "\x1b[{}A\r\x1b[J{prompt}{input}\r\n", header.len());
+                } else {
+                    let _ = write!(stdout, "\r\x1b[2K{prompt}{input}\x1b[J\r\n");
+                }
                 let _ = stdout.flush();
                 let line = input.trim().to_owned();
                 if !line.is_empty() && history.last().map(String::as_str) != Some(line.as_str()) {
@@ -283,6 +341,97 @@ fn read_loop(
                 return Ok(Some(line));
             }
             _ => {}
+        }
+    }
+}
+
+fn map_key(code: KeyCode, ctrl: bool) -> Option<KeyInput> {
+    match code {
+        KeyCode::Char('c' | 'd') if ctrl => None,
+        KeyCode::Char(ch) if !ctrl => Some(KeyInput::Char(ch)),
+        KeyCode::Enter => Some(KeyInput::Enter),
+        KeyCode::Esc => Some(KeyInput::Esc),
+        KeyCode::Up => Some(KeyInput::Up),
+        KeyCode::Down => Some(KeyInput::Down),
+        KeyCode::Tab => Some(KeyInput::Tab),
+        KeyCode::Backspace => Some(KeyInput::Backspace),
+        _ => Some(KeyInput::Esc),
+    }
+}
+
+/// Read one dashboard key in raw mode. `None` means Ctrl+C / Ctrl+D.
+pub fn read_dashboard_key() -> Result<Option<KeyInput>> {
+    terminal::enable_raw_mode().map_err(|e| DocodeError::Message(format!("raw mode: {e}")))?;
+    let outcome = loop {
+        let event = match event::read() {
+            Ok(event) => event,
+            Err(error) => break Err(DocodeError::Message(format!("terminal input: {error}"))),
+        };
+        let Event::Key(key) = event else { continue };
+        if key.kind != KeyEventKind::Press {
+            continue;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Char('c' | 'd') if ctrl => break Ok(None),
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => continue,
+            code => break Ok(map_key(code, ctrl)),
+        }
+    };
+    let _ = terminal::disable_raw_mode();
+    outcome
+}
+
+/// Draw the dashboard modal (rounded box) and dispatch keys until an action
+/// ends it: Save, Cancel, or Undo. Diff paging / `v` details redraw in place.
+pub fn confirm_with_dashboard(dashboard: &mut DashboardState) -> Result<DashboardAction> {
+    let mut stdout = std::io::stdout();
+    terminal::enable_raw_mode().map_err(|e| DocodeError::Message(format!("raw mode: {e}")))?;
+    let outcome = modal_loop(dashboard, &mut stdout);
+    let _ = terminal::disable_raw_mode();
+    let _ = write!(stdout, "\x1b[?25h");
+    let _ = stdout.flush();
+    outcome
+}
+
+fn modal_loop(
+    dashboard: &mut DashboardState,
+    stdout: &mut std::io::Stdout,
+) -> Result<DashboardAction> {
+    let width = terminal_width();
+    loop {
+        let lines = dashboard.render_modal(width).unwrap_or_default();
+        if lines.is_empty() {
+            let _ = write!(stdout, "\r\x1b[J");
+            let _ = stdout.flush();
+            return Ok(DashboardAction::Cancel);
+        }
+        let mut out = String::from("\r\x1b[J");
+        for (index, line) in lines.iter().enumerate() {
+            out.push_str(line);
+            if index + 1 < lines.len() {
+                out.push_str("\r\n");
+            }
+        }
+        if lines.len() > 1 {
+            out.push_str(&format!("\x1b[{}A", lines.len() - 1));
+        }
+        out.push('\r');
+        let _ = write!(stdout, "{out}");
+        let _ = stdout.flush();
+        let Some(key) = read_dashboard_key()? else {
+            let _ = write!(stdout, "\r\x1b[J");
+            let _ = stdout.flush();
+            return Ok(DashboardAction::Cancel);
+        };
+        let action = dashboard.handle_key(key);
+        if matches!(
+            action,
+            DashboardAction::Save | DashboardAction::Cancel | DashboardAction::Undo
+        ) {
+            let _ = write!(stdout, "\r\x1b[J");
+            let _ = stdout.flush();
+            return Ok(action);
         }
     }
 }

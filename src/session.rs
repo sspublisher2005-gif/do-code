@@ -100,6 +100,23 @@ pub async fn run_with(
     }
 
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let safety = if !in_project {
+        crate::dashboard::Safety::ChatOnly
+    } else if crate::sandbox::strict_mode_enabled() {
+        crate::dashboard::Safety::Strict
+    } else {
+        crate::dashboard::Safety::for_runtime(
+            crate::sandbox::is_qualified(),
+            crate::sandbox::workspace_exec_enabled(),
+            in_project,
+        )
+    };
+    let model = crate::config::load(&root)
+        .map(|loaded| loaded.config.model.model)
+        .unwrap_or_default();
+    let mut dashboard =
+        crate::dashboard::DashboardState::new(display_path(&root), model, safety, ui.uses_color());
+    let mut last_checkpoint: Option<(String, String)> = None;
     let mut input_history: Vec<String> = Vec::new();
     loop {
         let prompt_label = if allow_writes {
@@ -114,6 +131,7 @@ pub async fn run_with(
             &root,
             interactive,
             &mut input_history,
+            &mut dashboard,
             if interactive { prompt_label } else { "" },
         )? {
             Some(line) => line,
@@ -277,6 +295,7 @@ pub async fn run_with(
                 &root,
                 interactive,
                 &mut input_history,
+                &mut dashboard,
                 "restore this checkpoint? [y/N] ",
             )? {
                 Some(answer) => answer,
@@ -348,6 +367,11 @@ pub async fn run_with(
             eprintln!("working... one task can take several minutes. Ctrl-C ends the session.");
         }
         let started = std::time::Instant::now();
+        dashboard.apply_event(&crate::dashboard::AgentEvent::StepChanged {
+            current: 1,
+            total: 1,
+            label: "working".into(),
+        });
         let outcome = match agent_loop::interactive_with(
             &root,
             task,
@@ -364,12 +388,18 @@ pub async fn run_with(
             Err(error) => {
                 // A failed task must not end the session: the user can retry
                 // or ask something narrower without losing the process.
+                reset_dashboard_step(&mut dashboard);
                 ui.error(&format!("error: {error}\n"));
                 continue;
             }
         };
         last_mission = Some(outcome.mission_id.clone());
         if let Some(answer) = &outcome.answer {
+            dashboard.apply_event(&crate::dashboard::AgentEvent::TurnFinished {
+                ok: true,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+            });
+            reset_dashboard_step(&mut dashboard);
             ui.line(answer);
             chat_history.push((task.to_owned(), answer.clone()));
             if chat_history.len() > 10 {
@@ -378,6 +408,10 @@ pub async fn run_with(
             continue;
         }
         let elapsed = started.elapsed();
+        dashboard.apply_event(&crate::dashboard::AgentEvent::TurnFinished {
+            ok: true,
+            elapsed_ms: elapsed.as_millis() as u64,
+        });
         ui.status(
             crate::evidence::EvidenceTier::current(),
             &outcome.mission_id,
@@ -399,6 +433,7 @@ pub async fn run_with(
                     && tool != "workspace.list"
                     && tool != "workspace.search"
             });
+            reset_dashboard_step(&mut dashboard);
             if mutated {
                 ui.line(
                     "No patch proposed. File tools ran above and changed the workspace directly; there is no diff preview for that path.\n",
@@ -409,9 +444,11 @@ pub async fn run_with(
             continue;
         };
         let preview = redaction::safe_terminal(&redaction::redact(preview));
-        let diff = patches::load_patch(&root, &outcome.mission_id)
+        let loaded_patch = patches::load_patch(&root, &outcome.mission_id).ok();
+        let diff = loaded_patch
+            .as_ref()
             .map(|patch| {
-                redaction::safe_terminal(&redaction::redact(&patches::unified_diff(&root, &patch)))
+                redaction::safe_terminal(&redaction::redact(&patches::unified_diff(&root, patch)))
             })
             .unwrap_or_default();
         if outcome.unverified {
@@ -425,22 +462,77 @@ pub async fn run_with(
             ui.line("\nDIFF (unified)");
             ui.line(&ui.diff(diff.trim_end_matches('\n')));
         }
-        let answer = match read_answer(
-            &root,
-            interactive,
-            &mut input_history,
-            "apply this patch? [y/N] ",
-        )? {
-            Some(answer) => answer,
-            None => break,
+        let action = if interactive {
+            let files = loaded_patch
+                .as_ref()
+                .map(|patch| patch_file_stats(patch, &diff))
+                .unwrap_or_default();
+            dashboard.apply_event(&crate::dashboard::AgentEvent::PatchProposed {
+                files,
+                summary: loaded_patch
+                    .as_ref()
+                    .map(|patch| patch.summary.clone())
+                    .unwrap_or_default(),
+                diff: diff.lines().map(str::to_owned).collect(),
+            });
+            match crate::inline_tui::confirm_with_dashboard(&mut dashboard) {
+                Ok(action) => action,
+                Err(error) => {
+                    reset_dashboard_step(&mut dashboard);
+                    ui.error(&format!("confirmation failed: {error}\n"));
+                    continue;
+                }
+            }
+        } else {
+            let answer = match read_answer(
+                &root,
+                interactive,
+                &mut input_history,
+                &mut dashboard,
+                "apply this patch? [y/N] ",
+            )? {
+                Some(answer) => answer,
+                None => break,
+            };
+            if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                crate::dashboard::DashboardAction::Save
+            } else {
+                crate::dashboard::DashboardAction::Cancel
+            }
         };
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            ui.line(&format!(
-                "Not applied. Preview again: docode apply {}\n",
-                outcome.mission_id
-            ));
-            continue;
+        match action {
+            crate::dashboard::DashboardAction::Save => {}
+            crate::dashboard::DashboardAction::Undo => {
+                match last_checkpoint.clone() {
+                    Some((mission, checkpoint)) => {
+                        match patches::undo(&root, &mission, Some(&checkpoint), true) {
+                            Ok(paths) => ui.line(&format!(
+                                "Restored {} file(s): {}\n",
+                                paths.len(),
+                                paths.join(", ")
+                            )),
+                            Err(error) => ui.error(&format!("undo failed: {error}\n")),
+                        }
+                    }
+                    None => ui.line("No applied checkpoint in this session to undo.\n"),
+                }
+                reset_dashboard_step(&mut dashboard);
+                ui.line(&format!(
+                    "Not applied. Preview again: docode apply {}\n",
+                    outcome.mission_id
+                ));
+                continue;
+            }
+            _ => {
+                reset_dashboard_step(&mut dashboard);
+                ui.line(&format!(
+                    "Not applied. Preview again: docode apply {}\n",
+                    outcome.mission_id
+                ));
+                continue;
+            }
         }
+        reset_dashboard_step(&mut dashboard);
         // Same test gate as the one-shot prompt flow: baseline before the patch,
         // auto-detected/configured tests after it, one truthful status badge.
         let configured_tests = crate::config::load(&root)
@@ -476,6 +568,7 @@ pub async fn run_with(
         }
         match patches::apply(&root, &outcome.mission_id, true, unlock_tests) {
             Ok((Some(checkpoint), paths)) => {
+                last_checkpoint = Some((outcome.mission_id.clone(), checkpoint.clone()));
                 ui.applied(&format!(
                     "Applied {} file(s). Checkpoint: {checkpoint}",
                     paths.len()
@@ -540,14 +633,61 @@ pub async fn run_with(
     Ok(())
 }
 
+fn reset_dashboard_step(dashboard: &mut crate::dashboard::DashboardState) {
+    dashboard.apply_event(&crate::dashboard::AgentEvent::StepChanged {
+        current: 0,
+        total: 0,
+        label: String::new(),
+    });
+}
+
+/// Per-file `+added / -removed` counts from the unified diff, in patch order.
+fn patch_file_stats(
+    patch: &patches::ProposedPatch,
+    diff: &str,
+) -> Vec<crate::dashboard::PatchFile> {
+    let mut stats = vec![(0usize, 0usize); patch.files.len()];
+    let mut current: Option<usize> = None;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("--- a/") {
+            current = patch.files.iter().position(|file| file.path == rest);
+        } else if let Some(rest) = line.strip_prefix("+++ b/") {
+            if let Some(index) = patch
+                .files
+                .iter()
+                .position(|file| file.new_path.as_deref() == Some(rest) || file.path == rest)
+            {
+                current = Some(index);
+            }
+        } else if let Some(index) = current {
+            if line.starts_with('+') && !line.starts_with("+++") {
+                stats[index].0 += 1;
+            } else if line.starts_with('-') && !line.starts_with("---") {
+                stats[index].1 += 1;
+            }
+        }
+    }
+    patch
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| crate::dashboard::PatchFile {
+            path: file.new_path.clone().unwrap_or_else(|| file.path.clone()),
+            added: stats[index].0,
+            removed: stats[index].1,
+        })
+        .collect()
+}
+
 fn read_answer(
     root: &Path,
     interactive: bool,
     history: &mut Vec<String>,
+    dashboard: &mut crate::dashboard::DashboardState,
     prompt: &str,
 ) -> Result<Option<String>> {
     if interactive {
-        return crate::inline_tui::read_line(root, prompt, history);
+        return crate::inline_tui::read_line(root, prompt, history, dashboard);
     }
     use std::io::Write;
     let _ = write!(std::io::stdout(), "{prompt}");

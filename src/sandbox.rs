@@ -1296,6 +1296,10 @@ pub fn workspace_exec_enabled() -> bool {
     WORKSPACE_EXEC.load(Ordering::SeqCst) && !STRICT_MODE.load(Ordering::SeqCst)
 }
 
+pub fn strict_mode_enabled() -> bool {
+    STRICT_MODE.load(Ordering::SeqCst)
+}
+
 /// A qualified sandbox has passed the adversarial acceptance matrix on a
 /// disposable native runner. Qualification is evidence-driven: it is true only
 /// when a complete, binary-bound record (status QUALIFIED, every applicable
