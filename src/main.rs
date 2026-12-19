@@ -6,6 +6,7 @@ mod compounding;
 mod config;
 mod context;
 mod contract;
+mod dashboard;
 mod decision_arena;
 mod dispatch;
 mod error;
