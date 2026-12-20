@@ -111,11 +111,20 @@ fn bare_docode_offers_the_prompt_shorthand_and_keeps_the_session_line() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("docode session"), "{stdout}");
     assert!(stdout.contains("docode \"<task>\""), "{stdout}");
+    assert!(
+        stdout.contains("(in a terminal, sends the typed prompt; asks before applying)"),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("asks before sending anything"),
+        "the banner must not claim an upfront prompt in a terminal: {stdout}"
+    );
 }
 
 #[test]
 fn a_bare_prompt_without_a_terminal_never_sends_and_names_the_explicit_form() {
     let root = tempdir().unwrap();
+    init(root.path());
     let output = Command::new(bin())
         .args([
             "--root",
@@ -132,13 +141,18 @@ fn a_bare_prompt_without_a_terminal_never_sends_and_names_the_explicit_form() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        text.contains("asks for confirmation in a terminal"),
+        text.contains("will not send anything on a pipe without confirmation"),
         "{text}"
+    );
+    assert!(
+        text.contains("openai-compatible/gpt-4.1-mini"),
+        "the refusal names the send target: {text}"
     );
     assert!(
         text.contains("docode agent \"fix the failing test\" --live --approve-context-sharing"),
         "{text}"
     );
+    assert!(text.contains("--yes"), "{text}");
     assert!(
         text.contains("Nothing was sent"),
         "the shorthand must not send without confirmation: {text}"

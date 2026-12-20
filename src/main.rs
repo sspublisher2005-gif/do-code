@@ -718,9 +718,11 @@ async fn main() {
     }
 }
 
-/// `docode "<task>"`: zero-friction agent entry. It never sends anything
-/// silently: in a terminal it asks one y/N question naming the provider; on a
-/// pipe it points at the explicit `docode agent … --live
+/// `docode "<task>"`: zero-friction agent entry. In a terminal the typed
+/// prompt is the consent to send the task and the selected repository files
+/// to the configured provider; the only later question is Apply for a
+/// proposed patch. On a pipe nothing is sent unless `--yes` is passed, and
+/// the error points at the explicit `docode agent … --live
 /// --approve-context-sharing` form. A missing docode.config.toml is created
 /// locally first (no network).
 async fn run_prompt_shorthand(
@@ -771,7 +773,7 @@ async fn run_prompt_shorthand(
     };
     if !std::io::stdin().is_terminal() && !yes {
         return Err(DocodeError::Safety(format!(
-            "docode \"<task>\" asks for confirmation in a terminal because it sends the task and the selected repository files to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing (or pass --yes to accept the single-step flow)"
+            "docode \"<task>\" will not send anything on a pipe without confirmation. In a terminal the typed prompt is the consent: the task and selected repository files are sent to {target}. Nothing was sent. For scripts run: docode agent \"{prompt}\" --live --approve-context-sharing (or pass --yes to accept the single-step flow)."
         )));
     }
     // Chat-first: a greeting or plain question gets a text answer — no
@@ -981,7 +983,9 @@ async fn run(cli: Cli) -> Result<()> {
             return run_prompt_shorthand(&root, &prompt, json, cli.yes, strict).await;
         }
         println!("Do Code - the evidence-first AI coding agent");
-        println!("One task:         docode \"<task>\"        (asks before sending anything)");
+        println!(
+            "One task:         docode \"<task>\"        (in a terminal, sends the typed prompt; asks before applying)"
+        );
         println!("Start a session:  docode session --live --approve-context-sharing");
         println!("All commands:     docode --help");
         // Like `claude` / `codex` / `opencode`: typing bare `docode` in a real
