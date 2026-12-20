@@ -909,6 +909,7 @@ async fn agent_run(
     let mut empty_retries = 0usize;
     // Bounded repair + false-success tracking.
     let mut consecutive_tool_failures: usize = 0;
+    let mut consecutive_rejected: usize = 0;
     let mut tests_run: bool = false;
     let mut tests_recorded: bool = false;
     let mut tests_passed: bool = false;
@@ -1157,7 +1158,7 @@ async fn agent_run(
                                 transcript.push_str(&format!(
                                     "Turn {model_requests}: tool {mcp_name} -> DENIED: this MCP tool is not read-only; answer y at the interactive prompt or re-run with --approve-mcp to allow it. No call was sent.\n"
                                 ));
-                                consecutive_tool_failures += 1;
+                                consecutive_rejected += 1;
                                 continue;
                             }
                             let outcome = match mcp_clients.get_mut(server_index) {
@@ -1215,8 +1216,10 @@ async fn agent_run(
                                 transcript.push_str(&format!(
                                     "Turn {model_requests}: tool {call_name} -> INVALID ARGUMENTS rejected before execution: {error}\n"
                                 ));
-                                // Same no-progress rule as a policy denial.
-                                consecutive_tool_failures += 1;
+                                // Same no-progress rule as a policy denial: rejections
+                                // get their own budget so pre-execution refusals do
+                                // not spend the budget kept for real tool failures.
+                                consecutive_rejected += 1;
                                 continue;
                             }
                         };
@@ -1237,14 +1240,14 @@ async fn agent_run(
                             // A denial is no progress, and each turn is a billed
                             // request. Count it, or a model can spend the whole
                             // turn budget repeating a denied call.
-                            consecutive_tool_failures += 1;
+                            consecutive_rejected += 1;
                             continue;
                         }
                         approved.push((call_name, normalized));
                     }
-                    if consecutive_tool_failures > REPAIR_LIMIT {
+                    if consecutive_rejected > REPAIR_LIMIT {
                         return Err(DocodeError::Message(format!(
-                            "repair budget exhausted after {consecutive_tool_failures} consecutive rejected tool calls; mission preserved for inspection."
+                            "repair budget exhausted after {consecutive_rejected} consecutive rejected tool calls; mission preserved for inspection."
                         )));
                     }
                     if approved.is_empty() {
@@ -1402,6 +1405,7 @@ async fn agent_run(
                             consecutive_tool_failures += 1;
                         } else {
                             consecutive_tool_failures = 0;
+                            consecutive_rejected = 0;
                         }
                         if consecutive_tool_failures > REPAIR_LIMIT {
                             return Err(DocodeError::Message(format!(

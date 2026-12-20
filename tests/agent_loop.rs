@@ -753,6 +753,167 @@ fn an_empty_reply_is_retried_once_instead_of_failing_the_mission() {
     );
 }
 
+/// Policy, validation and approval denials are not failed executions. A model
+/// that mixes two denied calls with one real failure must still be allowed to
+/// execute the next valid call instead of losing the mission to a shared budget.
+#[test]
+fn validation_and_policy_denials_do_not_exhaust_the_execution_repair_budget() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "echo", "hi"]}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "missing.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add per the task"
+                }]
+            }
+        })),
+    ];
+    let (base_url, bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("add.py"),
+        "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n",
+    )
+    .unwrap();
+
+    let init = docode()
+        .args(["--root", root_str, "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    let config = config.replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    assert!(
+        output.status.success(),
+        "two denied calls must not exhaust the execution repair budget: {stdout}\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("repair budget exhausted"),
+        "the loop must continue after denials and one failure: {stderr}"
+    );
+    assert!(
+        stdout.contains("PATCH PROPOSAL (UNVERIFIED - no test was executed)"),
+        "the loop must reach the scripted final: {stdout}"
+    );
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        5,
+        "expected invalid, denied, failed read, good read, final: every turn must reach the provider"
+    );
+}
+
+/// Denied calls still have their own bounded budget: three in a row end the loop.
+#[test]
+fn three_rejected_tool_calls_exhaust_the_rejected_repair_budget() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {}}
+        })),
+    ];
+    let (base_url, bodies) = spawn_sequence_fixture(stop.clone(), canned);
+
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("add.py"),
+        "def add(a, b):\n    return a + b\n",
+    )
+    .unwrap();
+
+    let init = docode()
+        .args(["--root", root_str, "init"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    let config = config.replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    assert!(
+        !output.status.success(),
+        "three rejected calls must end the loop: {stdout}\n{stderr}"
+    );
+    assert!(
+        stderr.contains("repair budget exhausted after 3 consecutive rejected tool calls"),
+        "the rejection budget must still be bounded: {stderr}"
+    );
+    assert!(
+        !stdout.contains("PATCH PROPOSAL"),
+        "no proposal may be produced after the budget is exhausted: {stdout}"
+    );
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        3,
+        "the loop must stop after the third rejected call without asking again"
+    );
+}
+
 /// The whole promise of the unvetted opt-in: the agent runs the command the
 /// project declared, the run is recorded, and the mission can be completed.
 /// Windows only: `run_in_project` is the containment driver.
