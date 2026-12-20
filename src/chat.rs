@@ -58,9 +58,7 @@ pub async fn reply(
     }
     crate::freeze::ensure_not_frozen(root, "live chat")?;
     let loaded = crate::config::load(root)?;
-    let mut system = String::from(
-        "You are Do Code, a friendly, concise AI coding assistant for developers and non-coders. Reply in plain text. If the user asks for a code change, briefly say what you would change; the CLI runs the coding loop when they ask for an edit.",
-    );
+    let mut system = chat_system_prompt();
     if crate::config::is_project_dir(root)
         && let Ok(pack) = crate::context::build_context(
             root,
@@ -94,4 +92,39 @@ pub async fn reply(
     )
     .await?;
     Ok(response.text.trim().to_owned())
+}
+
+fn chat_system_prompt() -> String {
+    format!(
+        "You are Do Code, a friendly, concise AI coding assistant for developers and non-coders. Reply in plain text. If the user asks for a code change, briefly say what you would change; the CLI runs the coding loop when they ask for an edit.\n\n{}",
+        crate::agent_loop::ANTI_SLOP_RULES
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_prompt_carries_the_anti_slop_honesty_rules() {
+        let prompt = chat_system_prompt();
+        for required in [
+            "Rules (apply to every reply):",
+            "Inspect the relevant file before saying what it does or changing it. Do not claim to have read what you did not read.",
+            "Never invent files, APIs, symbols, commands, or test results. If the repository or tool output does not show it, say \"I don't know\" or inspect.",
+            "Never say a change is tested or passing. State only what you actually ran and saw in tool output; if nothing ran, say so.",
+            "If the request is missing a target, scope, or acceptance check that the repository cannot resolve, restate your understanding in one sentence and ask at most 3 short concrete questions before editing; propose no patch.",
+            "For greetings, questions, and opinions, answer in plain text. Skip filler, apologies, and generic advice when the user asked for an action.",
+        ] {
+            assert!(prompt.contains(required), "missing rule text: {required}");
+        }
+    }
+
+    #[test]
+    fn short_greetings_are_chat_and_edit_requests_are_not() {
+        assert!(looks_like_chat("hi"));
+        assert!(looks_like_chat("explain how this repo works"));
+        assert!(!looks_like_chat("fix the failing test in add.py"));
+        assert!(!looks_like_chat("add a helpers module"));
+    }
 }
