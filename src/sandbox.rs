@@ -1639,7 +1639,7 @@ pub fn status_text() -> String {
             "Sandbox: primitives implemented (AppContainer + Job Object + private workspace DACL + sanitized env + OS network deny), but NOT qualified — {record}. Agent tool execution (process.run) is off until qualification, except --allow-untested-sandbox, which lets the loop run only the declared [tests].command as LOCAL_UNSANDBOXED evidence. A human can still run one explicit command with `docode sandbox exec --approve -- <exe> [args...]`: the containment driver runs it, it is not qualified evidence, and no isolation claim is made. To unlock: let the sandbox matrix run on a disposable runner (.github/workflows/sandbox-matrix-windows.yml), download the docode-qualified-* artifact, and keep docode-qualification.json next to docode.exe."
         )
     } else {
-        "Sandbox: strict OS containment is not available on this platform (Linux: bwrap, macOS: sandbox-exec). The default prompt/session mode uses the workspace-allowlisted driver: the command runs in the project directory with the allowlisted environment and is labelled LOCAL_UNSANDBOXED. Pass --sandbox / --mode strict to refuse execution without the OS sandbox."
+        "Sandbox: strict OS containment uses the platform wrapper (Linux: bwrap; macOS: sandbox-exec, which denies network only), but the wrappers are unqualified and untested in this build. The default prompt/session mode uses the workspace-allowlisted driver: the command runs in the project directory with the allowlisted environment and is labelled LOCAL_UNSANDBOXED. Pass --sandbox / --mode strict to use the wrapper (it fails closed if the wrapper binary is missing)."
             .to_string()
     }
 }
@@ -1830,5 +1830,46 @@ mod capture_tests {
             outcome.receipt
         );
         assert!(outcome.log.is_some());
+        let receipt: serde_json::Value =
+            serde_json::from_str(&outcome.receipt).expect("receipt must be JSON");
+        assert_eq!(receipt["tool"], "process.run");
+        assert_eq!(receipt["driver"], "WORKSPACE_ALLOWLISTED");
+        assert_eq!(receipt["sandbox"], "workspace-allowlisted");
+        assert_eq!(receipt["confinement"], "env-allowlist-only");
+        assert_eq!(receipt["filesystem_jail"], false);
+        assert_eq!(receipt["network_jail"], false);
+        assert_eq!(receipt["exit_code"], 0);
+        assert_eq!(receipt["output_sha256"], outcome.output_sha256.as_str());
+        let log = receipt["output_log"]
+            .as_str()
+            .expect("receipt must name the output log");
+        assert!(log.starts_with(".docode/tool-output/"), "{log}");
+    }
+
+    #[test]
+    fn run_in_project_refuses_credential_file_arguments_before_running() {
+        let dir = tempfile::tempdir().unwrap();
+        for token in [".env", "secrets.toml", "id_rsa"] {
+            let argv = vec!["cat".to_string(), token.to_string()];
+            let err = match super::run_in_project(dir.path(), &argv, 10_000) {
+                Ok(_) => panic!("credential argument '{token}' must be refused before running"),
+                Err(err) => err,
+            };
+            let text = err.to_string();
+            assert!(
+                text.starts_with("security policy blocked the operation: command refused:"),
+                "{text}"
+            );
+            assert!(
+                text.contains(&format!(
+                    "arguments may not reference credential files (found '{token}')."
+                )),
+                "{text}"
+            );
+        }
+        assert!(
+            !dir.path().join(".docode").exists(),
+            "a refused command must not write a receipt or output log"
+        );
     }
 }

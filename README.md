@@ -80,7 +80,9 @@ mission still needs. `/help` lists every command.
 - **The default test driver is not an OS sandbox.** `docode "<task>"` and `docode session` run
   tests with `WORKSPACE_ALLOWLISTED`: an env-allowlisted local process with your full privileges
   (receipts say `filesystem_jail:false`, `network_jail:false`). Pass `--sandbox` / `--mode strict`
-  to use AppContainer (Windows), `bwrap` (Linux) or `sandbox-exec` (macOS) instead.
+  to use AppContainer (Windows), `bwrap` (Linux) or `sandbox-exec` (macOS) instead. The Linux and
+  macOS wrappers exist but are unqualified and untested in this build (macOS `sandbox-exec` denies
+  network only).
 - **No sandbox qualification record exists.** The Windows sandbox (AppContainer + restricted token +
   Job Object, default-deny) is implemented and the CI matrix runs it; a spot check is not a
   qualification. Without a qualified `docode-qualification.json` next to the binary, `process.run`

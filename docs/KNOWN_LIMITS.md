@@ -31,8 +31,9 @@ Each line is checkable.
    non-elevated token while GitHub-hosted runners are Administrator, so a correct AppContainer child
    inherits `TokenIsElevated=1`. Both cases were corrected in the same pass. The sandbox still holds
    Low integrity and the container SID; `WIN-02` now asserts the child is never *more* elevated than
-   the launcher that started it. A green run is unproven. Linux and macOS have no sandbox driver at
-   all.
+   the launcher that started it. A green run is unproven. Linux and macOS strict-mode wrappers
+   exist (`bwrap`; `sandbox-exec`, which denies network only), but they are unqualified and
+   untested in this build - a wrapper exists, no sandboxing claim.
 3. **Proposal quality is measured on 34 fixtures (30 single-file, 4 two-file), one free model, n=1 per
    run.** Latest run: 33/34, 52 model requests, 8.0 minutes
    (`evals/results-2026-12-01-integrity.json`). The second 33/34 on the same binary lost a different

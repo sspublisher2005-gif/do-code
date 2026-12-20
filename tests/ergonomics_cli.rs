@@ -295,6 +295,12 @@ fn mcp_lists_tools_strips_credentials_and_gates_mutating_calls() {
         String::from_utf8_lossy(&list.stderr)
     );
     assert!(list.status.success(), "{list_text}");
+    assert!(
+        list_text.contains(
+            "MCP confinement: env-allowlist-only (MCP children are not OS-confined; strict mode refuses them)"
+        ),
+        "{list_text}"
+    );
     assert!(list_text.contains("mock: 3 tool(s)"), "{list_text}");
     assert!(list_text.contains("mock.echo [read-only]"), "{list_text}");
     assert!(
@@ -359,6 +365,69 @@ fn mcp_lists_tools_strips_credentials_and_gates_mutating_calls() {
     );
     assert!(approved.status.success(), "{approved_text}");
     assert!(approved_text.contains("NOTE_SAVED:x"), "{approved_text}");
+}
+
+#[test]
+fn strict_mode_refuses_to_spawn_mcp_children() {
+    let root = tempdir().unwrap();
+    init(root.path());
+    let config = root.path().join("docode.config.toml");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str(&format!(
+        "\n[mcp]\nservers = [{{ name = \"mock\", command = '{}', args = [\"mcp\", \"fixture\"] }}]\n",
+        bin()
+    ));
+    std::fs::write(&config, text).unwrap();
+
+    let list = Command::new(bin())
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "--sandbox",
+            "mcp",
+            "list",
+        ])
+        .output()
+        .unwrap();
+    let list_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&list.stdout),
+        String::from_utf8_lossy(&list.stderr)
+    );
+    assert!(!list.status.success(), "{list_text}");
+    assert!(
+        list_text.contains(
+            "MCP server 'mock' refused in strict mode: MCP child processes are not OS-contained in this build. Remove [mcp] or run without --sandbox/--mode strict."
+        ),
+        "{list_text}"
+    );
+
+    let call = Command::new(bin())
+        .args([
+            "--root",
+            root.path().to_str().unwrap(),
+            "--mode",
+            "strict",
+            "mcp",
+            "call",
+            "mock",
+            "echo",
+            "--args",
+            r#"{"message":"hello-mcp"}"#,
+        ])
+        .output()
+        .unwrap();
+    let call_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&call.stdout),
+        String::from_utf8_lossy(&call.stderr)
+    );
+    assert!(!call.status.success(), "{call_text}");
+    assert!(
+        call_text.contains("MCP server 'mock' refused in strict mode"),
+        "{call_text}"
+    );
+    assert!(!call_text.contains("hello-mcp"), "{call_text}");
 }
 
 #[test]
