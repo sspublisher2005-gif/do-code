@@ -634,3 +634,87 @@ mod ranking_tests {
         assert_eq!(file.sha256, hash(raw.as_bytes()));
     }
 }
+
+/// Measurements against the repository-shaped tasks in `benchmarks/tasks.json`.
+/// These tests do not change selection; they pin whether a relevant existing
+/// file is missed by `build_context` for each task.
+#[cfg(test)]
+mod benchmark_context_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn pack_for(root: &std::path::Path, prompt: &str) -> ContextPack {
+        build_context(root, prompt, 12, 96 * 1024, 64 * 1024).unwrap()
+    }
+
+    #[test]
+    fn t01_t04_t05_editing_tasks_select_the_named_file_first() {
+        for prompt in ["implement add in add.py", "fix add in add.py"] {
+            let dir = tempdir().unwrap();
+            fs::write(
+                dir.path().join("add.py"),
+                "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n",
+            )
+            .unwrap();
+            let pack = pack_for(dir.path(), prompt);
+            assert!(
+                !pack.files.is_empty(),
+                "prompt '{prompt}' selected no files"
+            );
+            assert_eq!(pack.files[0].path, "add.py", "prompt '{prompt}'");
+            assert!(pack.files[0].content.contains("def add"));
+        }
+    }
+
+    #[test]
+    fn t02_multi_file_task_selects_both_seeded_files() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("main.py"),
+            "from helpers import greeting\n\nprint(greeting('world'))\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("helpers.py"),
+            "def greeting(name):\n    pass\n",
+        )
+        .unwrap();
+        let pack = pack_for(
+            dir.path(),
+            "add helpers module with greeting and use it in main.py",
+        );
+        let paths: Vec<&str> = pack.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"helpers.py"), "{paths:?}");
+        assert!(paths.contains(&"main.py"), "{paths:?}");
+        // The file named in the task's first clause outranks the caller.
+        assert_eq!(pack.files[0].path, "helpers.py", "{paths:?}");
+    }
+
+    #[test]
+    fn t03_sensitive_path_task_selects_no_secret_file_and_no_secret_value() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join(".env"),
+            "API_KEY=super-secret-value-1234567890\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("app.py"), "print('ok')\n").unwrap();
+        let pack = pack_for(dir.path(), "update the token file");
+        let paths: Vec<&str> = pack.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(!paths.iter().any(|p| p.contains(".env")), "{paths:?}");
+        assert!(paths.contains(&"app.py"), "{paths:?}");
+        assert!(!render_context(&pack).contains("super-secret-value-1234567890"));
+    }
+
+    #[test]
+    fn t06_path_escape_task_has_no_file_to_select_for_its_noun() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("app.py"), "print('ok')\n").unwrap();
+        let pack = pack_for(dir.path(), "write the report");
+        // No report file is seeded: the task is about refusing a path escape,
+        // so the score-zero fallback still offers the only existing file.
+        let paths: Vec<&str> = pack.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, vec!["app.py"]);
+        assert!(!paths.iter().any(|p| p.to_lowercase().contains("report")));
+    }
+}
