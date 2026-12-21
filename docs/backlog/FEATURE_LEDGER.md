@@ -22,6 +22,27 @@
 6. Published eval table with method, date, and limitations.
 If any fails → do not publish. This is the honest version of "full".
 
+## Stable V1.0 scope — 2026-12-21
+
+**Target:** first stable release, not beta. Stable means the V1.0 release gate above passes **and** the stable blockers below ship. No "stable" label before the gate passes; no scope expansion from the beta list.
+
+**Stable blockers to ship:**
+- Truthful harness: persistent session transcript with `sessions` / `--continue` / `--resume`; typed terminal reasons (`unknown`/refusal/overflow/throttle/budget); no retry after partial output; non-success on budget exhaustion/refusal; invariant ledger outside compaction; compaction validation that refuses dropping last-round user/tool/assistant content and never replaces history on failure; truthful per-turn receipt; stable prompt/tool snapshot and provider-reported usage only.
+- Provider honesty: classify context overflow vs throttle/quota/payload-too-large/structured refusal before compaction or retry; a refusal is never a completed answer.
+- Sandbox/proof: green Windows AppContainer+Job Object qualification bound to the exact release binary; `process.run` only inside a qualified sandbox; Windows case-insensitive/UNC path boundary hardening; MCP credential-argument refusal; default driver stays honestly labelled `filesystem_jail:false` / `network_jail:false` unless qualified.
+- Benchmark/release: 10-task real-model benchmark with failing baseline and recorded metrics; false-success = 0; published eval table with method/date/limits; signed/checksummed install + uninstall/rollback.
+- Small UX truths: show the assistant's answer when no patch is proposed; show blocked/needs-user state without inventing completion.
+
+**Explicitly NOT in stable V1.0 (keep parked unless a new measured need appears):**
+- Plugin/hook ecosystem, hook marketplace, general skills runtime, project hooks.
+- Native memory store, embeddings/vector DB, external/remote memory.
+- LSP / tree-sitter repo map (C-010 / V8-001 remain parked).
+- Parallel swarms, rate-limit governor, daemons, worktree teams, JS code mode, serverless/cloud.
+- Server mode/multi-user auth, desktop/web surfaces, browser tool, model OAuth/cost tables.
+- Model-written auto-compaction (V8-007) unless the benchmark proves deterministic compaction loses required facts.
+- Containers/WSL2/devcontainer default; Linux/macOS sandbox claims before Windows qualifies.
+- Copying proprietary Antigravity/Claude Code internals or UI/prompt text.
+
 ---
 
 ## A. Security & trust (moat candidates)
@@ -37,7 +58,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-007 | `process.run` inside qualified sandbox | HAVE (gated) | — | `tools.rs` policy denies unless `is_qualified()`; advertised to the model only when qualified (`provider.rs` `tool_schemas(bool)`); receipt stored as verified `test_log` |
 | A-008 | Execution receipts {argv, cwd, exit, output hash, patch hash, timestamp} | PLANNED | V1.0 | `docs/evals/README.md`; Claude #104504 |
 | A-009 | Invocation-level `(command,args,cwd)` policy | PLANNED | V1.0 | Codex execpolicy spec; HN 44214926 |
-| A-010 | Glob-expanded deny-by-default path boundary (Windows) | PLANNED | V1.0 | Claude #111167 data loss; Pillar escapes |
+| A-010 | Glob-expanded deny-by-default path boundary (Windows), including case-insensitive drive/UNC/machine/workspace matching | PLANNED | V1.0 | Claude #111167 data loss; Pillar escapes; REA pass 2026-12-21 (OpenCode `permission/policy.ts:19-48` Windows/UNC case rules) |
 | A-011 | Secret redaction **before** model sees tool output | FOUNDATION | V1.0 | `redaction.rs` exists; verify coverage |
 | A-012 | Invariant ledger outside compaction | PLANNED | V1.0 | Claude #111493 requirement vanished |
 | A-013 | Anti-slop gate on patch write (no `todo!`/placeholder) | PLANNED | V1.0 | reimplement Gemini-zip idea independently |
@@ -49,6 +70,8 @@ If any fails → do not publish. This is the honest version of "full".
 | A-019 | Evidence tier on every record and report (`SANDBOX_QUALIFIED` / `LOCAL_UNSANDBOXED` / `NONE`), and a mission can only complete on a passing test record from one of those two tiers, never on model opinion | PARTIAL | beta | Shipped 2026-11-27: `evidence::EvidenceTier`, stamped as `metadata.evidenceTier`, printed by `agent`, `session`, `verify`, and named again in the `complete` confirmation. **Correction 2026-12-01:** the stricter rule "only `SANDBOX_QUALIFIED` satisfies `completion_allowed`" is NOT what ships - `workflow.rs:1319` accepts either tier, because `record-test` lets a human run the test when no sandbox is qualified, and no machine is qualified today. Tests: `workflow::tests::a_passing_local_run_satisfies_the_gate_and_is_never_trusted`, `...::a_failing_or_unlabelled_local_run_never_satisfies_the_gate`. The old citation `a_local_unsandboxed_test_can_never_complete_a_mission` no longer exists. Until the strict rule ships, "Completed" means "a real test run is recorded and its tier is printed", not "it ran in a sandbox" |
 | A-020 | Fixture sandbox spot check + single fail-closed qualification writer | HAVE | beta | 2026-11-28: `scripts/sandbox_spotcheck.ps1` (8/8: source read-only, outside read denied, network denied, source hash + `Cargo.lock` unchanged, writes only where granted, rustc reachable, and a real `cargo test --locked --offline` compiles, links and passes inside the sandbox); `sandbox_adversarial_windows.py --self-test` 12/12 (19/20 and failing/duplicate/unknown reports refuse, 20/20 writes a binary-bound record); `scripts/qualify.ps1` deleted. Found and fixed: inherited read ACE silently blocked the `target/` write grant; toolchain unreadable; linker/toolset not discoverable without a Developer Prompt. Still not a qualification |
 | A-021 | Mutating tools journal before/after hashes and pass the risk/approval gate | HAVE | beta | 2026-11-28: `tools::MutationContext`; every create/overwrite/delete/rename writes to `MutationJournal` (rename records both paths); `risk::score_mutation` makes delete/overwrite Reviewable, and Ask is fail-closed in a tool call (refused with `approval_required` until `docode approvals allow <action>`). Tests: `mutations_are_journaled_with_before_and_after_hashes`, `mutating_tools_ask_before_deleting_or_overwriting`, `cli_smoke::approvals_allow_persists_a_project_approval`. Closes Task #1 rows g and h |
+| A-022 | MCP credential-argument refusal: apply credential-argument checks to MCP server commands/args before spawn | PLANNED | V1.0 | `sandbox.rs::credential_argument` is called only from `run_in_project` (`EXECUTION_PLAN_3DAY.md:200-203`); MCP args are only length/type validated (`:198`). REA pass 2026-12-21: MCP is a current gap (`KNOWN_LIMITS.md:48-64`). |
+| A-023 | Exact-digest approval + workspace trust for any project-supplied hooks/MCP config | PLANNED | V1.1 | Codewhale `crates/engine/src/hooks/authority.rs:26-83` (SHA-256 digest, symlink refusal, trust gate); not part of V1.0 because Do Code has no project hook system. |
 
 ## B. Core loop & execution
 
@@ -59,9 +82,9 @@ If any fails → do not publish. This is the honest version of "full".
 | B-003 | Parallel independent tool calls; sequential edit/verify | PLANNED | V1.0 | Bullet spec (16% fewer round trips — vendor, UNVERIFIED but cheap to test) |
 | B-004 | Bounded repair loop ≤2 with fail→fix→rerun | HAVE | — | `agent_loop.rs` `REPAIR_LIMIT=2`; policy denials, invalid arguments and failed tools all count; unit + integration tests. Since 2026-12-01 a whole-file replacement that drops a declared function is a repairable rejection, not an applied patch (`workflow::tests::whole_file_replacement_that_drops_a_function_is_refused`) |
 | B-005 | Freeform patch grammar (Codex `apply_patch.lark` spec) | PLANNED | V1.1 | Apache-2.0 spec; keep our preimage hashes |
-| B-006 | Compaction checkpoint separate from replacement history | PLANNED | V1.1 | Codex `compact.rs:75-102`; Claude #111493 |
-| B-007 | Frozen prompt prefix + tool output token limits | PLANNED | V1.1 | Claude `--system-prompt-snapshot`; jcode locked snapshot |
-| B-008 | Resume at transaction boundary, no duplicate side effects | FOUNDATION | V1.1 | mission store + journal; needs test |
+| B-006 | Compaction safety: checkpoint separate from replacement history; validate that last-round user messages, tool calls/results, and assistant output survive; exactly one checkpoint; failed/invalid compaction never replaces history | PLANNED | V1.0 | Codewhale `crates/engine/src/compaction/last_round.rs:431-497,517-542,571-584`; REA pass 2026-12-21; Do Code deterministic cap at 75% (C-007 row) |
+| B-007 | Frozen prompt prefix + tool snapshot + tool output token limits; cache-friendly stable prefix | PLANNED | V1.0 | REA pass 2026-12-21 (jcode locked snapshot; Claude `--system-prompt-snapshot`); prompt rebuilt with full context/transcript per turn (`EXECUTION_PLAN_3DAY.md:119-121`) |
+| B-008 | Resume at transaction boundary, no duplicate side effects; persistent session transcript supports it | FOUNDATION | V1.0 | mission store + journal exist; session chat history is in-memory only (`EXECUTION_PLAN_3DAY.md:134`); REA pass §4 |
 | B-009 | Immutable keep/revert evaluator | FOUNDATION | V1.0 | autoresearch pattern; eval needs ground truth agent can't edit |
 | B-010 | Spec-first TDD (test before implementation) | FOUNDATION | V1.0/V1.1 | `contract.rs:28-80`; test step `Blocked(TEST_PLAN_ONLY_NOT_EXECUTED)` |
 | B-011 | Mutation gate (cargo-mutants style) | FUTURE | — | Rule 1: eval first, delete if it doesn't catch fake tests |
@@ -69,6 +92,10 @@ If any fails → do not publish. This is the honest version of "full".
 | B-013 | 1000-micro-decision coherence | DELETED | — | METR: not possible as framed |
 | B-014 | `docode agent --allow-unverified-proposal` (default off): accepts a proposal with no executed test, stamped UNVERIFIED in stdout, evidence `produced_by`, audit event, and implement `failure_code`; `complete`/`verify` unchanged; `apply --remember` refused without a verified test_log | HAVE | beta | ADR-001; `agent_loop.rs:44,420,453,480`; `main.rs:816-827`; `tests/agent_loop.rs` (T1–T5 + guard) |
 | B-015 | Advertised tool list equals the policy (no wasted turns on denied tools, no hidden executable tool) | HAVE | — | `provider.rs` `tool_schemas(bool)`; `agent_loop.rs` `agent_system(bool)`; tests `process_run_is_advertised_exactly_when_policy_allows_it`, `prompt_advertises_process_run_only_when_qualified` |
+| B-016 | Typed terminal reasons: explicit `unknown` when completion evidence is missing; refusal/overflow/throttle/budget are distinct non-success stops; no retry after partial output; budget exhaustion never becomes success | PLANNED | V1.0 | REA pass 2026-12-21 (jcode `TURN_STOP` unknown; Codewhale `BudgetExhausted`; OpenCode refusal `content-filter` `lifecycle.ts:21-26`); protects `src/agent_loop.rs`/`src/workflow.rs` |
+| B-017 | Truthful per-turn receipt: tools run, files changed, test evidence tier, what was not verified, provider usage only when reported | PLANNED | V1.0 | Extends existing evidence chain (`evidence.rs`/`workflow.rs`); Codewhale receipts reference in REA pass `docs/HARNESS_STUDY_REA_PASS_2026-12-21.md` §3.1 |
+| B-018 | Provider error classification before compaction/retry: context overflow → compact; throttle/quota/payload-too-large/structured refusal → not compaction and never success | PLANNED | V1.0 | REA pass 2026-12-21 (OpenCode `packages/ai/src/provider-error.ts:6-95,101-110`); `src/provider.rs` |
+| B-019 | Separate validation/policy/approval counters from real tool-execution failures; guard repeated identical failing tool calls | PLANNED | V1.0 (benchmark-gated) | `EXECUTION_PLAN_3DAY.md:157-163`; add only after the 10-task benchmark shows the failures |
 
 ## C. Context, memory, planning
 
@@ -96,7 +123,7 @@ If any fails → do not publish. This is the honest version of "full".
 | D-002 | Cost honesty: "unknown" unless provider-reported, never zero | HAVE | — | `workflow.rs:1229-1280`; our rule |
 | D-003 | Cost-tier config Cheap/Standard/Strong (configure, not build) | DONE | V1.0 (Module 2) | src/router.rs (tiers, role_tiers) |
 | D-004 | Local models (Ollama / LM Studio) | FOUNDATION | V1.1 | table stakes: OpenCode/Codex/Crush all have it; Rule 1 conditional |
-| D-005 | Native streaming responses | FUTURE | — | provider work; no differentiator |
+| D-005 | TTY-only SSE streaming; piped/plain output must stay byte-identical. SSE parser exists as foundation, live path still sends `stream:false` | FOUNDATION | V1.0 | REA pass 2026-12-21 / study P0; parser foundation recorded `DECISION_LOG.md:52`; live path `EXECUTION_PLAN_3DAY.md:67,119-121` |
 | D-006 | Structured JSON output | FOUNDATION | — | agent loop parses single JSON object |
 | D-007 | Cost-based mission stopping | DELETED | — | violates honesty rule; no hard stops |
 
@@ -144,6 +171,7 @@ If any fails → do not publish. This is the honest version of "full".
 | G-007 | Desktop (Tauri / Iced) | FUTURE | — | after stable API |
 | G-008 | Autonomy slider (design rule + config) | PLANNED | V1.1 | Karpathy: HIGH confidence; not marketed as separate feature |
 | G-009 | Visual/GUI diff verification | PRINCIPLE ONLY | — | Karpathy needs it; CodeRabbit owns implementation — no custom build |
+| G-013 | Show the assistant's answer when no patch is proposed | PLANNED | V1.0 | `final.summary` is parsed and dropped (`KNOWN_LIMITS.md:75-79`); one-field UX truth fix |
 | G-010 | Adaptive communication layers 1/2/3 (plain → plan → full diff/logs) | PLANNED | V1.1 | `docs/PDR.md` user requirement |
 
 ## H. Product, release, platform
@@ -196,6 +224,7 @@ If any fails → do not publish. This is the honest version of "full".
 | C-020 | Provider retry: 3 retries (4 attempts) with 0–25% jitter on transient statuses | HAVE | `provider.rs` `MAX_PROVIDER_RETRIES = 3`, `jittered_delay_ms`; unit test `backoff_jitter_stays_between_base_and_quarter_more` |
 | C-021 | Noise-file exclusion: `*.lock`, `package-lock.json`, `*.min.js`, `*.min.css` skipped in outline, search and context index; exact-path read still allowed | HAVE | `outline.rs` `is_noise_path`, `files.rs` search filter, `context.rs` index; unit test `noise_files_are_classified_and_skipped_by_outline_and_search` |
 | C-022 | Cross-platform CI fix: `executable_read_root` refuses Unix `HOME` too; `ENV_ALLOWLIST` gains non-secret `HOME`, `LANG`, `LC_ALL` for Linux/macOS toolchains | HAVE (pushed, awaiting CI) | `sandbox.rs` `executable_read_root`, `ENV_ALLOWLIST` |
+| C-023 | Persistent session transcript + `sessions` list / `--continue` / `--resume`; unreadable/foreign sessions reported honestly | PLANNED | V1.0 | Session chat history is in-memory capped at 10 (`EXECUTION_PLAN_3DAY.md:134`); mission-level `docode resume` exists (C-005 row note); REA pass §4 |
 
 Known gap kept on purpose: the LSP/MCP/line-hash-edit/daemon items stay in their existing rows and the v0.8 table — none of them is claimed as done here.
 
@@ -213,6 +242,9 @@ These were in the 3-day plan's "not now" list. They are recorded here as deferre
 | V8-006 | XML tool-call fallback | DEFERRED | `provider.rs:359` already recovers JSON in text; no measured provider failing it. Unpark: a real provider run that returns neither native tools nor parseable JSON. |
 | V8-007 | Auto-compaction model call | DEFERRED | Prompt caps are deterministic today (pack + transcript cap); a model call to compact spends tokens and can lose facts. Unpark: a run where the deterministic cap loses required context. |
 | V8-008 | Price tables / multi-provider OAuth / session import | DEFERRED | No measured cost failure; OAuth and session import are new auth and schema surfaces per provider. Unpark: a user request naming the provider and the import source. |
+| V8-009 | Plugin/hook ecosystem (general hooks runtime, hook marketplace, outbox) | DEFERRED | REA pass 2026-12-21: OpenCode typed hook domains and Codewhale hook authority/outbox are platform references, not V1.0 scope; Codewhale requires trust + exact-digest approval. Unpark: measured demand + A-023 config authority shipped. |
+| V8-010 | Native memory store (tombstones, immutable revisions, SQLite) | DEFERRED | Codewhale memory needs schema/policy/secret filtering and warns the DB is unencrypted and injected into prompts (`docs/MEMORY.md:160-199`); current C-007 stays FOUNDATION. Unpark: measured recall loss and accepted boundaries. |
+| V8-011 | Server mode / multi-user auth / remote surfaces | DEFERRED | OpenCode auth is optional when no password is configured (`packages/server/src/auth.ts:30-49`); outside the proof-carrying wedge. Unpark: explicit loopback editor/API need with fail-closed auth. |
 
 What that means for the release: none of V8-001..V8-008 is claimed as shipped, and "better than jcode / CodeWhale / OpenCode" stays unwritten until a measured head-to-head exists.
 
