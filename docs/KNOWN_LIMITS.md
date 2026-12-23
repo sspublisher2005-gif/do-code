@@ -45,10 +45,12 @@ Each line is checkable.
    a parser or a test on this build. The result does not transfer to real repos: 16 of this repo's 35
    Rust files exceed one 4096-token model reply, and the fixtures never ask for a change across three
    or more files.
-4. **No LSP, no resume after compaction, and MCP is a client CLI only.** `docode mcp list` / `docode mcp
-   call` speak stdio JSON-RPC to servers configured under `[mcp]` in `docode.config.toml`, with the
-   sandbox env allowlist and a `--approve` gate for mutating tools; the agent loop does not call MCP
-   tools as model tools yet and there is no skills loader. There is no full-screen surface: `docode tui`
+4. **No LSP, no resume after compaction; in-loop MCP exists but ACP gaps remain.** `docode mcp list` /
+   `docode mcp call` speak stdio JSON-RPC to servers configured under `[mcp]` in `docode.config.toml`, with the
+   sandbox env allowlist and a `--approve` gate for mutating tools. Configured MCP tools are exposed to the
+   agent loop with per-call approval (strict mode refuses MCP children); workspace skills are indexed
+   and loaded on demand by `load_skill`. There is no
+   full-screen surface: `docode tui`
    is now the same line-mode loop as `docode session` (kept as an alias so scripts keep working), and the
    alternate-screen implementation was deleted because it broke terminal copy and scrollback and refused a
    pipe. Neither mode can resume a session after compaction. `docode acp` speaks Agent Client Protocol v1

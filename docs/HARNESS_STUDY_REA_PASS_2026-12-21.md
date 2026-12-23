@@ -16,7 +16,7 @@ REA 6.10.1 (`rea-agents`) was used through its local CLI and MCP server. JDK/Ghi
 |---|---:|---|---|
 | Antigravity `agy.exe` | 325,098,784 | `d198efc2…a2190060b` | PE, 14 sections; Go binary |
 | jcode `jcode.exe` | 172,731,392 | `443edd98…92804a0d5` | PE, 5 sections; Rust native |
-| Claude Code `claude.exe` | 326,468,768 | `133e0a0b…4af905c9db` | PE, 36 sections; Bun-profile exports; plain PE to `inspect_artifact` |
+| Claude Code `claude.exe` | 326,468,768 | `133e0a0b…4af905c9db` | PE, 36 sections; `bun-profile.exe` exports; `inspect_artifact` sees the PE root only (later read-only Bun payload extraction is noted in §7) |
 | OpenCode `opencode.exe` | 273,736,584 | `0288c42b…2539cb9b` | `bun-standalone` |
 | Codewhale `codewhale.exe` | 213,057,536 | `61045c29…2563440bc` | PE, 5 sections; Rust-like exports |
 
@@ -30,7 +30,7 @@ None of the five is a managed PE/CLI assembly (`inspect_managed_artifact`: `not-
 - Synthetic source names are `B:/~BUN/root/...` (the build directory, not original repo paths). 670 modules carry bytecode; 0 carry source maps; total stored content is 95,085,769 bytes.
 - Entry point: `bun-modules/62`, source `B:/~BUN/root/opencode`, 12,102 bytes of source and 55,048 bytes of bytecode. `compile_exec_argv`: `--smol --user-agent=opencode/latest/2.6.6/cli --use-system-ca --no-warnings --`.
 - Bundle-local docs/native payloads include `compact-*.md`, `permission-*.md`, `provider-*.md`, `agent-*.md`, `prompt-*.md`, `codemode-agents-*.md`, and `opentui-*.dll`.
-- Claude Code does not expose a Bun module inventory through `inspect_artifact` (REA returns only the root PE), even though its export table names `bun-profile.exe`. Its embedded JS/module graph remains **Unknown**.
+- **Claude Code:** `inspect_artifact` returns only the root PE, but a later read-only Bun payload extraction recovered the module manifest: **162 modules total = 5 compiled JavaScriptCore bytecode modules (no recoverable source) + 157 non-code assets** (151 zstd text files, 2 WOFF2 fonts, 2 minified JS libraries, 2 native N-API addons; `v5/probe11.out` lists 155 asset modules and the 8,424-byte metadata table / 52 = 162). Compiled loop/compaction/retry logic remains **Unknown**.
 
 ## 2. Static security and build facts (observed)
 
@@ -100,7 +100,7 @@ Prioritized, and only where evidence supports it:
 ## 5. Residual unknowns
 
 - **No function-level decompilation/pseudocode** for any of the five binaries after JDK/Ghidra removal. Antigravity and Claude Code internals (loop/retry/compaction/permission enforcement/telemetry/auth) remain unknown beyond imports/exports/strings/metadata.
-- **Claude Code module layout** is not exposed by REA's artifact inventory; it remains a plain PE with `bun-profile.exe` exports.
+- **Claude Code compiled logic** remains unknown: 5 JavaScriptCore bytecode modules need a JS-bytecode disassembler; the Bun contract surface (module manifest, type declarations, permission policy text, tool schemas, hook docs) was recovered read-only outside `inspect_artifact` (§7).
 - **Release exposure** was not run for antigravity/Claude/OpenCode due the 256 MiB tool ceiling.
 - **Antigravity Go string literals** were truncated to 2,000 of 100,000 discovered candidates and returned no feature-keyword hits; not evidence of absence.
 - **No live behavior**: no model requests, logins, TUI/ACP/server/daemon/memory/hook execution, or perf claims. Native Windows process capture is still unavailable.
@@ -111,4 +111,12 @@ Prioritized, and only where evidence supports it:
 
 - REA CLI and MCP server work: `rea --version` = `6.10.1`; MCP `binary_session` successfully refreshed providers and offline static tools ran.
 - `rea doctor` is `healthy: false` only because optional engines are absent (Ghidra/Hopper/IDA/Jadx/Kuna) and 12 client registrations are stale. No REA files or skills were edited by the JDK/Ghidra install/removal.
-- The full registration/skill repair is a **read-only dry-run** so far: 18 planned actions across 12 client config files and 6 skill directories, including `C:\Users\shash\.claude.json`. It was not applied; applying it modifies other agents' configuration files and installs skills, so it needs an explicit go.
+- The full registration/skill repair is a **read-only dry-run** so far: 18 planned actions across 12 client config files and 6 skill directories, including `C:\Users\shash\.claude.json`. It was not applied; it applies only after explicit go — modifying other agents' configuration files and installing skills needs approval.
+
+## 7. 2026-12-23 closure update (read-only)
+
+- **Claude Code contract surface (observed from Bun payload, not executed):** 162 modules total (5 compiled JSC bytecode + 157 non-code assets: 151 zstd text, 2 fonts, 2 JS libs, 2 native addons); `claude-code.d.ts` is 26,030 lines, `tools-external.d.ts` is 5,897 lines; 121 built-in tool input schemas; 37 hook input event types; full auto-mode permission classifier policy text (hard security boundaries vs intent-clearable soft blocks); context accounting categories and prompt-cache/append-door docs. These are contract/policy facts; turn loop, compaction algorithm, retry loop, and streaming logic remain unreadable bytecode.
+- **Antigravity symbol map (names only):** `v5/p15_agy.out` parsed 294,112 Go functions and 8,104 file paths from the pclntab string pool; the closure pass reports 3,089 app `.go` files and 62,404 non-proto jetski function names after filtering. Packages include permissions, policyguardian, sandbox proxy, cloud proxy, native swarm, workflows, ACP, telemetry redaction. Function bodies and literal policy text were not recovered (no decompiler).
+- **OpenCode / Codewhale / jcode:** closure pass reports deeper pinned-source reads (turn loop, skills, MCP, tools, sessions, compaction, permissions, ACP, provider errors). Treat those as source-backed; no live execution or benchmark was run.
+- **Correction on the 33/34 (97.1%) result:** repository evidence (`docs/KNOWN_LIMITS.md:37-40`, `docs/backlog/DECISION_LOG.md` 2026-12-01) records 34 fixtures, one free model, 52 model requests, 8.0 minutes, 33/34 passed (n=1 real-model proposal-quality run). It is not an offline scripted-fixture result; it is still not a competitor ranking.
+- **Still unknown:** Claude Code compiled JS bodies (5 modules), Antigravity function bodies/prompt literals, no live behavior for any of the five, no head-to-head benchmark, and no function-level decompilation on this laptop.
