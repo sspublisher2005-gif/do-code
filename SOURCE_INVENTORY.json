@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-23T18:26:30.685677+00:00",
+  "generated_at_utc": "2026-12-23T18:32:40.429251+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 167,
@@ -192,8 +192,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 21446,
-      "sha256": "ac6b9da84d90860c2fe597b77848422ce54f844fb5a6b6f6ab3e039cb971f220"
+      "bytes": 21268,
+      "sha256": "fb44a2a81609de7874b4a29440f86bc3df3579abd1cbe560b22e222a9f945e4b"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 49518,
-      "sha256": "7cf00fed0130f7d25cdd391b22bbcb4c012d8e70ab2bf5279f5ab4e3894f84ab"
+      "bytes": 50028,
+      "sha256": "448e5e2fec31ab245f744263488f498a3174f556f5b7bffc4b56791ce90562da"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 38045,
-      "sha256": "1a10fdbab69c5f9c800c6fd655f9619a2ccb0875911b370f9f328a13bd7c645d"
+      "bytes": 38162,
+      "sha256": "cea7858977f1a47e1b95204a08102d32c58e695a3482f022d72b28c4ba0b4ea5"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -582,8 +582,8 @@
     },
     {
       "path": "src/acp.rs",
-      "bytes": 10758,
-      "sha256": "ba704b3ccadd68b0ed9de5f96ad139357e941323fd04b4ef1f6a1bf74eda90dd"
+      "bytes": 11041,
+      "sha256": "73df780356e5ff773c4016f6fb2b95de11a938347f109a5076911d103059d34f"
     },
     {
       "path": "src/agent_loop.rs",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 109023,
-      "sha256": "568db3897d15c5e15aaee3cfd66f9860bfa9cf91135eb5b0ad6272c9ff563e76"
+      "bytes": 109921,
+      "sha256": "ec36bfdccba923ce1945934ac31b8f6aea04945f723be4e30bca5c5e21bcb889"
     },
     {
       "path": "src/mcp.rs",
@@ -757,8 +757,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 32677,
-      "sha256": "452bec181a3592e2dbfbf6433372c32689445e820ab1beff19a967c8462d3f1f"
+      "bytes": 33001,
+      "sha256": "ccb2eca47fd27c54a071718262a636fed130e0680546a5726bc90a33313d941a"
     },
     {
       "path": "src/skills.rs",
@@ -832,8 +832,8 @@
     },
     {
       "path": "tests/features81_cli.rs",
-      "bytes": 7440,
-      "sha256": "6b261c9652d20d6ab2477d1af0498a0d5d8bae50efce399321374b7a46be07d7"
+      "bytes": 8837,
+      "sha256": "08b09bf403d7c745662a0172730b5d5c25fdec03daf2bb11e8db546c39af9baa"
     },
     {
       "path": "tests/stage4_cli.rs",

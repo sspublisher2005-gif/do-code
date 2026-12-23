@@ -209,3 +209,40 @@ fn mutating_mcp_tool_is_denied_without_flag_and_allowed_with_approve_mcp() {
     );
     assert!(allowed_text.contains("mock_write_note"), "{allowed_text}");
 }
+
+#[test]
+fn no_patch_agent_output_shows_the_model_answer_in_text_and_json() {
+    for json_mode in [false, true] {
+        let url = spawn_fixture(vec![
+            r#"{"tool_call":{"name":"workspace.write","arguments":{"path":"created.txt","content":"hello\n"}}}"#.into(),
+            r#"{"final":{"summary":"Created created.txt directly.","files":[]}}"#.into(),
+        ]);
+        let root = tempdir().unwrap();
+        prepare(root.path(), &url);
+        let extra: &[&str] = if json_mode {
+            &["--allow-writes", "--json"]
+        } else {
+            &["--allow-writes"]
+        };
+        let output = run_agent(root.path(), extra);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{text}");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("created.txt")).unwrap(),
+            "hello\n"
+        );
+        if json_mode {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(value["answer"], "Created created.txt directly.");
+        } else {
+            assert!(
+                text.contains("Created created.txt directly."),
+                "no-patch text output must show the model's answer: {text}"
+            );
+        }
+    }
+}

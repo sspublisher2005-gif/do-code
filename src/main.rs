@@ -798,6 +798,10 @@ async fn run_prompt_shorthand(
     let outcome = agent_loop::agent_with(root, prompt, true, true, true, 1, false, None).await?;
     let ui = crate::tui::Ui::colored();
     if outcome.patch_preview.is_none() {
+        let answer = outcome
+            .summary
+            .as_deref()
+            .map(|text| redaction::safe_terminal(&redaction::redact(text)));
         if json {
             println!(
                 "{}",
@@ -806,6 +810,7 @@ async fn run_prompt_shorthand(
                     "status_badge": "NO_CHANGES",
                     "model_requests": outcome.model_requests,
                     "tools": outcome.tools_called,
+                    "answer": answer,
                 })
             );
         } else {
@@ -813,6 +818,9 @@ async fn run_prompt_shorthand(
                 "Mission: {}\nNo patch proposed. Model requests: {}",
                 outcome.mission_id, outcome.model_requests
             );
+            if let Some(answer) = answer.as_deref().filter(|text| !text.trim().is_empty()) {
+                println!("\n{answer}");
+            }
         }
         return Ok(());
     }
@@ -1278,6 +1286,11 @@ async fn run(cli: Cli) -> Result<()> {
             .await?;
             let tier = crate::evidence::EvidenceTier::current();
             if json {
+                let answer = outcome
+                    .patch_preview
+                    .is_none()
+                    .then(|| outcome.summary.clone())
+                    .flatten();
                 println!(
                     "{}",
                     json!({
@@ -1290,6 +1303,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "tests_executed": outcome.tests_run,
                         "tests_recorded": outcome.tests_recorded,
                         "evidence_tier": tier.as_str(),
+                        "answer": answer,
                     })
                 );
                 return Ok(());
@@ -1341,6 +1355,14 @@ async fn run(cli: Cli) -> Result<()> {
                         "Preview again: docode apply {}\nTo approve writes after review: docode apply {} --approve",
                         outcome.mission_id, outcome.mission_id
                     );
+                }
+            }
+            if outcome.patch_preview.is_none()
+                && let Some(summary) = outcome.summary.as_deref()
+            {
+                let clean = redaction::safe_terminal(&redaction::redact(summary));
+                if !clean.trim().is_empty() {
+                    println!("\n{clean}");
                 }
             }
             if outcome.tests_run {

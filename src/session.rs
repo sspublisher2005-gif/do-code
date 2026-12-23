@@ -537,6 +537,15 @@ pub async fn run_with(
                     && tool != "workspace.search"
             });
             reset_dashboard_step(&mut dashboard);
+            if let Some(summary) = outcome
+                .summary
+                .as_deref()
+                .map(|text| redaction::safe_terminal(&redaction::redact(text)))
+                .filter(|text| !text.trim().is_empty())
+            {
+                ui.line(&summary);
+                ui.line("");
+            }
             if mutated {
                 ui.line(
                     "No patch proposed. File tools ran above and changed the workspace directly; there is no diff preview for that path.\n",

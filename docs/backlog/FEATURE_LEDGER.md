@@ -171,7 +171,7 @@ If any fails → do not publish. This is the honest version of "full".
 | G-007 | Desktop (Tauri / Iced) | FUTURE | — | after stable API |
 | G-008 | Autonomy slider (design rule + config) | PLANNED | V1.1 | Karpathy: HIGH confidence; not marketed as separate feature |
 | G-009 | Visual/GUI diff verification | PRINCIPLE ONLY | — | Karpathy needs it; CodeRabbit owns implementation — no custom build |
-| G-013 | Show the assistant's answer when no patch is proposed | PLANNED | V1.0 | `final.summary` is parsed and dropped (`KNOWN_LIMITS.md:75-79`); one-field UX truth fix |
+| G-013 | Show the assistant's answer when no patch is proposed | HAVE | V1.0 | `main.rs` shorthand/agent/JSON, `session.rs`, `acp.rs` print the bounded, redacted model answer when no patch is proposed; test `features81_cli::no_patch_agent_output_shows_the_model_answer_in_text_and_json` |
 
 ## H. Product, release, platform
 

@@ -225,6 +225,13 @@ fn summary(outcome: &agent_loop::AgentOutcome) -> String {
         text.push_str("\nNo test was executed, so the patch is UNVERIFIED.");
     } else {
         text.push_str("\nNo patch proposed. Nothing was written.");
+        if let Some(summary) = outcome.summary.as_deref() {
+            let clean = redaction::safe_terminal(&redaction::redact(summary));
+            if !clean.trim().is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&clean);
+            }
+        }
     }
     text
 }

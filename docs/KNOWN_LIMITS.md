@@ -74,11 +74,9 @@ Each line is checkable.
    passed as `sh -c ...`), it is stopped after 900 s, it attaches to the **last mission this
    session created** (a failed turn does not change that), and it has exactly `record-test`'s
    trust level - the human typed it, so it is evidence of execution, never of isolation.
-   When the model answers without proposing a patch, the session prints that nothing was written
-   but **does not show the model's own summary text**: `final.summary` is parsed
-   (`agent_loop.rs:201`) and used for the proposal, then dropped - `AgentOutcome` has no field for
-   it. So "it asked me a question" and "it had nothing to say" look the same. A one-field change,
-   not built.
+   When the model answers without proposing a patch, the shorthand/agent/session surfaces print the
+   model's bounded, redacted answer (and `--json` carries `answer`); an answer does not claim any test
+   ran.
 5. **No cost cap in USD.** Deliberate: only provider-reported usage is shown, never a guessed price.
    Adding `--max-usd` reverses a founder decision and must be recorded as one.
 6. **The binary is unsigned.** SmartScreen warns. There is no public release.
