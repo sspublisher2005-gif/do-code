@@ -160,7 +160,7 @@ If any fails → do not publish. This is the honest version of "full".
 | ID | Feature | Status | Target | Evidence / decision |
 |---|---|---|---|---|
 | G-001 | CLI command surface (~29 commands) | HAVE | — | `src/main.rs` |
-| G-002 | JSON / non-interactive CI mode | PARTIAL | V1.0 | `--json` on `agent` and `apply` (global flag); `verify` still prints text; other commands unchanged |
+| G-002 | JSON / non-interactive CI mode | PARTIAL | V1.0 | `--json` on `agent`, `apply`, and now `verify` (global flag); `verify` JSON is a stable field object derived from the same report as text; other commands unchanged |
 | G-003 | Guided mode for non-coders (3–5 clarify questions, plain English) | PLANNED | V1.1 | HN 47650080; setup simplicity is the switch condition |
 | G-004 | Expert power mode | FOUNDATION | V1.0 | CLI flags; progressive disclosure |
 | G-005 | Team/enterprise policy mode | FUTURE | — | SOC2/SSO 12–18 months |

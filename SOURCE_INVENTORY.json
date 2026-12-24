@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-23T18:32:40.429251+00:00",
+  "generated_at_utc": "2026-12-24T11:50:57.433790+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 167,
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 50028,
-      "sha256": "448e5e2fec31ab245f744263488f498a3174f556f5b7bffc4b56791ce90562da"
+      "bytes": 50615,
+      "sha256": "733744b66730361500cc6f4c5a67f08fb9bb7cb4e6f068614922602cdd2a4e80"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 38162,
-      "sha256": "cea7858977f1a47e1b95204a08102d32c58e695a3482f022d72b28c4ba0b4ea5"
+      "bytes": 38226,
+      "sha256": "006253ef724630074265e3e93b746a576f7e0028c68d2ac12e6e3ad995e413fc"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 109921,
-      "sha256": "ec36bfdccba923ce1945934ac31b8f6aea04945f723be4e30bca5c5e21bcb889"
+      "bytes": 110082,
+      "sha256": "ce1b86c833f6ad485606801d4a4f5a915e8a3b7f5ae85f0b81c74bae34b51da9"
     },
     {
       "path": "src/mcp.rs",
@@ -802,8 +802,8 @@
     },
     {
       "path": "src/workflow.rs",
-      "bytes": 87395,
-      "sha256": "b5840ff243f5160bd5e5e774f062f092221457ea28ed395708b3a5080ceca868"
+      "bytes": 88945,
+      "sha256": "7b82fbfab5fbe7e4aacf2710c71b3c4cb3989f9d0ed8df944f64695eff8b44a2"
     },
     {
       "path": "src/workspace.rs",
@@ -817,8 +817,8 @@
     },
     {
       "path": "tests/cli_smoke.rs",
-      "bytes": 31278,
-      "sha256": "3e1da463d71e71c82597f893c6a64dac0efc919075d49f38eb4413e6e26a41d4"
+      "bytes": 31816,
+      "sha256": "141566405eb086f3d7bdd27db2a240fae843230f0887bbae7f71965f3943e7d1"
     },
     {
       "path": "tests/default_flow_cli.rs",

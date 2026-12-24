@@ -1534,7 +1534,23 @@ fn baseline_absorbs(records: &[evidence::EvidenceManifest]) -> bool {
         )
 }
 
-pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct VerificationReport {
+    pub mission_id: String,
+    pub status: String,
+    pub evidence_tier: String,
+    pub evidence_tier_meaning: String,
+    pub evidence_records: usize,
+    pub passing_test_evidence: usize,
+    pub sandbox_qualified_passing: usize,
+    pub local_unsandboxed_passing: usize,
+    pub required_test_step_satisfied: bool,
+    pub review_passed: bool,
+    pub security_passed: bool,
+    pub completion_allowed: bool,
+}
+
+fn verification_report(root: &Path, mission_id: &str) -> Result<VerificationReport> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;
@@ -1585,21 +1601,44 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
         required_steps_passed,
         &mission.status,
     );
-    Ok(format!(
-        "Do Code verification report\nMission: {}\nCurrent status: {:?}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code records a test run only when it exited 0: `docode record-test` (you type the command; it is unsandboxed), or the agent running exactly the `[tests].command` declared in docode.config.toml inside the containment driver. Both are stamped LOCAL_UNSANDBOXED until a qualification record exists. Model test plans and reviews are not execution evidence.",
-        mission.id,
-        mission.status,
-        tier.as_str(),
-        tier.meaning(),
-        evidence.len(),
-        trusted_test_evidence + local_passing_test_evidence,
-        trusted_test_evidence,
-        local_passing_test_evidence,
-        required_steps_passed,
+    Ok(VerificationReport {
+        mission_id: mission.id,
+        status: format!("{:?}", mission.status),
+        evidence_tier: tier.as_str().to_owned(),
+        evidence_tier_meaning: tier.meaning().to_owned(),
+        evidence_records: evidence.len(),
+        passing_test_evidence: trusted_test_evidence + local_passing_test_evidence,
+        sandbox_qualified_passing: trusted_test_evidence,
+        local_unsandboxed_passing: local_passing_test_evidence,
+        required_test_step_satisfied: required_steps_passed,
         review_passed,
         security_passed,
-        allowed
+        completion_allowed: allowed,
+    })
+}
+
+pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
+    let report = verification_report(root, mission_id)?;
+    Ok(format!(
+        "Do Code verification report\nMission: {}\nCurrent status: {}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code records a test run only when it exited 0: `docode record-test` (you type the command; it is unsandboxed), or the agent running exactly the `[tests].command` declared in docode.config.toml inside the containment driver. Both are stamped LOCAL_UNSANDBOXED until a qualification record exists. Model test plans and reviews are not execution evidence.",
+        report.mission_id,
+        report.status,
+        report.evidence_tier,
+        report.evidence_tier_meaning,
+        report.evidence_records,
+        report.passing_test_evidence,
+        report.sandbox_qualified_passing,
+        report.local_unsandboxed_passing,
+        report.required_test_step_satisfied,
+        report.review_passed,
+        report.security_passed,
+        report.completion_allowed
     ))
+}
+
+pub fn verify_json(root: &Path, mission_id: &str) -> Result<String> {
+    let report = verification_report(root, mission_id)?;
+    serde_json::to_string(&report).map_err(|error| DocodeError::Message(error.to_string()))
 }
 
 /// Attempt to mark a mission as Completed. Only succeeds when verify() reports

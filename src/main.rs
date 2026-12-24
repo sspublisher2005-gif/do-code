@@ -1552,7 +1552,13 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::Verify { mission_id } => println!("{}", workflow::verify(&root, &mission_id)?),
+        Command::Verify { mission_id } => {
+            if json {
+                println!("{}", workflow::verify_json(&root, &mission_id)?);
+            } else {
+                println!("{}", workflow::verify(&root, &mission_id)?);
+            }
+        }
         Command::RecordTest {
             mission_id,
             timeout,

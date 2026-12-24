@@ -632,6 +632,17 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     // The tier must be visible on the real command, not only in unit tests.
     // Presence is asserted, not the value: a qualified build legitimately prints
     // a different tier, and that is a fact about the binary, not the code path.
+    let verify_json = docode()
+        .args(["--root", root_str, "--json", "verify", &mission_id])
+        .output()
+        .unwrap();
+    assert!(verify_json.status.success());
+    let parsed: serde_json::Value = serde_json::from_slice(&verify_json.stdout).unwrap();
+    assert_eq!(parsed["mission_id"], mission_id);
+    assert_eq!(parsed["completion_allowed"], false);
+    assert_eq!(parsed["passing_test_evidence"], 0);
+    assert_eq!(parsed["required_test_step_satisfied"], false);
+    assert!(parsed["evidence_tier"].is_string());
     assert!(
         verify_out.contains("Strongest evidence tier: "),
         "verify must print the evidence tier: {verify_out}"
