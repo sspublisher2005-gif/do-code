@@ -32,6 +32,9 @@ fn floor_boundary(text: &str, mut index: usize) -> usize {
     index
 }
 
+const COMPACTION_MARKER: &str =
+    "[... earlier turns elided from this prompt; the record keeps them ...]";
+
 /// Keeps the opening turns and the newest ones, with one marker between. Two
 /// thirds go to the tail on purpose: the failing command and the tool result
 /// that explains it are the newest entries.
@@ -44,31 +47,113 @@ fn transcript_for_prompt(transcript: &str, cap: usize) -> std::borrow::Cow<'_, s
     let head = floor_boundary(transcript, cap / 3);
     let tail_start = floor_boundary(transcript, transcript.len() - (cap - head));
     std::borrow::Cow::Owned(format!(
-        "{}\n[... earlier turns elided from this prompt; the record keeps them ...]\n{}",
+        "{}\n{COMPACTION_MARKER}\n{}",
         &transcript[..head],
         &transcript[tail_start..]
     ))
 }
 
+fn without_compaction_markers(transcript: &str) -> String {
+    let mut out = transcript
+        .lines()
+        .filter(|line| line.trim() != COMPACTION_MARKER)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if transcript.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+fn tail_snippet(line: &str) -> String {
+    let trimmed = line.trim_end();
+    if trimmed.len() <= 256 {
+        return trimmed.trim_start().to_owned();
+    }
+    let start = floor_boundary(trimmed, trimmed.len() - 256);
+    trimmed[start..].trim_start().to_owned()
+}
+
+/// Validate a replacement before it may replace the in-memory transcript.
+/// Task/context invariants stay outside the transcript, so this checks the
+/// transcript-local contract: exactly one checkpoint marker and the newest
+/// turns survive verbatim (or as their bounded tail).
+fn validate_compacted_transcript(
+    original: &str,
+    compacted: &str,
+) -> std::result::Result<(), &'static str> {
+    if compacted.trim().is_empty() {
+        return Err("compacted transcript is empty");
+    }
+    if compacted.matches(COMPACTION_MARKER).count() != 1 {
+        return Err("compacted transcript must contain exactly one checkpoint marker");
+    }
+    let source = without_compaction_markers(original);
+    let recent: Vec<&str> = source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .rev()
+        .take(2)
+        .collect();
+    if recent.is_empty() {
+        return Err("original transcript has no recent content");
+    }
+    for line in recent {
+        let snippet = tail_snippet(line);
+        if !compacted.contains(&snippet) {
+            return Err("last-round content would be dropped");
+        }
+    }
+    Ok(())
+}
+
+enum CompactionDecision {
+    NotNeeded,
+    Compacted(String),
+    Refused(&'static str),
+}
+
+fn compact_transcript_decision(
+    prompt_bytes: usize,
+    transcript: &str,
+    cap: usize,
+    window_tokens: usize,
+) -> CompactionDecision {
+    let window_bytes = window_tokens.saturating_mul(4);
+    if window_bytes == 0 || prompt_bytes.saturating_mul(4) < window_bytes.saturating_mul(3) {
+        return CompactionDecision::NotNeeded;
+    }
+    let target = (cap / 2).max(1024);
+    if transcript.len() <= target {
+        return CompactionDecision::NotNeeded;
+    }
+    let source = without_compaction_markers(transcript);
+    let compacted = transcript_for_prompt(&source, target).into_owned();
+    if compacted.len() >= transcript.len() {
+        return CompactionDecision::NotNeeded;
+    }
+    match validate_compacted_transcript(transcript, &compacted) {
+        Ok(()) => CompactionDecision::Compacted(compacted),
+        Err(reason) => CompactionDecision::Refused(reason),
+    }
+}
+
 /// Deterministic compaction at 75% of the model window. Returns the compacted
-/// transcript only when the prompt actually crosses the threshold and the
-/// transcript is longer than the half-cap target; no model call is made and the
-/// persisted message record is untouched.
+/// transcript only when the prompt actually crosses the threshold, the
+/// replacement is smaller and the survival validation passes; no model call is
+/// made and the persisted message record is untouched.
+#[cfg(test)]
 fn compact_transcript_for_window(
     prompt_bytes: usize,
     transcript: &str,
     cap: usize,
     window_tokens: usize,
 ) -> Option<String> {
-    let window_bytes = window_tokens.saturating_mul(4);
-    if window_bytes == 0 || prompt_bytes.saturating_mul(4) < window_bytes.saturating_mul(3) {
-        return None;
+    match compact_transcript_decision(prompt_bytes, transcript, cap, window_tokens) {
+        CompactionDecision::Compacted(compacted) => Some(compacted),
+        CompactionDecision::NotNeeded | CompactionDecision::Refused(_) => None,
     }
-    let target = (cap / 2).max(1024);
-    if transcript.len() <= target {
-        return None;
-    }
-    Some(transcript_for_prompt(transcript, target).into_owned())
 }
 
 /// One record per model turn. Written before the turn is acted on, because a
@@ -986,6 +1071,41 @@ async fn agent_run(
             ));
         }
     }
+    // Freeze the system prompt and tool snapshot for the whole run: dynamic
+    // context, transcript and probe output belong in the user message, never
+    // in the system/tool prefix, so the provider prompt cache stays stable.
+    let system_prompt = system_prompt;
+    let mut schemas = provider::tool_schemas(process_run_enabled, allow_writes);
+    schemas.push(serde_json::json!({"type":"function","function":{
+        "name":"load_skill",
+        "description":"Load the full instructions of a workspace skill listed in the system prompt. Arguments: {\"name\": \"<skill>\"}.",
+        "parameters":{"type":"object","properties":{"name":{"type":"string","description":"skill name from the index"}},"required":["name"]}
+    }}));
+    if process_run_enabled {
+        schemas.push(serde_json::json!({"type":"function","function":{
+            "name":"workspace.check",
+            "description":"Run a fast compile/type check for this project (cargo check / tsc --noEmit / go vet / python compileall) and return bounded diagnostics. Feedback only, not test evidence.",
+            "parameters":{"type":"object","properties":{}}
+        }}));
+    }
+    if !mcp_tools.is_empty() {
+        if mcp_direct {
+            for (name, _, tool) in &mcp_tools {
+                schemas.push(serde_json::json!({"type":"function","function":{
+                    "name": name,
+                    "description": clip(&format!("MCP tool: {}", tool.description.replace('\n', " ")), 140),
+                    "parameters": tool.input_schema.clone().unwrap_or_else(|| serde_json::json!({"type":"object"}))
+                }}));
+            }
+        } else {
+            schemas.push(serde_json::json!({"type":"function","function":{
+                "name": "mcp_call",
+                "description": "Call one MCP tool by its full name from the system prompt index. Arguments: {\"tool\": \"<server>_<tool>\", \"arguments\": {...}}.",
+                "parameters": {"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"object"}},"required":["tool"]}
+            }}));
+        }
+    }
+    let schemas = schemas;
     // Approvals are read once: a mutation the risk engine scores as "ask" is
     // refused unless the user remembered it with `docode approvals allow`.
     let mut approvals = crate::risk::ApprovalMemory::load(&root)?;
@@ -1034,68 +1154,55 @@ async fn agent_run(
             let mut prompt = build_prompt(&transcript);
             // Deterministic auto-compaction at 75% of the model window: no
             // model call, no lost persisted record, just a smaller in-memory
-            // transcript with the head, marker and newest turns kept.
-            if let Some(compacted) = compact_transcript_for_window(
+            // transcript with the head, marker and newest turns kept. A failed
+            // validation never replaces the history. Task/context invariants
+            // live outside the transcript and cannot be compacted away.
+            match compact_transcript_decision(
                 prompt.len() + system_prompt.len(),
                 &transcript,
                 transcript_cap,
                 window_tokens,
             ) {
-                let before = transcript.len();
-                transcript = compacted;
-                prompt = build_prompt(&transcript);
-                let _ = audit::append(
-                    &root,
-                    "agent.context_compacted",
-                    "compacted",
-                    BTreeMap::from([
-                        ("missionId".into(), serde_json::json!(mission_id)),
-                        ("transcriptBytesBefore".into(), serde_json::json!(before)),
-                        (
-                            "transcriptBytesAfter".into(),
-                            serde_json::json!(transcript.len()),
-                        ),
-                    ]),
-                );
-                progress(&format!(
-                    "context: compacted transcript {before} -> {} bytes at 75% of the {window_tokens} token window",
-                    transcript.len()
-                ));
+                CompactionDecision::Compacted(compacted) => {
+                    let before = transcript.len();
+                    transcript = compacted;
+                    prompt = build_prompt(&transcript);
+                    let _ = audit::append(
+                        &root,
+                        "agent.context_compacted",
+                        "compacted",
+                        BTreeMap::from([
+                            ("missionId".into(), serde_json::json!(mission_id)),
+                            ("transcriptBytesBefore".into(), serde_json::json!(before)),
+                            (
+                                "transcriptBytesAfter".into(),
+                                serde_json::json!(transcript.len()),
+                            ),
+                        ]),
+                    );
+                    progress(&format!(
+                        "context: compacted transcript {before} -> {} bytes at 75% of the {window_tokens} token window",
+                        transcript.len()
+                    ));
+                }
+                CompactionDecision::Refused(reason) => {
+                    let _ = audit::append(
+                        &root,
+                        "agent.context_compaction_refused",
+                        "refused",
+                        BTreeMap::from([
+                            ("missionId".into(), serde_json::json!(mission_id)),
+                            ("reason".into(), serde_json::json!(reason)),
+                        ]),
+                    );
+                    progress("context: compaction refused; history was not replaced");
+                }
+                CompactionDecision::NotNeeded => {}
             }
             progress(&format!(
                 "context: {}% of the {window_tokens} token window",
                 context::pack_percent(prompt.len() + system_prompt.len(), window_tokens)
             ));
-            let mut schemas = provider::tool_schemas(process_run_enabled, allow_writes);
-            schemas.push(serde_json::json!({"type":"function","function":{
-                "name":"load_skill",
-                "description":"Load the full instructions of a workspace skill listed in the system prompt. Arguments: {\"name\": \"<skill>\"}.",
-                "parameters":{"type":"object","properties":{"name":{"type":"string","description":"skill name from the index"}},"required":["name"]}
-            }}));
-            if process_run_enabled {
-                schemas.push(serde_json::json!({"type":"function","function":{
-                    "name":"workspace.check",
-                    "description":"Run a fast compile/type check for this project (cargo check / tsc --noEmit / go vet / python compileall) and return bounded diagnostics. Feedback only, not test evidence.",
-                    "parameters":{"type":"object","properties":{}}
-                }}));
-            }
-            if !mcp_tools.is_empty() {
-                if mcp_direct {
-                    for (name, _, tool) in &mcp_tools {
-                        schemas.push(serde_json::json!({"type":"function","function":{
-                            "name": name,
-                            "description": clip(&format!("MCP tool: {}", tool.description.replace('\n', " ")), 140),
-                            "parameters": tool.input_schema.clone().unwrap_or_else(|| serde_json::json!({"type":"object"}))
-                        }}));
-                    }
-                } else {
-                    schemas.push(serde_json::json!({"type":"function","function":{
-                        "name": "mcp_call",
-                        "description": "Call one MCP tool by its full name from the system prompt index. Arguments: {\"tool\": \"<server>_<tool>\", \"arguments\": {...}}.",
-                        "parameters": {"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"object"}},"required":["tool"]}
-                    }}));
-                }
-            }
             let route_cfg = crate::router::config_for_route(&loaded.config, &routes[route_index]);
             let turn = match provider::generate_text(
                 &root,
@@ -2039,6 +2146,44 @@ mod tests {
             compact_transcript_for_window(at, "turn 1: ok\n", cap, window_tokens),
             None
         );
+    }
+
+    #[test]
+    fn compaction_validation_requires_one_marker_and_last_round_survival() {
+        let original =
+            "turn 1: old\nUser: fix the parser\nToolResult: passed\nAssistant: changed it\n";
+        let valid = format!(
+            "old\n{COMPACTION_MARKER}\nUser: fix the parser\nToolResult: passed\nAssistant: changed it\n"
+        );
+        assert!(validate_compacted_transcript(original, &valid).is_ok());
+        let dropped = format!("old\n{COMPACTION_MARKER}\nAssistant: changed it\n");
+        assert_eq!(
+            validate_compacted_transcript(original, &dropped),
+            Err("last-round content would be dropped")
+        );
+        let duplicate =
+            format!("{COMPACTION_MARKER}\n{COMPACTION_MARKER}\nAssistant: changed it\n");
+        assert_eq!(
+            validate_compacted_transcript(original, &duplicate),
+            Err("compacted transcript must contain exactly one checkpoint marker")
+        );
+    }
+
+    #[test]
+    fn repeated_compaction_keeps_exactly_one_checkpoint_marker() {
+        let cap = 64 * 1024;
+        let window_tokens = 128_000;
+        let at = window_tokens * 4 * 3 / 4;
+        let transcript = "turn 1: x\n".repeat(6_000);
+        let first = compact_transcript_for_window(at, &transcript, cap, window_tokens)
+            .expect("first compaction");
+        assert_eq!(first.matches(COMPACTION_MARKER).count(), 1);
+        let mut grown = first.clone();
+        grown.push_str(&"turn 2: y\n".repeat(6_000));
+        let second = compact_transcript_for_window(at, &grown, cap, window_tokens)
+            .expect("second compaction");
+        assert_eq!(second.matches(COMPACTION_MARKER).count(), 1);
+        assert!(second.len() < grown.len());
     }
 
     #[test]
