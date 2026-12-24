@@ -33,6 +33,7 @@ mod risk;
 mod router;
 mod sandbox;
 mod session;
+mod session_store;
 mod skills;
 mod storage;
 mod taskboard;
@@ -153,6 +154,8 @@ enum Command {
     /// on a pipe.
     #[command(hide = true)]
     Tui(SessionArgs),
+    /// List saved local sessions; unreadable and foreign sessions are reported.
+    Sessions,
     /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
     /// drive a mission. JSON-RPC only: diagnostics go to stderr.
     #[command(hide = true)]
@@ -508,6 +511,12 @@ struct SessionArgs {
     /// and patch apply refuse any test path.
     #[arg(long, value_name = "REASON")]
     unlock_tests: Option<String>,
+    /// Resume a saved session by id (same workspace required).
+    #[arg(long)]
+    resume: Option<String>,
+    /// Continue the most recent saved session for this workspace.
+    #[arg(long = "continue")]
+    continue_session: bool,
 }
 #[derive(Debug, Subcommand)]
 enum AgentsCommand {
@@ -1012,7 +1021,7 @@ async fn run(cli: Cli) -> Result<()> {
             if !strict {
                 crate::sandbox::enable_workspace_exec();
             }
-            tui::run(&root, true, true, true, 1, false, None).await?;
+            tui::run(&root, true, true, true, 1, false, None, None, false).await?;
         }
         return Ok(());
     };
@@ -1241,6 +1250,11 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Command::Session(args) | Command::Tui(args) => {
+            if args.resume.is_some() && args.continue_session {
+                return Err(DocodeError::Message(
+                    "use either --resume <id> or --continue, not both.".into(),
+                ));
+            }
             if !strict {
                 crate::sandbox::enable_workspace_exec();
             }
@@ -1257,9 +1271,12 @@ async fn run(cli: Cli) -> Result<()> {
                 args.parallel,
                 args.allow_writes,
                 unlock_tests.as_deref(),
+                args.resume.as_deref(),
+                args.continue_session,
             )
             .await?;
         }
+        Command::Sessions => print!("{}", session_store::render_list(&root)?),
         Command::Acp(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
             acp::serve(

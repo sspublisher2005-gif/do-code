@@ -234,6 +234,7 @@ impl Ui {
 
 /// The interactive entry point. A pipe, a redirected file, or a dumb terminal
 /// gets the line-mode loop unchanged; only a real TTY gets colour.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     root: &std::path::Path,
     live: bool,
@@ -242,6 +243,8 @@ pub async fn run(
     parallel: usize,
     allow_writes: bool,
     unlock_tests: Option<&str>,
+    resume: Option<&str>,
+    continue_session: bool,
 ) -> Result<()> {
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     if !interactive {
@@ -253,6 +256,8 @@ pub async fn run(
             parallel,
             allow_writes,
             unlock_tests,
+            resume,
+            continue_session,
         )
         .await;
     }
@@ -265,6 +270,8 @@ pub async fn run(
         parallel,
         allow_writes,
         unlock_tests,
+        resume,
+        continue_session,
         &mut ui,
     )
     .await

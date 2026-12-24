@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-24T13:57:52.928406+00:00",
+  "generated_at_utc": "2026-12-24T15:12:01.513484+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 167,
+  "inventory_count": 168,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 54261,
-      "sha256": "32161991ddb1fa4799c9b35e33cab21771e932867610e8c4b4634b92b29d29c8"
+      "bytes": 55007,
+      "sha256": "54f72f7bb5d5c58afccc79c249ac7bb15871cd96e153f9394caeb6307d9865f8"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 39370,
-      "sha256": "2234e1ad0555b8a0f9017ab78a608808186f86c5a555130acb3fc2d4f7701e8c"
+      "bytes": 39675,
+      "sha256": "51350cb2167ebcc9d2760d2e57c0d04847c9fe7c85c498b531ea4513cf86350b"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 110572,
-      "sha256": "b734b8e3b9f9cb291f7fc33afc8ef7d787c1c23b45517db47c57fdc72e76b9ad"
+      "bytes": 111318,
+      "sha256": "be794dcc549d1369f28a6e6d0ef7014ec86440f062525a2ff08df10b288aaa10"
     },
     {
       "path": "src/mcp.rs",
@@ -757,8 +757,13 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 33255,
-      "sha256": "6d928feb01a89045d07d424eadf96aad8d294f3cd407325b35b8cca49c57a0c1"
+      "bytes": 35213,
+      "sha256": "abffcdafa32c8df11f54aabfb0030b831561226c6d16bf6562cd702f468cfa03"
+    },
+    {
+      "path": "src/session_store.rs",
+      "bytes": 11498,
+      "sha256": "1cef25617ed62b7a4160774cc4a93f8bb92ccd60f9edc485afb6743974a9d8bb"
     },
     {
       "path": "src/skills.rs",
@@ -792,8 +797,8 @@
     },
     {
       "path": "src/tui.rs",
-      "bytes": 10210,
-      "sha256": "2d1d6d30ba7d08d3578702d56ed54a14fb2162b63be2a1d3b11d1942574f1561"
+      "bytes": 10393,
+      "sha256": "4e0c429c91702bc03019cec61313b56cec75e0d50455b5c8c9d0d14631096aa7"
     },
     {
       "path": "src/verify_flow.rs",
@@ -827,8 +832,8 @@
     },
     {
       "path": "tests/ergonomics_cli.rs",
-      "bytes": 16375,
-      "sha256": "8e484708aab818b4c9caa7450ed7faf376be2777a4e43ad39ce9e626651d0cbe"
+      "bytes": 20215,
+      "sha256": "cdcbd15b7ee4168c4114a9f93396c0669df0790641ed6c653d9714e847c0cd89"
     },
     {
       "path": "tests/features81_cli.rs",

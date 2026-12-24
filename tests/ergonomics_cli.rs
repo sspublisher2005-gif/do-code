@@ -488,3 +488,112 @@ fn session_commit_commits_only_after_yes_and_undo_is_an_alias() {
         "test commit from session"
     );
 }
+
+#[test]
+fn sessions_persist_list_resume_and_continue_after_restart() {
+    let base_url = Arc::new(std::sync::Mutex::new(None));
+    let final_edit = serde_json::json!({
+        "final": {
+            "summary": "Updated notes.txt.",
+            "files": [{"path": "notes.txt", "reason": "update note", "op": "edit", "old": "old note\n", "new": "new note\n"}]
+        }
+    })
+    .to_string();
+    spawn_fixture(base_url.clone(), vec![final_edit]);
+    let url = base_url.lock().unwrap().clone().unwrap();
+    let root = tempdir().unwrap();
+    init(root.path());
+    point_provider_at(root.path(), &url);
+    std::fs::write(root.path().join("notes.txt"), "old note\n").unwrap();
+
+    let run_session = |extra: &[&str], input: &str| {
+        let mut child = Command::new(bin())
+            .env("OPENAI_API_KEY", "fixture-not-a-real-key")
+            .args([
+                "--root",
+                root.path().to_str().unwrap(),
+                "session",
+                "--live",
+                "--approve-context-sharing",
+                "--allow-unverified-proposal",
+            ])
+            .args(extra)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+
+    let first = run_session(&[], "Change notes.txt\nn\n/quit\n");
+    let first_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(first.status.success(), "{first_text}");
+    let sessions_dir = root.path().join(".docode").join("sessions");
+    let session_file = std::fs::read_dir(&sessions_dir)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .expect("session file must be written");
+    let id = session_file
+        .file_stem()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+
+    let list = Command::new(bin())
+        .args(["--root", root.path().to_str().unwrap(), "sessions"])
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    let list_text = String::from_utf8_lossy(&list.stdout);
+    assert!(list_text.contains(&id), "{list_text}");
+    assert!(list_text.contains("messages 2"), "{list_text}");
+
+    let resumed = run_session(&["--resume", &id], "/quit\n");
+    let resumed_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&resumed.stdout),
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    assert!(resumed.status.success(), "{resumed_text}");
+    assert!(
+        resumed_text.contains(&format!("Resumed session {id}")),
+        "resume must identify the loaded session: {resumed_text}"
+    );
+
+    let continued = run_session(&["--continue"], "/quit\n");
+    let continued_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&continued.stdout),
+        String::from_utf8_lossy(&continued.stderr)
+    );
+    assert!(continued.status.success(), "{continued_text}");
+    assert!(
+        continued_text.contains(&format!("Resumed session {id}")),
+        "--continue must load the newest workspace session: {continued_text}"
+    );
+
+    std::fs::write(sessions_dir.join("broken.json"), b"not json").unwrap();
+    let broken = Command::new(bin())
+        .args(["--root", root.path().to_str().unwrap(), "sessions"])
+        .output()
+        .unwrap();
+    let broken_text = String::from_utf8_lossy(&broken.stdout);
+    assert!(
+        broken_text.contains("broken.json: unreadable"),
+        "unreadable sessions must be reported, not hidden: {broken_text}"
+    );
+}

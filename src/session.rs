@@ -52,6 +52,7 @@ fn plain_status(status: MissionStatus) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     root: &Path,
     live: bool,
@@ -60,6 +61,8 @@ pub async fn run(
     parallel: usize,
     allow_writes: bool,
     unlock_tests: Option<&str>,
+    resume: Option<&str>,
+    continue_session: bool,
 ) -> Result<()> {
     let mut ui = Ui::plain();
     run_with(
@@ -70,6 +73,8 @@ pub async fn run(
         parallel,
         allow_writes,
         unlock_tests,
+        resume,
+        continue_session,
         &mut ui,
     )
     .await
@@ -85,6 +90,8 @@ pub async fn run_with(
     parallel: usize,
     allow_writes: bool,
     unlock_tests: Option<&str>,
+    resume: Option<&str>,
+    continue_session: bool,
     ui: &mut Ui,
 ) -> Result<()> {
     let root = std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
@@ -97,6 +104,34 @@ pub async fn run_with(
     let mut last_mission: Option<String> = None;
     let in_project = crate::config::is_project_dir(&root);
     let mut chat_history: Vec<(String, String)> = Vec::new();
+    let mut session_id = crate::session_store::new_id();
+    if resume.is_some() || continue_session {
+        let record = match resume {
+            Some(id) => crate::session_store::load(&root, id)?,
+            None => crate::session_store::latest(&root)?.ok_or_else(|| {
+                crate::error::DocodeError::Message(
+                    "no saved session for this workspace to continue; start a new session first."
+                        .into(),
+                )
+            })?,
+        };
+        session_id = record.id.clone();
+        let pairs = record
+            .messages
+            .chunks(2)
+            .filter(|chunk| {
+                chunk.len() == 2 && chunk[0].role == "user" && chunk[1].role == "assistant"
+            })
+            .map(|chunk| (chunk[0].content.clone(), chunk[1].content.clone()))
+            .collect::<Vec<_>>();
+        let start = pairs.len().saturating_sub(10);
+        chat_history = pairs[start..].to_vec();
+        ui.line(&format!(
+            "Resumed session {} ({} recorded message(s)).\n",
+            record.id,
+            record.messages.len()
+        ));
+    }
     if !in_project {
         ui.line("No project here — chat answers only. Run `docode init` to start a project.\n");
     }
@@ -446,9 +481,14 @@ pub async fn run_with(
             match crate::chat::reply(&root, task, &history, live, approve_context_sharing).await {
                 Ok(answer) => {
                     ui.line(&answer);
-                    chat_history.push((task.to_owned(), answer));
+                    chat_history.push((task.to_owned(), answer.clone()));
                     if chat_history.len() > 10 {
                         chat_history.remove(0);
+                    }
+                    if let Err(error) =
+                        crate::session_store::append_turn(&root, &session_id, task, &answer)
+                    {
+                        ui.error(&format!("session transcript not saved: {error}\n"));
                     }
                 }
                 Err(error) => ui.error(&format!("error: {error}\n")),
@@ -501,6 +541,15 @@ pub async fn run_with(
             }
         };
         last_mission = Some(outcome.mission_id.clone());
+        if let Some(text) = outcome
+            .answer
+            .as_deref()
+            .or(outcome.summary.as_deref())
+            .filter(|text| !text.trim().is_empty())
+            && let Err(error) = crate::session_store::append_turn(&root, &session_id, task, text)
+        {
+            ui.error(&format!("session transcript not saved: {error}\n"));
+        }
         if let Some(answer) = &outcome.answer {
             dashboard.apply_event(&crate::dashboard::AgentEvent::TurnFinished {
                 ok: true,
