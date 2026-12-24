@@ -235,6 +235,96 @@ fn progress(line: &str) {
     eprintln!("{line}");
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalReason {
+    Resolved,
+    UnverifiedProposal,
+    BudgetExhausted,
+    ApprovalRequired,
+    Interrupted,
+    Refusal,
+    ContextOverflow,
+    Throttle,
+    ModelError,
+    ToolError,
+    Unknown,
+}
+
+impl TerminalReason {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resolved => "resolved",
+            Self::UnverifiedProposal => "unverified_proposal",
+            Self::BudgetExhausted => "budget_exhausted",
+            Self::ApprovalRequired => "approval_required",
+            Self::Interrupted => "interrupted",
+            Self::Refusal => "refusal",
+            Self::ContextOverflow => "context_overflow",
+            Self::Throttle => "throttle",
+            Self::ModelError => "model_error",
+            Self::ToolError => "tool_error",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Only a resolved run is a success; an unverified proposal still needs a test.
+    #[must_use]
+    pub fn is_success(self) -> bool {
+        matches!(self, Self::Resolved)
+    }
+}
+
+impl std::fmt::Display for TerminalReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Classify an error string into a stable terminal reason. Unknown is an
+/// explicit outcome, never a silent success.
+pub fn classify_terminal_error(error: &DocodeError) -> TerminalReason {
+    let text = error.to_string().to_ascii_lowercase();
+    if text.contains("refusal")
+        || text.contains("content-filter")
+        || text.contains("content_filter")
+    {
+        return TerminalReason::Refusal;
+    }
+    if text.contains("context_overflow")
+        || text.contains("context overflow")
+        || text.contains("prompt is too long")
+        || text.contains("context length")
+        || text.contains("maximum context")
+    {
+        return TerminalReason::ContextOverflow;
+    }
+    if text.contains("rate_limited")
+        || text.contains("rate limit")
+        || text.contains("too many requests")
+        || text.contains("throttle")
+    {
+        return TerminalReason::Throttle;
+    }
+    if text.contains("approval required") || text.contains("approval_required") {
+        return TerminalReason::ApprovalRequired;
+    }
+    if text.contains("budget") || text.contains("loop_paused") || text.contains("stall detected") {
+        return TerminalReason::BudgetExhausted;
+    }
+    if text.contains("interrupted") || text.contains("cancelled") || text.contains("canceled") {
+        return TerminalReason::Interrupted;
+    }
+    if matches!(error, DocodeError::Provider(_)) {
+        return TerminalReason::ModelError;
+    }
+    if text.contains("tool") && (text.contains("failed") || text.contains("error")) {
+        return TerminalReason::ToolError;
+    }
+    TerminalReason::Unknown
+}
+
 pub struct AgentOutcome {
     pub mission_id: String,
     pub status: MissionStatus,
@@ -255,6 +345,8 @@ pub struct AgentOutcome {
     pub summary: Option<String>,
     /// Plain-text chat answer from the unified interactive loop (no patch).
     pub answer: Option<String>,
+    /// Typed outcome; only Resolved is success.
+    pub terminal_reason: TerminalReason,
 }
 
 /// Evidence provenance for a proposal accepted with no executed test.
@@ -368,6 +460,10 @@ pub fn route_action(
 ) -> RouteAction {
     if provider::is_missing_text(error) && empty_retries < EMPTY_RETRY_LIMIT {
         return RouteAction::RetrySame;
+    }
+    if matches!(error, DocodeError::Provider(message) if provider::is_permanent_provider_error(message))
+    {
+        return RouteAction::Fail;
     }
     if matches!(error, DocodeError::Provider(_)) && route_index + 1 < route_count {
         return RouteAction::Escalate;
@@ -1741,6 +1837,11 @@ async fn agent_run(
                 tests_recorded,
                 summary: Some(summary),
                 answer: None,
+                terminal_reason: if unverified {
+                    TerminalReason::UnverifiedProposal
+                } else {
+                    TerminalReason::Resolved
+                },
             })
         }
         Ok(LoopEnd::Answered { text }) => {
@@ -1756,6 +1857,7 @@ async fn agent_run(
                 tests_recorded,
                 summary: Some(text.clone()),
                 answer: Some(text),
+                terminal_reason: TerminalReason::Resolved,
             })
         }
         Ok(LoopEnd::Reported { summary }) => {
@@ -1777,6 +1879,7 @@ async fn agent_run(
                 tests_recorded,
                 summary: Some(summary),
                 answer: None,
+                terminal_reason: TerminalReason::Resolved,
             })
         }
         Err(error) => {
@@ -2171,5 +2274,67 @@ mod tests {
             route_action(&DocodeError::Safety("injected".into()), 0, 0, 2),
             RouteAction::Fail
         );
+        // A structured refusal or context overflow is permanent, not a route fault.
+        assert_eq!(
+            route_action(
+                &DocodeError::Provider("REFUSAL: provider refused".into()),
+                0,
+                0,
+                2
+            ),
+            RouteAction::Fail
+        );
+        assert_eq!(
+            route_action(
+                &DocodeError::Provider("CONTEXT_OVERFLOW: prompt too long".into()),
+                0,
+                0,
+                2
+            ),
+            RouteAction::Fail
+        );
+    }
+
+    #[test]
+    fn terminal_reasons_classify_failures_and_only_resolved_is_success() {
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Provider(
+                "REFUSAL: provider refused the request".into()
+            )),
+            TerminalReason::Refusal
+        );
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Provider(
+                "CONTEXT_OVERFLOW: prompt is too long".into()
+            )),
+            TerminalReason::ContextOverflow
+        );
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Provider(
+                "RATE_LIMITED: provider rate limit persisted".into()
+            )),
+            TerminalReason::Throttle
+        );
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Message(
+                "agent turn budget (2) reached; mission preserved".into()
+            )),
+            TerminalReason::BudgetExhausted
+        );
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Message(
+                "approval required: this call will overwrite".into()
+            )),
+            TerminalReason::ApprovalRequired
+        );
+        assert_eq!(
+            classify_terminal_error(&DocodeError::Message("unexpected failure".into())),
+            TerminalReason::Unknown
+        );
+        assert!(TerminalReason::Resolved.is_success());
+        assert!(!TerminalReason::UnverifiedProposal.is_success());
+        assert!(!TerminalReason::BudgetExhausted.is_success());
+        assert!(!TerminalReason::Refusal.is_success());
+        assert_eq!(TerminalReason::Unknown.to_string(), "unknown");
     }
 }

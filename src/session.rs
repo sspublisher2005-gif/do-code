@@ -493,6 +493,10 @@ pub async fn run_with(
                 // or ask something narrower without losing the process.
                 reset_dashboard_step(&mut dashboard);
                 ui.error(&format!("error: {error}\n"));
+                let reason = crate::agent_loop::classify_terminal_error(&error);
+                if reason != crate::agent_loop::TerminalReason::Unknown {
+                    ui.line(&format!("terminal_reason: {}\n", reason.as_str()));
+                }
                 continue;
             }
         };

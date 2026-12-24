@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-24T11:50:57.433790+00:00",
+  "generated_at_utc": "2026-12-24T12:24:14.330986+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 167,
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 50615,
-      "sha256": "733744b66730361500cc6f4c5a67f08fb9bb7cb4e6f068614922602cdd2a4e80"
+      "bytes": 51589,
+      "sha256": "0c741415c82ce74155d8037ddaec13ee16af6b68d75539a37ed915ac8e56c997"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 38226,
-      "sha256": "006253ef724630074265e3e93b746a576f7e0028c68d2ac12e6e3ad995e413fc"
+      "bytes": 38590,
+      "sha256": "ed6d052fc655a3722e2c9514dd34fbd59d2a70f6151744caee98335b24c64c1b"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -587,8 +587,8 @@
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 99517,
-      "sha256": "87cd5d51538025c143028daf6e8107dc08a2c742e39d8a29a28a46ecc1ec7e37"
+      "bytes": 105203,
+      "sha256": "2e8cbe923d957217555a0a1cc47492522155aacb02f75cda975d3046bdd6c004"
     },
     {
       "path": "src/audit.rs",
@@ -677,8 +677,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 110082,
-      "sha256": "ce1b86c833f6ad485606801d4a4f5a915e8a3b7f5ae85f0b81c74bae34b51da9"
+      "bytes": 110572,
+      "sha256": "b734b8e3b9f9cb291f7fc33afc8ef7d787c1c23b45517db47c57fdc72e76b9ad"
     },
     {
       "path": "src/mcp.rs",
@@ -722,8 +722,8 @@
     },
     {
       "path": "src/provider.rs",
-      "bytes": 67847,
-      "sha256": "1d724ccf7cd14f7dcd893e906c3005c9641afa2a9a5c26b4831755cfbd01ff1d"
+      "bytes": 77719,
+      "sha256": "4c632cb96f801874c1f071db05a375e7374aef59eca7df7b072849dd068ebeb9"
     },
     {
       "path": "src/qualification.rs",
@@ -757,8 +757,8 @@
     },
     {
       "path": "src/session.rs",
-      "bytes": 33001,
-      "sha256": "ccb2eca47fd27c54a071718262a636fed130e0680546a5726bc90a33313d941a"
+      "bytes": 33255,
+      "sha256": "6d928feb01a89045d07d424eadf96aad8d294f3cd407325b35b8cca49c57a0c1"
     },
     {
       "path": "src/skills.rs",

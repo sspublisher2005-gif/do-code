@@ -403,6 +403,163 @@ pub fn is_missing_text(error: &crate::error::DocodeError) -> bool {
     matches!(error, crate::error::DocodeError::Provider(message) if message.starts_with(MISSING_TEXT))
 }
 
+/// Provider failures classified before retry/compaction. Only a context
+/// overflow is a compaction candidate; refusal and permanent errors must not
+/// be retried into a fake success.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderErrorClass {
+    ContextOverflow,
+    RateLimit,
+    QuotaExhausted,
+    PayloadTooLarge,
+    Refusal,
+    Auth,
+    Transient,
+    Other,
+}
+
+fn contains_any(lower: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| lower.contains(needle))
+}
+
+const PAYLOAD_MARKERS: &[&str] = &[
+    "request entity too large",
+    "payload too large",
+    "request too large",
+    "request body is too large",
+    "exceeds the body size limit",
+    "use a smaller request size",
+];
+const QUOTA_MARKERS: &[&str] = &[
+    "insufficient_quota",
+    "usage_not_included",
+    "billing_error",
+    "quota exceeded",
+    "credit limit",
+    "out of credits",
+];
+const RATE_MARKERS: &[&str] = &["rate limit", "too many requests", "throttl"];
+const OVERFLOW_MARKERS: &[&str] = &[
+    "prompt is too long",
+    "input is too long",
+    "context window",
+    "context length",
+    "context_length_exceeded",
+    "maximum context",
+    "too many tokens",
+    "token limit exceeded",
+    "reduce the length of the messages",
+    "exceeds the model",
+];
+const AUTH_MARKERS: &[&str] = &[
+    "invalid api key",
+    "incorrect api key",
+    "unauthorized",
+    "authentication",
+];
+
+pub fn classify_provider_error(status: Option<u16>, body: &str) -> ProviderErrorClass {
+    let lower = body.to_ascii_lowercase();
+    if status == Some(413) || contains_any(&lower, PAYLOAD_MARKERS) {
+        return ProviderErrorClass::PayloadTooLarge;
+    }
+    if status == Some(402) || contains_any(&lower, QUOTA_MARKERS) {
+        return ProviderErrorClass::QuotaExhausted;
+    }
+    if status == Some(429) || contains_any(&lower, RATE_MARKERS) {
+        return ProviderErrorClass::RateLimit;
+    }
+    if matches!(status, Some(401 | 403)) || contains_any(&lower, AUTH_MARKERS) {
+        return ProviderErrorClass::Auth;
+    }
+    if contains_any(&lower, &["content_filter", "refusal"]) {
+        return ProviderErrorClass::Refusal;
+    }
+    if contains_any(&lower, OVERFLOW_MARKERS) {
+        return ProviderErrorClass::ContextOverflow;
+    }
+    if matches!(status, Some(500 | 502 | 503 | 504)) {
+        return ProviderErrorClass::Transient;
+    }
+    ProviderErrorClass::Other
+}
+
+/// True for failures another model route cannot fix.
+pub fn is_permanent_provider_error(message: &str) -> bool {
+    [
+        "REFUSAL:",
+        "CONTEXT_OVERFLOW:",
+        "PAYLOAD_TOO_LARGE:",
+        "QUOTA_EXHAUSTED:",
+        "PROVIDER_AUTH:",
+    ]
+    .iter()
+    .any(|prefix| message.starts_with(prefix))
+}
+
+fn refusal_reason(payload: &Value, provider: &str) -> Option<String> {
+    match provider {
+        "anthropic" => {
+            if payload.get("stop_reason").and_then(Value::as_str) == Some("refusal") {
+                return Some("stop_reason=refusal".into());
+            }
+            if payload
+                .get("content")
+                .and_then(Value::as_array)
+                .is_some_and(|parts| {
+                    parts
+                        .iter()
+                        .any(|part| part.get("type").and_then(Value::as_str) == Some("refusal"))
+                })
+            {
+                return Some("content_type=refusal".into());
+            }
+        }
+        "google" => {
+            if let Some(reason) = payload
+                .get("promptFeedback")
+                .and_then(|feedback| feedback.get("blockReason"))
+                .and_then(Value::as_str)
+            {
+                return Some(format!("blockReason={reason}"));
+            }
+            if let Some(reason) = payload
+                .get("candidates")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .and_then(|item| item.get("finishReason"))
+                .and_then(Value::as_str)
+                && matches!(
+                    reason,
+                    "SAFETY" | "BLOCKLIST" | "PROHIBITED_CONTENT" | "SPII" | "RECITATION"
+                )
+            {
+                return Some(format!("finishReason={reason}"));
+            }
+        }
+        _ => {
+            let choice = payload
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first());
+            if let Some(choice) = choice {
+                if choice
+                    .get("message")
+                    .and_then(|message| message.get("refusal"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|refusal| !refusal.trim().is_empty())
+                {
+                    return Some("message.refusal".into());
+                }
+                if choice.get("finish_reason").and_then(Value::as_str) == Some("content_filter") {
+                    return Some("finish_reason=content_filter".into());
+                }
+            }
+        }
+    }
+    None
+}
+
 fn extract_openai_text(payload: &Value) -> Option<String> {
     payload
         .get("choices")
@@ -794,19 +951,47 @@ async fn generate_text_with_key(
             }
         }
     }
-    let response = response
+    let mut response = response
         .ok_or_else(|| DocodeError::Provider("provider request could not be completed.".into()))?;
     let status = response.status();
     if !status.is_success() {
-        if status.as_u16() == 429 {
-            return Err(DocodeError::Provider(
+        let mut error_bytes = Vec::new();
+        while let Ok(Some(chunk)) = response.chunk().await {
+            if error_bytes.len().saturating_add(chunk.len()) > 64 * 1024 {
+                break;
+            }
+            error_bytes.extend_from_slice(&chunk);
+        }
+        let error_body = String::from_utf8_lossy(&error_bytes);
+        return Err(match classify_provider_error(Some(status.as_u16()), &error_body) {
+            ProviderErrorClass::ContextOverflow => DocodeError::Provider(
+                "CONTEXT_OVERFLOW: provider rejected the prompt as too long; no response was accepted."
+                    .into(),
+            ),
+            ProviderErrorClass::PayloadTooLarge => DocodeError::Provider(
+                "PAYLOAD_TOO_LARGE: provider rejected the request size; no response was accepted."
+                    .into(),
+            ),
+            ProviderErrorClass::QuotaExhausted => DocodeError::Provider(
+                "QUOTA_EXHAUSTED: provider quota or billing limit reached; no response was accepted."
+                    .into(),
+            ),
+            ProviderErrorClass::RateLimit => DocodeError::Provider(
                 "RATE_LIMITED: provider rate limit persisted after retries; response body was not logged. Mission state is preserved."
                     .into(),
-            ));
-        }
-        return Err(DocodeError::Provider(format!(
-            "provider returned HTTP {status}; response body was not logged."
-        )));
+            ),
+            ProviderErrorClass::Auth => DocodeError::Provider(format!(
+                "PROVIDER_AUTH: provider rejected authentication (HTTP {status}); response body was not logged."
+            )),
+            ProviderErrorClass::Refusal => DocodeError::Provider(
+                "REFUSAL: provider refused the request; no response was accepted.".into(),
+            ),
+            ProviderErrorClass::Transient | ProviderErrorClass::Other => {
+                DocodeError::Provider(format!(
+                    "provider returned HTTP {status}; response body was not logged."
+                ))
+            }
+        });
     }
     if response
         .content_length()
@@ -832,6 +1017,11 @@ async fn generate_text_with_key(
     }
     let payload: Value = serde_json::from_slice(&bytes)
         .map_err(|_| DocodeError::Provider("provider response was not valid JSON.".into()))?;
+    if let Some(reason) = refusal_reason(&payload, &config.model.provider) {
+        return Err(DocodeError::Provider(format!(
+            "REFUSAL: provider refused the request ({reason}); no completion was recorded."
+        )));
+    }
     let text = match config.model.provider.as_str() {
         "anthropic" => payload
             .get("content")
@@ -1692,5 +1882,98 @@ mod tests {
         let (remaining, calls) = xml_tool_calls("just text <tool_call>{\"name\":\"x\"");
         assert!(calls.is_empty());
         assert_eq!(remaining, "just text <tool_call>{\"name\":\"x\"");
+    }
+
+    #[test]
+    fn provider_error_classes_distinguish_permanent_and_transient_failures() {
+        assert_eq!(
+            classify_provider_error(Some(400), "prompt is too long for this model"),
+            ProviderErrorClass::ContextOverflow
+        );
+        assert_eq!(
+            classify_provider_error(Some(429), "rate limit reached"),
+            ProviderErrorClass::RateLimit
+        );
+        assert_eq!(
+            classify_provider_error(Some(402), "insufficient_quota"),
+            ProviderErrorClass::QuotaExhausted
+        );
+        assert_eq!(
+            classify_provider_error(Some(413), "request entity too large"),
+            ProviderErrorClass::PayloadTooLarge
+        );
+        assert_eq!(
+            classify_provider_error(Some(401), "invalid api key"),
+            ProviderErrorClass::Auth
+        );
+        assert_eq!(
+            classify_provider_error(Some(503), "service unavailable"),
+            ProviderErrorClass::Transient
+        );
+        assert_eq!(
+            classify_provider_error(Some(400), "content_filter refusal"),
+            ProviderErrorClass::Refusal
+        );
+        assert!(is_permanent_provider_error(
+            "REFUSAL: provider refused the request"
+        ));
+        assert!(!is_permanent_provider_error("RATE_LIMITED: later"));
+    }
+
+    #[tokio::test]
+    async fn context_overflow_is_classified_without_echoing_body_or_retrying() {
+        let base_url = local_server(http_response(
+            "400 Bad Request",
+            r#"{"error":{"message":"secret-marker prompt is too long for this model"}}"#,
+            "",
+        ))
+        .await;
+        let mut config = local_config(base_url);
+        config.model.provider = "openai-compatible".into();
+        config.model.model = "fixture".into();
+        let error = generate_text_with_key(
+            std::path::Path::new("."),
+            &config,
+            "sys",
+            "user",
+            128,
+            true,
+            true,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("CONTEXT_OVERFLOW"), "got: {error}");
+        assert!(!error.contains("secret-marker"), "got: {error}");
+    }
+
+    #[tokio::test]
+    async fn structured_refusal_is_a_non_success_provider_error() {
+        let base_url = local_server(http_response(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"","refusal":"blocked"},"finish_reason":"stop"}]}"#,
+            "",
+        ))
+        .await;
+        let mut config = local_config(base_url);
+        config.model.provider = "openai-compatible".into();
+        config.model.model = "fixture".into();
+        let error = generate_text_with_key(
+            std::path::Path::new("."),
+            &config,
+            "sys",
+            "user",
+            128,
+            true,
+            true,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("REFUSAL"), "got: {error}");
     }
 }

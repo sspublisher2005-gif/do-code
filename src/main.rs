@@ -710,10 +710,14 @@ pub(crate) fn which_exe(name: &str) -> Option<String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     if let Err(error) = run(Cli::parse()).await {
+        let reason = agent_loop::classify_terminal_error(&error);
         eprintln!(
             "docode: {}",
             redaction::safe_terminal(&redaction::redact(&error.to_string()))
         );
+        if reason != agent_loop::TerminalReason::Unknown {
+            eprintln!("terminal_reason: {}", reason.as_str());
+        }
         std::process::exit(1);
     }
 }
@@ -811,6 +815,8 @@ async fn run_prompt_shorthand(
                     "model_requests": outcome.model_requests,
                     "tools": outcome.tools_called,
                     "answer": answer,
+                    "terminal_reason": outcome.terminal_reason.as_str(),
+                    "success": outcome.terminal_reason.is_success(),
                 })
             );
         } else {
@@ -1303,6 +1309,8 @@ async fn run(cli: Cli) -> Result<()> {
                         "tests_executed": outcome.tests_run,
                         "tests_recorded": outcome.tests_recorded,
                         "evidence_tier": tier.as_str(),
+                        "terminal_reason": outcome.terminal_reason.as_str(),
+                        "success": outcome.terminal_reason.is_success(),
                         "answer": answer,
                     })
                 );
