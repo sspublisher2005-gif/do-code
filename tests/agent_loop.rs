@@ -1209,3 +1209,160 @@ fn a_delegated_subtask_runs_as_its_own_mission_and_cannot_satisfy_the_parent_gat
         "the report must be labelled untrusted: {recorded}"
     );
 }
+
+/// B-008: resuming an existing mission re-enters the same mission, seeds the
+/// persisted transcript into the opening prompt and creates no duplicate
+/// mission or file side effect.
+#[test]
+fn resume_continue_reuses_the_mission_and_its_persisted_transcript() {
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let original =
+        "def add(a, b):\n    \"\"\"Add two numbers.\"\"\"\n    pass  # TODO: implement\n";
+    fs::write(root.path().join("add.py"), original).unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+
+    // First run: one stored unverified proposal leaves the mission resumable.
+    let stop = Arc::new(AtomicBool::new(false));
+    let first = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "workspace.read", "arguments": {"path": "add.py"}}
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add ZEBRA-7731",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add"
+                }]
+            }
+        })),
+    ];
+    let (base_url, _first_bodies) = spawn_sequence_fixture(stop.clone(), first);
+    let config = fs::read_to_string(&config_path).unwrap().replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    fs::write(&config_path, config).unwrap();
+    let first_out = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-unverified-proposal",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let first_stdout = String::from_utf8_lossy(&first_out.stdout).into_owned();
+    let first_stderr = String::from_utf8_lossy(&first_out.stderr).into_owned();
+    assert!(
+        first_out.status.success(),
+        "first run failed: {first_stdout}\n{first_stderr}"
+    );
+    let mission_id = first_stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Mission: "))
+        .expect("mission id in agent output")
+        .trim()
+        .to_owned();
+
+    let missions_dir = root.path().join(".docode").join("missions");
+    let mission_count = fs::read_dir(&missions_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .count();
+
+    // Second run resumes the same mission; the provider's same final is
+    // rejected twice because resume never allows an unverified proposal.
+    let stop2 = Arc::new(AtomicBool::new(false));
+    let second = vec![
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add ZEBRA-7731",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add"
+                }]
+            }
+        })),
+        chat_response(&serde_json::json!({
+            "final": {
+                "summary": "implement add ZEBRA-7731",
+                "files": [{
+                    "path": "add.py",
+                    "content": "def add(a, b):\n    return a + b\n",
+                    "reason": "implement add"
+                }]
+            }
+        })),
+    ];
+    let (base_url2, second_bodies) = spawn_sequence_fixture(stop2.clone(), second);
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(&base_url, &base_url2);
+    fs::write(&config_path, config).unwrap();
+    let resumed = docode()
+        .args([
+            "--root",
+            root_str,
+            "resume",
+            &mission_id,
+            "--continue",
+            "--live",
+            "--approve-context-sharing",
+        ])
+        .output()
+        .unwrap();
+    stop2.store(true, Ordering::SeqCst);
+    let resumed_stdout = String::from_utf8_lossy(&resumed.stdout).into_owned();
+    let resumed_stderr = String::from_utf8_lossy(&resumed.stderr).into_owned();
+    assert!(
+        !resumed.status.success(),
+        "continued run must fail closed without test evidence: {resumed_stdout}\n{resumed_stderr}"
+    );
+    assert!(
+        resumed_stderr.contains("no test was executed and this run did not allow an unverified"),
+        "unexpected continue error: {resumed_stdout}\n{resumed_stderr}"
+    );
+
+    // Same mission only: no second mission was created.
+    let mission_count_after = fs::read_dir(&missions_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .count();
+    assert_eq!(
+        mission_count_after, mission_count,
+        "resume created a duplicate mission"
+    );
+    assert!(missions_dir.join(format!("{mission_id}.json")).exists());
+
+    // No duplicate file side effect: nothing was applied to add.py.
+    assert_eq!(
+        fs::read_to_string(root.path().join("add.py")).unwrap(),
+        original
+    );
+
+    // The persisted transcript was seeded as opening context: the unique
+    // marker from the first run's final answer is in the second run's prompt.
+    let bodies = second_bodies.lock().unwrap();
+    assert!(!bodies.is_empty(), "resume sent no model request");
+    assert!(
+        bodies[0].contains("ZEBRA-7731"),
+        "prior persisted turn missing from opening prompt: {}",
+        bodies[0]
+    );
+}
