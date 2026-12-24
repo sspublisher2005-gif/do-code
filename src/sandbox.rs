@@ -1333,7 +1333,7 @@ pub fn exec_enabled() -> bool {
 /// still needs the OS sandbox (`--sandbox` / `--mode strict`).
 pub fn credential_argument(argv: &[String]) -> Option<&str> {
     argv.iter().map(String::as_str).find(|arg| {
-        let lower = arg.to_ascii_lowercase();
+        let lower = arg.to_lowercase();
         if lower.contains(".env") || lower.contains("secrets.") {
             return true;
         }
@@ -1664,6 +1664,8 @@ mod capture_tests {
         assert!(credential_argument(&argv(&["type", r"config\.env"])).is_some());
         assert!(credential_argument(&argv(&["cat", "secrets.toml"])).is_some());
         assert!(credential_argument(&argv(&["cat", "id_rsa"])).is_some());
+        assert!(credential_argument(&argv(&["type", ".ENV"])).is_some());
+        assert!(credential_argument(&argv(&["cat", "PRIVATE.KEY"])).is_some());
         assert!(credential_argument(&argv(&["cargo", "test", "--quiet"])).is_none());
         assert!(credential_argument(&argv(&["git", "status"])).is_none());
     }

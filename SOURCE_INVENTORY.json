@@ -1,6 +1,6 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-24T13:18:17.871814+00:00",
+  "generated_at_utc": "2026-12-24T13:31:48.722225+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
   "inventory_count": 167,
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 52890,
-      "sha256": "7f42b7c767b1ce0b8c0e5fda3a45df07222bf328c738333b3e12b13b24ed5797"
+      "bytes": 53525,
+      "sha256": "792b01a713796c48cc48507b06008bab9b9251ee322bdb811d849402f69801ad"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 38963,
-      "sha256": "8eb53095643bd16126ecea5255b4bbb4619745702635fb427ea18df1e6bfab59"
+      "bytes": 39086,
+      "sha256": "93b29c86d064f5b2e1544083c6769d735a93989603b50e0eb0f744f16137ae65"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -647,8 +647,8 @@
     },
     {
       "path": "src/files.rs",
-      "bytes": 30986,
-      "sha256": "88d1f3baa804459c23d8c192339c179d944527ac6ca4678170b50478aa1df0be"
+      "bytes": 31253,
+      "sha256": "871c27e2bd5af046d2b483008eb4eaec0c3a12fb7553e96f94b80b81fdb48fa6"
     },
     {
       "path": "src/freeze.rs",
@@ -682,8 +682,8 @@
     },
     {
       "path": "src/mcp.rs",
-      "bytes": 22120,
-      "sha256": "a3b114a6b6cc19d21f2f9ab74484749458b9c7a0358a318ee1c3d50d8b5e5fd4"
+      "bytes": 23502,
+      "sha256": "29dc34a0ae0e625ac34a1ce6276e2cdf1259cf4652d171de707b2477d8e9848b"
     },
     {
       "path": "src/memory.rs",
@@ -752,8 +752,8 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 77911,
-      "sha256": "07f1fdc7c367b30864f7cfb178480e3f277bf9b61863b6b436eaf4097d431809"
+      "bytes": 78059,
+      "sha256": "cca5288bc6392f01016cabaf68bbb882019025b614a3792582ef9486e1ed84bb"
     },
     {
       "path": "src/session.rs",
@@ -782,8 +782,8 @@
     },
     {
       "path": "src/testlock.rs",
-      "bytes": 8044,
-      "sha256": "9642c7e969e93def0023a62a03e284681aa3541242011b25f12d6e439037e03c"
+      "bytes": 8038,
+      "sha256": "a26bb46bad59affaa0fcb7ae9353ce70d6abcbc6a85d5dcc8b555edd98da8867"
     },
     {
       "path": "src/tools.rs",

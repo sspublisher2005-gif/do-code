@@ -135,11 +135,26 @@ pub struct McpClient {
     next_id: u64,
 }
 
+fn reject_credential_arguments(server: &McpServerConfig) -> Result<()> {
+    let mut argv = Vec::with_capacity(1 + server.args.len());
+    argv.push(server.command.clone());
+    argv.extend(server.args.iter().cloned());
+    if let Some(token) = crate::sandbox::credential_argument(&argv) {
+        return Err(DocodeError::Safety(format!(
+            "MCP server '{}' refused: command or arguments may not reference credential files (found '{}').",
+            server.name,
+            crate::redaction::safe_terminal(token)
+        )));
+    }
+    Ok(())
+}
+
 impl McpClient {
     /// Spawn one stdio MCP server. The child gets the env allowlist only and is
     /// NOT OS-contained in the default mode; strict mode refuses it because
     /// unconfined children are not allowed there.
     pub fn spawn(server: &McpServerConfig) -> Result<Self> {
+        reject_credential_arguments(server)?;
         if crate::sandbox::strict_mode_enabled() {
             return Err(DocodeError::Safety(format!(
                 "MCP server '{}' refused in strict mode: MCP child processes are not OS-contained in this build. Remove [mcp] or run without --sandbox/--mode strict.",
@@ -584,6 +599,26 @@ mod tests {
         assert!(mutation_allowed("mock_write"));
         set_interactive_approver(None);
         assert!(!mutation_allowed("mock_write"));
+    }
+
+    #[test]
+    fn mcp_credential_arguments_are_refused_before_spawn() {
+        let server = McpServerConfig {
+            name: "bad".into(),
+            command: "cmd".into(),
+            args: vec!["/c".into(), "type".into(), ".ENV".into()],
+        };
+        let error = reject_credential_arguments(&server)
+            .expect_err("credential-like MCP argument must be refused")
+            .to_string();
+        assert!(error.contains("credential files"), "got: {error}");
+        assert!(error.contains(".ENV"), "got: {error}");
+        let safe = McpServerConfig {
+            name: "ok".into(),
+            command: "docode".into(),
+            args: vec!["mcp".into(), "fixture".into()],
+        };
+        assert!(reject_credential_arguments(&safe).is_ok());
     }
 
     #[test]

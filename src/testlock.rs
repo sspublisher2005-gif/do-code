@@ -24,7 +24,7 @@ pub const MAX_REASON_BYTES: usize = 500;
 /// Matching is on the lowercased, '/'-separated form, so Windows case and
 /// separators do not bypass it.
 pub fn is_test_path(relative: &str) -> bool {
-    let lower = relative.replace('\\', "/").to_ascii_lowercase();
+    let lower = relative.replace('\\', "/").to_lowercase();
     let segments: Vec<&str> = lower.split('/').filter(|s| !s.is_empty()).collect();
     let Some((name, dirs)) = segments.split_last() else {
         return false;

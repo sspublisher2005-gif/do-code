@@ -393,7 +393,7 @@ pub fn is_sensitive_path(requested: &str) -> bool {
         .split(['/', '\\'])
         .filter(|p| !p.is_empty())
         .any(|segment| {
-            let lower = segment.to_ascii_lowercase();
+            let lower = segment.to_lowercase();
             lower == ".env"
                 || lower.starts_with(".env.")
                 || lower.starts_with("secrets.")
@@ -710,6 +710,11 @@ mod tests {
         assert!(is_sensitive_path("certs/private.key"));
         assert!(is_sensitive_path("app/mobile.mobileprovision"));
         assert!(is_sensitive_path(".envrc"));
+        assert!(is_sensitive_path(".ENV"));
+        assert!(is_sensitive_path("config/.Env.Production"));
+        assert!(is_sensitive_path("Secrets.TOML"));
+        assert!(is_sensitive_path("certs/CLIENT.PEM"));
+        assert!(!is_sensitive_path("src/env_helpers.rs"));
     }
     #[test]
     fn list_read_search_work_and_hide_env_files() {
