@@ -753,6 +753,40 @@ async fn generate_text_with_key(
     key: Option<&str>,
     tools: Option<&[Value]>,
 ) -> Result<ModelResponse> {
+    generate_text_with_key_mode(
+        root,
+        config,
+        system_prompt,
+        user_prompt,
+        max_output_tokens,
+        live,
+        approve_context_sharing,
+        key,
+        tools,
+        true,
+    )
+    .await
+}
+
+/// Streaming is only requested for OpenAI-compatible chat completions on a TTY;
+/// pipes keep the byte-identical non-streaming JSON path.
+fn openai_stream_enabled(provider: &str, stdout_is_terminal: bool) -> bool {
+    stdout_is_terminal && matches!(provider, "openai-compatible" | "ollama")
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn generate_text_with_key_mode(
+    root: &Path,
+    config: &DocodeConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    max_output_tokens: usize,
+    live: bool,
+    approve_context_sharing: bool,
+    key: Option<&str>,
+    tools: Option<&[Value]>,
+    allow_stream: bool,
+) -> Result<ModelResponse> {
     if !live || !approve_context_sharing {
         return Err(DocodeError::Safety("model request blocked: pass both --live and --approve-context-sharing. No prompt was sent.".into()));
     }
@@ -794,7 +828,7 @@ async fn generate_text_with_key(
         None => system_prompt,
     };
 
-    let (endpoint, body) = match config.model.provider.as_str() {
+    let (endpoint, mut body) = match config.model.provider.as_str() {
         "openai-compatible" | "ollama" => {
             let mut body = json!({
                 "model": model_name,
@@ -845,6 +879,14 @@ async fn generate_text_with_key(
             )));
         }
     };
+    let streaming = allow_stream
+        && openai_stream_enabled(
+            &config.model.provider,
+            std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        );
+    if streaming {
+        body["stream"] = json!(true);
+    }
 
     let client = Client::builder()
         .timeout(Duration::from_millis(config.model.timeout_ms))
@@ -1001,6 +1043,36 @@ async fn generate_text_with_key(
             "provider response exceeded the 2 MiB safety limit.".into(),
         ));
     }
+    if streaming {
+        match read_streaming_response(
+            root,
+            config,
+            system_prompt,
+            user_prompt,
+            response,
+            model_name,
+            started,
+        )
+        .await?
+        {
+            StreamingResult::Response(reply) => return Ok(reply),
+            StreamingResult::Fallback => {
+                return Box::pin(generate_text_with_key_mode(
+                    root,
+                    config,
+                    system_prompt,
+                    user_prompt,
+                    max_output_tokens,
+                    live,
+                    approve_context_sharing,
+                    key,
+                    tools,
+                    false,
+                ))
+                .await;
+            }
+        }
+    }
     let mut stream = response;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream
@@ -1142,6 +1214,147 @@ async fn generate_text_with_key(
         duration_ms: started.elapsed().as_millis(),
         usage: token_usage,
     })
+}
+
+enum StreamingResult {
+    Response(ModelResponse),
+    Fallback,
+}
+
+/// Read an OpenAI-compatible SSE response on a TTY. Text deltas are shown as
+/// they arrive; once anything was shown the request is never silently retried.
+/// A failure before any output returns `Fallback` so the caller makes one
+/// non-streaming attempt with a visible stderr note.
+async fn read_streaming_response(
+    root: &Path,
+    config: &DocodeConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    response: reqwest::Response,
+    model_name: &str,
+    started: Instant,
+) -> Result<StreamingResult> {
+    let mut response = response;
+    use std::io::Write as _;
+    let timeout_ms = config.model.timeout_ms.max(1);
+    let mut bytes = Vec::new();
+    let mut line_buf = String::new();
+    let mut shown = false;
+    loop {
+        let chunk = match tokio::time::timeout(Duration::from_millis(timeout_ms), response.chunk())
+            .await
+        {
+            Ok(Ok(Some(chunk))) => chunk,
+            Ok(Ok(None)) => break,
+            Ok(Err(_)) | Err(_) => {
+                if shown {
+                    return Err(DocodeError::Provider(
+                        "INTERRUPTED: streaming output was already shown before the stream failed; no retry was sent."
+                            .into(),
+                    ));
+                }
+                eprintln!(
+                    "streaming response failed before any output; falling back to non-streaming once."
+                );
+                return Ok(StreamingResult::Fallback);
+            }
+        };
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(DocodeError::Provider(
+                if shown {
+                    "INTERRUPTED: streaming output was already shown before the response limit was reached; no retry was sent."
+                } else {
+                    "provider response exceeded the 2 MiB safety limit."
+                }
+                .into(),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+        line_buf.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(position) = line_buf.find('\n') {
+            let line = line_buf[..position].trim_end_matches('\r').to_owned();
+            line_buf.drain(..=position);
+            let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+                continue;
+            };
+            if data.is_empty() || data == "[DONE]" {
+                continue;
+            }
+            let Ok(value) = serde_json::from_str::<Value>(data) else {
+                continue;
+            };
+            if let Some(content) = value
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .and_then(|item| item.get("delta"))
+                .and_then(|delta| delta.get("content"))
+                .and_then(Value::as_str)
+                && !content.is_empty()
+            {
+                shown = true;
+                print!("{}", redaction::safe_terminal(&redaction::redact(content)));
+                let _ = std::io::stdout().flush();
+            }
+        }
+    }
+    let (text, tool_calls) = parse_sse_chunks(&bytes);
+    if text.is_empty() && tool_calls.is_empty() {
+        if shown {
+            return Err(DocodeError::Provider(
+                "INTERRUPTED: streaming output was shown but no complete response arrived; no retry was sent."
+                    .into(),
+            ));
+        }
+        eprintln!(
+            "streaming response contained no usable SSE deltas; falling back to non-streaming once."
+        );
+        return Ok(StreamingResult::Fallback);
+    }
+    if shown {
+        println!();
+    }
+    let usage = UsageReport {
+        input_tokens: None,
+        output_tokens: None,
+        provider_reported_cost_usd: None,
+    };
+    let model = model_name.to_owned();
+    audit::append(
+        root,
+        "model.generate",
+        "succeeded",
+        details([
+            ("provider", json!(config.model.provider)),
+            ("model", json!(model)),
+            ("durationMs", json!(started.elapsed().as_millis())),
+            ("inputTokens", Value::Null),
+            ("outputTokens", Value::Null),
+            ("providerReportedCostUsd", json!("unknown")),
+            ("promptBytes", json!(user_prompt.len())),
+            ("systemBytes", json!(system_prompt.len())),
+            ("networkUsed", json!(true)),
+            ("streamed", json!(true)),
+        ]),
+    )?;
+    let mut text = text;
+    let mut tool_calls = tool_calls;
+    if tool_calls.is_empty() {
+        let (without, parsed) = xml_tool_calls(&text);
+        if !parsed.is_empty() {
+            text = without;
+            tool_calls = parsed;
+        }
+    }
+    Ok(StreamingResult::Response(ModelResponse {
+        text,
+        tool_calls,
+        provider: config.model.provider.clone(),
+        model,
+        request_id: None,
+        duration_ms: started.elapsed().as_millis(),
+        usage,
+    }))
 }
 
 /// Transient HTTP statuses worth one more attempt: rate limiting and
@@ -1882,6 +2095,15 @@ mod tests {
         let (remaining, calls) = xml_tool_calls("just text <tool_call>{\"name\":\"x\"");
         assert!(calls.is_empty());
         assert_eq!(remaining, "just text <tool_call>{\"name\":\"x\"");
+    }
+
+    #[test]
+    fn streaming_is_enabled_only_for_openai_compatible_on_a_tty() {
+        assert!(openai_stream_enabled("openai-compatible", true));
+        assert!(openai_stream_enabled("ollama", true));
+        assert!(!openai_stream_enabled("openai-compatible", false));
+        assert!(!openai_stream_enabled("anthropic", true));
+        assert!(!openai_stream_enabled("google", true));
     }
 
     #[test]
