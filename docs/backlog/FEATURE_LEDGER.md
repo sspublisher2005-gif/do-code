@@ -61,7 +61,7 @@ If any fails → do not publish. This is the honest version of "full".
 | A-010 | Glob-expanded deny-by-default path boundary (Windows), including case-insensitive drive/UNC/machine/workspace matching | PARTIAL | V1.0 | Path jail is deny-by-default and resolves symlink/alias/ADS variants; protected-path, credential-argument and test-lock comparisons now use Unicode case folding (`to_lowercase`) with mixed-case tests; no glob-expansion syntax exists in file tools (paths are literal) |
 | A-011 | Secret redaction **before** model sees tool output | FOUNDATION | V1.0 | `redaction.rs` exists; verify coverage |
 | A-012 | Invariant ledger outside compaction | PLANNED | V1.0 | Claude #111493 requirement vanished |
-| A-013 | Anti-slop gate on patch write (no `todo!`/placeholder) | PLANNED | V1.0 | reimplement Gemini-zip idea independently |
+| A-013 | Anti-slop gate on patch write (no `todo!`/placeholder) | HAVE | V1.0 | `workflow.rs` `placeholder_count`/`reject_new_placeholders` refuses newly introduced `todo!()`, `unimplemented!()`, `TODO: implement`, `FIXME: implement`, `raise NotImplementedError` in edits/creates while allowing existing markers unrelated to the edit; test `placeholder_code_introduced_by_a_patch_is_rejected` |
 | A-014 | Hard-to-fool verifier; rules agent cannot edit | PLANNED | V1.0 | Claude official verification blog 2026-11-16 |
 | A-015 | Zero-telemetry proof + SBOM + signed binary | PARTIAL | V1.0 | SBOM exists; signed release missing; 27/30 ranked |
 | A-016 | Approval gates + checkpoints + tamper-evident audit | HAVE | — | `patches.rs` checkpoints; `evidence.rs` |

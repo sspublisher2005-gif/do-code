@@ -1799,6 +1799,32 @@ fn resolve_substring_edit(path: &str, current: &str, old: &str, new: &str) -> Re
     )))
 }
 
+/// Count placeholder-code markers so a proposal can be refused when it adds
+/// stubs instead of a real implementation. Existing markers are not charged
+/// against unrelated edits; only newly introduced ones are refused.
+fn placeholder_count(text: &str) -> usize {
+    [
+        "todo!()",
+        "unimplemented!()",
+        "TODO: implement",
+        "FIXME: implement",
+        "raise NotImplementedError",
+    ]
+    .iter()
+    .map(|marker| text.matches(marker).count())
+    .sum()
+}
+
+fn reject_new_placeholders(path: &str, current: Option<&str>, next: &str) -> Result<()> {
+    let before = current.map(placeholder_count).unwrap_or(0);
+    if placeholder_count(next) > before {
+        return Err(DocodeError::Safety(format!(
+            "proposal for '{path}' introduces placeholder code (todo!/unimplemented!/TODO: implement); proposal rejected. Replace it with a real implementation."
+        )));
+    }
+    Ok(())
+}
+
 /// Validate a parsed model patch against the mission contract and build the
 /// typed operation list. Shared by the multi-role workflow and the single
 /// agent loop so both paths enforce identical per-operation checks.
@@ -1899,6 +1925,7 @@ pub(crate) fn build_patch_changes(
                         None => crate::tools::strip_read_anchors(&item.content),
                     }
                 };
+                reject_new_placeholders(&item.path, current_text, &new_content)?;
                 // A whole-file replacement is the one edit shape that can drop
                 // a function the model never re-read; that is the eval's only
                 // measured proposal failure. Refuse it, so "the patch applied"
@@ -1935,9 +1962,11 @@ pub(crate) fn build_patch_changes(
                         item.path
                     )));
                 }
+                let content = crate::tools::strip_read_anchors(&item.content);
+                reject_new_placeholders(&item.path, None, &content)?;
                 changes.push(patches::PatchOpInput::create(
                     item.path,
-                    crate::tools::strip_read_anchors(&item.content),
+                    content,
                     item.reason,
                 ));
             }
@@ -2044,6 +2073,38 @@ mod tests {
                 "{status:?} without evidence must stay refused"
             );
         }
+    }
+
+    #[test]
+    fn placeholder_code_introduced_by_a_patch_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("docode-slop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let original = "fn main() {\n    println!(\"ok\");\n}\n";
+        std::fs::write(dir.join("src/main.rs"), original).unwrap();
+        let pack = ContextPack {
+            files: vec![crate::context::ContextFile {
+                path: "src/main.rs".into(),
+                sha256: sha256(original.as_bytes()),
+                content: original.into(),
+                complete: true,
+            }],
+            total_bytes: original.len(),
+            index_file_count: 1,
+            skipped_secret_like: 0,
+        };
+        let contract = crate::contract::MissionContract::derive("fix main.rs", &pack, "");
+        let editable = BTreeSet::from(["src/main.rs".to_string()]);
+        let stub = parse_patch_json(
+            r#"{"summary":"fix","files":[{"path":"src/main.rs","content":"fn main() {\n    todo!()\n}\n","reason":"fix"}]}"#,
+        )
+        .unwrap();
+        let error = build_patch_changes(&dir, 262144, &pack, &contract, &editable, stub)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("placeholder code"), "{error}");
+        assert_eq!(placeholder_count("todo!()"), 1);
+        assert_eq!(placeholder_count("fn main() {}"), 0);
     }
 
     #[test]
