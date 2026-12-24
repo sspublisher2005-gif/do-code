@@ -1,4 +1,16 @@
-# Known limits (beta, 2026-11-26; corrected 2026-12-19)
+# Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-24)
+
+> **2026-12-24 update:** several beta limits below are now closed locally. `docode sessions` /
+> `session --resume <id>` / `--continue` persist the line-mode session transcript (atomic, redacted,
+> bounded, workspace-hash bound; unreadable/foreign files are reported). `docode receipts` prints a
+> truthful per-turn receipt from persisted records only. Compaction keeps a frozen system prompt and
+> an invariant ledger (task + honesty/untrusted-data rules) outside the transcript and refuses to
+> replace history if they would be dropped. The agent cannot edit `docode.config.toml` (the declared
+> test command) through any tool or patch, and `verify` names test files the mission changed as not
+> independent verification. Patches that introduce placeholder code are refused. OpenAI-compatible /
+> Ollama replies stream only on a TTY; a failure after output is `INTERRUPTED` with no retry.
+> Still open: Windows sandbox qualification, the 10-task real-model benchmark, a signed release
+> (items 2, 3, 6 below), and the non-stable feature rows in `FEATURE_LEDGER.md`.
 
 > **2026-12-19 correction:** items 1 and 4 below are partly superseded. The default prompt/session
 > flow now runs auto-detected/configured tests through the `WORKSPACE_ALLOWLISTED` driver
@@ -15,7 +27,8 @@ Each line is checkable.
 
 1. **The agent cannot run your tests on a build you compiled.** `process.run` requires
    `docode-qualification.json` next to the binary, bound to that exact SHA-256. No such record exists
-   for any binary you build, so the model can never execute a command itself.
+   for any binary you build, so without `--allow-untested-sandbox` (item 21) the model cannot execute
+   a command itself.
    You can run them: `docode record-test <mission> -- <command>` executes the command you type and
    stores the result stamped `LOCAL_UNSANDBOXED`. That is execution evidence, not isolation evidence:
    the command ran on your machine with your permissions, and the report says so. Only exit code 0
@@ -45,7 +58,7 @@ Each line is checkable.
    a parser or a test on this build. The result does not transfer to real repos: 16 of this repo's 35
    Rust files exceed one 4096-token model reply, and the fixtures never ask for a change across three
    or more files.
-4. **No LSP, no resume after compaction; in-loop MCP exists but ACP gaps remain.** `docode mcp list` /
+4. **No LSP; in-loop MCP exists but ACP gaps remain.** `docode mcp list` /
    `docode mcp call` speak stdio JSON-RPC to servers configured under `[mcp]` in `docode.config.toml`, with the
    sandbox env allowlist and a `--approve` gate for mutating tools. Configured MCP tools are exposed to the
    agent loop with per-call approval (strict mode refuses MCP children); workspace skills are indexed
@@ -53,7 +66,11 @@ Each line is checkable.
    full-screen surface: `docode tui`
    is now the same line-mode loop as `docode session` (kept as an alias so scripts keep working), and the
    alternate-screen implementation was deleted because it broke terminal copy and scrollback and refused a
-   pipe. Neither mode can resume a session after compaction. `docode acp` speaks Agent Client Protocol v1
+   pipe. The line-mode session transcript is persisted across processes (`.docode/sessions/<id>.json`,
+   atomic, redacted, bounded, bound to the workspace hash): `docode sessions` lists it, and
+   `session --resume <id>` / `--continue` reload the last 10 exchanges; unreadable or foreign records
+   are reported, never silently skipped. A model reply cut off mid-stream is reported as
+   `INTERRUPTED`, not resumed, and an in-flight agent turn is not checkpointed mid-turn. `docode acp` speaks Agent Client Protocol v1
    on stdio, so an editor can drive a mission; stdout
    carries protocol messages only. Not implemented in ACP v1: `session/load` (history replay),
    streaming `tool_call` updates (one text message per task instead), MCP servers from the client
@@ -96,7 +113,11 @@ Each line is checkable.
     `workspace.write/delete/rename` or `patch apply` is refused unless the run passed
     `--unlock-tests <reason>`. It cannot stop a human, another program, a hardlink to a test outside
     the repo, or a future qualified `process.run` - a shell can rewrite any file. `docode run` has no
-    unlock flag, so it can never apply a patch that touches tests.
+    unlock flag, so it can never apply a patch that touches tests. `docode.config.toml` (the declared
+    `[tests].command` and policy) is never mutable by the agent through file tools or patch apply,
+    even with `--unlock-tests`; the human edits it, not the run. A new test file created by the agent
+    (allowed in the default workspace mode) is listed by `verify` under test files changed during the
+    mission and marked as not independent verification.
 13. **Windows 8.3 short names are refused, but never exercised end to end.** `file:stream` alternate
     data streams are refused as of 2026-11-27. Since 2026-12-01 a component Windows could rewrite to
     another name (8.3 shape, trailing dot or space) is resolved against a listing of its parent and
@@ -253,6 +274,18 @@ tampered log, FAIL on exit code 2.
     plainly that the driver, not the test, is what remains unproven. The record covers the working
     tree at the moment of the run, exactly like item 14: if you apply the proposed patch afterwards,
     the evidence predates it and does not cover the applied tree.
+
+## Truthful per-turn receipts: limits (2026-12-24)
+
+- **`docode receipts [mission] [--last] [--format md|json]` reads persisted local records only.** It
+  reports the mission objective, files from the stored patch/journal, `test_log` evidence commands
+  with exit code / timed-out when recorded, tool failures from the audit tail, the verification
+  verdict (`VERIFIED` / `NOT_TESTED` / `FAILED`) and evidence tier, and provider-reported usage only.
+  Missing facts print `not recorded` instead of being inferred. `approval` in each command record is
+  `not recorded` today because `test_log` evidence does not persist it.
+- **Receipts are not a safety certification and do not cover shell side effects.** A receipt is
+  labelled `local_record_only` and `not_safety_certification`; `docode undo` restores patch
+  checkpoints only, and anything a shell command changed is not covered by undo.
 
 ## The one sentence this build can defend
 
