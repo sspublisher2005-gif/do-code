@@ -20,6 +20,16 @@ const TEST_FILE_MARKERS: [&str; 3] = ["_test.", ".test.", ".spec."];
 /// Upper bound on an unlock reason, in bytes, before it is written to the audit log.
 pub const MAX_REASON_BYTES: usize = 500;
 
+/// The human-declared verification config is the trust anchor for agent-run
+/// test evidence; the agent must never edit it during a run.
+pub fn is_verification_config(relative: &str) -> bool {
+    relative
+        .replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.to_lowercase() == "docode.config.toml")
+}
+
 /// True when a workspace-relative path names a test or lives under a test dir.
 /// Matching is on the lowercased, '/'-separated form, so Windows case and
 /// separators do not bypass it.
@@ -67,6 +77,11 @@ pub fn checked_reason(flag: Option<&str>) -> Result<Option<String>> {
 pub fn require_mutable(root: &Path, target: &Path, reason: Option<&str>) -> Result<()> {
     let root = canonical_or_self(root);
     let relative = workspace_relative(&root, target);
+    if is_verification_config(&relative) {
+        return Err(DocodeError::Safety(format!(
+            "'{relative}' is the human-declared verification config (docode.config.toml). The agent cannot edit verification rules during a run; change it yourself, then re-run."
+        )));
+    }
     if !is_test_path(&relative) {
         return Ok(());
     }
@@ -179,6 +194,26 @@ mod tests {
         );
         assert!(checked_reason(Some("   ")).is_err());
         assert!(checked_reason(Some(&"x".repeat(MAX_REASON_BYTES + 1))).is_err());
+    }
+
+    #[test]
+    fn verification_config_cannot_be_edited_by_the_agent() {
+        let root = tempdir().unwrap();
+        let root = fs::canonicalize(root.path()).unwrap();
+        let config = root.join("docode.config.toml");
+        let original = "[tests]\ncommand = [\"cargo\", \"test\"]\n";
+        fs::write(&config, original).unwrap();
+        for reason in [None, Some("the test command is wrong")] {
+            let refused = require_mutable(&root, &config, reason).unwrap_err();
+            assert!(
+                refused.to_string().contains("verification config"),
+                "{refused}"
+            );
+        }
+        assert!(is_verification_config("DOCode.Config.TOML"));
+        assert!(is_verification_config(".\\docode.config.toml"));
+        assert!(!is_verification_config("src/docode.config.toml.bak"));
+        assert_eq!(fs::read_to_string(&config).unwrap(), original);
     }
 
     #[test]

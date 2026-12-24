@@ -1545,9 +1545,33 @@ pub struct VerificationReport {
     pub sandbox_qualified_passing: usize,
     pub local_unsandboxed_passing: usize,
     pub required_test_step_satisfied: bool,
+    pub test_files_changed_by_agent: Vec<String>,
     pub review_passed: bool,
     pub security_passed: bool,
     pub completion_allowed: bool,
+}
+
+/// Test files this mission's patch or tool writes touched. A test changed by
+/// the agent is not an independent verifier, so the report names it.
+fn changed_test_files(root: &Path, mission_id: &str) -> Vec<String> {
+    let mut files = BTreeSet::new();
+    if let Ok(patch) = patches::load_patch(root, mission_id) {
+        for file in patch.files {
+            if crate::testlock::is_test_path(&file.path) {
+                files.insert(file.path);
+            }
+        }
+    }
+    if let Ok(journal) = crate::workspace::MutationJournal::for_mission(root, mission_id)
+        && let Ok(mutations) = journal.read_all()
+    {
+        for mutation in mutations {
+            if crate::testlock::is_test_path(&mutation.path) {
+                files.insert(mutation.path);
+            }
+        }
+    }
+    files.into_iter().collect()
 }
 
 pub(crate) fn verification_report(root: &Path, mission_id: &str) -> Result<VerificationReport> {
@@ -1556,6 +1580,7 @@ pub(crate) fn verification_report(root: &Path, mission_id: &str) -> Result<Verif
     let evidence = evidence::list(root, mission_id)?;
     // The tier is what the retained records say, not what this build hopes.
     let tier = strongest_tier(&evidence);
+    let test_files_changed_by_agent = changed_test_files(root, mission_id);
     let trusted_test_evidence = evidence
         .iter()
         .filter(|e| e.kind == "test_log" && e.verified && e.tier().is_trusted())
@@ -1611,6 +1636,7 @@ pub(crate) fn verification_report(root: &Path, mission_id: &str) -> Result<Verif
         sandbox_qualified_passing: trusted_test_evidence,
         local_unsandboxed_passing: local_passing_test_evidence,
         required_test_step_satisfied: required_steps_passed,
+        test_files_changed_by_agent,
         review_passed,
         security_passed,
         completion_allowed: allowed,
@@ -1620,7 +1646,7 @@ pub(crate) fn verification_report(root: &Path, mission_id: &str) -> Result<Verif
 pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
     let report = verification_report(root, mission_id)?;
     Ok(format!(
-        "Do Code verification report\nMission: {}\nCurrent status: {}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code records a test run only when it exited 0: `docode record-test` (you type the command; it is unsandboxed), or the agent running exactly the `[tests].command` declared in docode.config.toml inside the containment driver. Both are stamped LOCAL_UNSANDBOXED until a qualification record exists. Model test plans and reviews are not execution evidence.",
+        "Do Code verification report\nMission: {}\nCurrent status: {}\nStrongest evidence tier: {} ({})\nEvidence records: {}\nPassing test evidence: {} (sandbox-qualified: {}, local unsandboxed: {})\nTest files changed during this mission (agent changes are not independent verification): {}\nRequired test step satisfied: {}\nAdvisory review/security (model opinions, not gate inputs): review={} security={}\nCompletion allowed: {}\n\nDo Code records a test run only when it exited 0: `docode record-test` (you type the command; it is unsandboxed), or the agent running exactly the `[tests].command` declared in docode.config.toml inside the containment driver. Both are stamped LOCAL_UNSANDBOXED until a qualification record exists. Model test plans and reviews are not execution evidence.",
         report.mission_id,
         report.status,
         report.evidence_tier,
@@ -1629,6 +1655,11 @@ pub fn verify(root: &Path, mission_id: &str) -> Result<String> {
         report.passing_test_evidence,
         report.sandbox_qualified_passing,
         report.local_unsandboxed_passing,
+        if report.test_files_changed_by_agent.is_empty() {
+            "none recorded".to_owned()
+        } else {
+            report.test_files_changed_by_agent.join(", ")
+        },
         report.required_test_step_satisfied,
         report.review_passed,
         report.security_passed,
@@ -2183,6 +2214,44 @@ mod tests {
             verified: false,
             redacted: false,
         }
+    }
+
+    #[test]
+    fn changed_test_files_are_reported_as_not_independent_verification() {
+        let root = tempfile::tempdir().unwrap();
+        let store = MissionStore::open(root.path()).unwrap();
+        let mission = store.create("add a regression test").unwrap();
+        assert!(changed_test_files(root.path(), &mission.id).is_empty());
+        std::fs::create_dir_all(root.path().join("tests")).unwrap();
+        patches::create_proposal(
+            root.path(),
+            &mission.id,
+            "add regression test",
+            vec![patches::PatchOpInput::create(
+                "tests/regression.rs",
+                "#[test]\nfn ok() {}\n",
+                "regression",
+            )],
+        )
+        .unwrap();
+        assert_eq!(
+            changed_test_files(root.path(), &mission.id),
+            vec!["tests/regression.rs".to_owned()]
+        );
+        // The verification config is not a patch target the agent can use.
+        let refused = patches::create_proposal(
+            root.path(),
+            &mission.id,
+            "weaken the verifier",
+            vec![patches::PatchOpInput::edit(
+                "docode.config.toml",
+                "[tests]\ncommand = [\"cmd\", \"/c\", \"exit 0\"]\n",
+                "make tests pass",
+            )],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(refused.contains("verification config"), "{refused}");
     }
 
     #[test]

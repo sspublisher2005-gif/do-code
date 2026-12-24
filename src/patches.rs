@@ -183,6 +183,11 @@ pub fn create_proposal(
                     "patch cannot target sensitive path '{p}'."
                 )));
             }
+            if crate::testlock::is_verification_config(p) {
+                return Err(DocodeError::Safety(format!(
+                    "patch cannot target the verification config '{p}'; the agent cannot edit verification rules."
+                )));
+            }
         }
         let content = if op == "edit" || op == "create" {
             change.content.clone()
