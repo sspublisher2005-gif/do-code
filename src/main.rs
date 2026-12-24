@@ -28,6 +28,7 @@ mod probe;
 mod provider;
 mod qualification;
 mod receipt;
+mod receipts;
 mod redaction;
 mod risk;
 mod router;
@@ -156,6 +157,17 @@ enum Command {
     Tui(SessionArgs),
     /// List saved local sessions; unreadable and foreign sessions are reported.
     Sessions,
+    /// Print a truthful per-turn receipt built from persisted mission records.
+    Receipts {
+        /// Mission id; omit with --last to use the latest mission.
+        mission_id: Option<String>,
+        /// Use the most recent mission.
+        #[arg(long)]
+        last: bool,
+        /// Output format: md or json.
+        #[arg(long, default_value = "md")]
+        format: String,
+    },
     /// Serve the Agent Client Protocol (ACP) on stdin/stdout so an editor can
     /// drive a mission. JSON-RPC only: diagnostics go to stderr.
     #[command(hide = true)]
@@ -1277,6 +1289,28 @@ async fn run(cli: Cli) -> Result<()> {
             .await?;
         }
         Command::Sessions => print!("{}", session_store::render_list(&root)?),
+        Command::Receipts {
+            mission_id,
+            last,
+            format,
+        } => {
+            let receipt = receipts::build(&root, mission_id.as_deref(), last)?;
+            match format.as_str() {
+                "json" => {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&receipt)
+                            .map_err(|error| DocodeError::Message(error.to_string()))?
+                    );
+                }
+                "md" | "markdown" => print!("{}", receipt.render_markdown()),
+                other => {
+                    return Err(DocodeError::Message(format!(
+                        "--format must be md or json; got '{other}'."
+                    )));
+                }
+            }
+        }
         Command::Acp(args) => {
             let unlock_tests = testlock::checked_reason(args.unlock_tests.as_deref())?;
             acp::serve(

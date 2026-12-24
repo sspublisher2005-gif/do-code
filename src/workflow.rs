@@ -1550,7 +1550,7 @@ pub struct VerificationReport {
     pub completion_allowed: bool,
 }
 
-fn verification_report(root: &Path, mission_id: &str) -> Result<VerificationReport> {
+pub(crate) fn verification_report(root: &Path, mission_id: &str) -> Result<VerificationReport> {
     let store = MissionStore::open(root)?;
     let mission = store.get(mission_id)?;
     let evidence = evidence::list(root, mission_id)?;

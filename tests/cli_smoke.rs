@@ -643,6 +643,30 @@ fn mission_lifecycle_run_apply_verify_undo_round_trips_file_content() {
     assert_eq!(parsed["passing_test_evidence"], 0);
     assert_eq!(parsed["required_test_step_satisfied"], false);
     assert!(parsed["evidence_tier"].is_string());
+    let receipt = docode()
+        .args([
+            "--root",
+            root_str,
+            "receipts",
+            &mission_id,
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(receipt.status.success());
+    let receipt_json: serde_json::Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert_eq!(receipt_json["mission_id"], mission_id);
+    assert_eq!(receipt_json["verdict"], "NOT_TESTED");
+    assert_eq!(receipt_json["commands_recorded"], false);
+    assert_eq!(receipt_json["claims"][0], "local_record_only");
+    assert!(
+        receipt_json["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note
+                .as_str()
+                .is_some_and(|text| text.contains("Shell-command side effects"))))
+    );
     assert!(
         verify_out.contains("Strongest evidence tier: "),
         "verify must print the evidence tier: {verify_out}"
