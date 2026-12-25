@@ -1973,8 +1973,28 @@ pub(crate) fn build_patch_changes(
                         .cloned()
                         .collect();
                     if !dropped.is_empty() {
+                        // Give the repair turn the exact existing definition so
+                        // the model can copy it into an `old`/`new` substring
+                        // edit instead of repeating the same lossy rewrite.
+                        let preview = dropped.first().and_then(|symbol| {
+                            let (start, end) = crate::outline::symbol_span(old_text, &ext, symbol)?;
+                            let mut text = old_text
+                                .lines()
+                                .skip(start.saturating_sub(1))
+                                .take(end.saturating_sub(start) + 1)
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            if let Some((cut, _)) = text.char_indices().nth(400) {
+                                text.truncate(cut);
+                                text.push_str("\n...");
+                            }
+                            Some(text)
+                        });
+                        let hint = preview
+                            .map(|text| format!("\nExisting definition:\n---\n{text}\n---"))
+                            .unwrap_or_default();
                         return Err(DocodeError::Safety(format!(
-                            "whole-file replacement for '{}' drops declared symbol(s): {}. Send a substring edit ('old'+'new') instead, or keep them unchanged.",
+                            "whole-file replacement for '{}' drops declared symbol(s): {}. Send a substring edit ('old'+'new') instead, or keep them unchanged.{hint}",
                             item.path,
                             dropped.join(", ")
                         )));
@@ -2170,6 +2190,8 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("run_length"), "{error}");
+        assert!(error.contains("Existing definition"), "{error}");
+        assert!(error.contains("raise NotImplementedError"), "{error}");
 
         // A whole-file rewrite that keeps the symbol is still allowed.
         let rewrite = parse_patch_json(

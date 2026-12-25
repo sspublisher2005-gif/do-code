@@ -948,27 +948,37 @@ async fn generate_text_with_key_mode(
     // 429 surfaces as RATE_LIMITED so the workflow can pause the mission
     // with all state preserved instead of failing it (no work is lost).
     const MAX_PROVIDER_RETRIES: u32 = 3;
+    // Free/compatible endpoints commonly throttle per minute. A 429 gets more
+    // patient retries than a 5xx blip so a transient rate limit does not fail a
+    // mission (and a Retry-After header is honored up to 60 s).
+    const MAX_RATE_LIMIT_RETRIES: u32 = 6;
     let prepared = request.json(&body);
     let mut response = None;
-    for attempt in 0..=MAX_PROVIDER_RETRIES {
+    for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
         let attempt_request = prepared.try_clone().ok_or_else(|| {
             DocodeError::Provider("could not prepare the provider request.".into())
         })?;
         match attempt_request.send().await {
             Ok(sent) => {
                 let status = sent.status().as_u16();
-                if is_retryable_status(status) && attempt < MAX_PROVIDER_RETRIES {
+                let retry_limit = if status == 429 {
+                    MAX_RATE_LIMIT_RETRIES
+                } else {
+                    MAX_PROVIDER_RETRIES
+                };
+                if is_retryable_status(status) && attempt < retry_limit {
                     let retry_after_ms = sent
                         .headers()
                         .get("retry-after")
                         .and_then(|v| v.to_str().ok())
                         .and_then(|v| v.trim().parse::<u64>().ok())
                         .map(|secs| secs.saturating_mul(1_000));
-                    tokio::time::sleep(Duration::from_millis(jittered_delay_ms(backoff_delay_ms(
-                        attempt,
-                        retry_after_ms,
-                    ))))
-                    .await;
+                    let delay = if status == 429 {
+                        rate_limit_delay_ms(attempt, retry_after_ms)
+                    } else {
+                        backoff_delay_ms(attempt, retry_after_ms)
+                    };
+                    tokio::time::sleep(Duration::from_millis(jittered_delay_ms(delay))).await;
                     continue;
                 }
                 response = Some(sent);
@@ -1374,6 +1384,21 @@ fn backoff_delay_ms(attempt: u32, retry_after_ms: Option<u64>) -> u64 {
     }
 }
 
+/// Rate-limit retry delay (HTTP 429): honor a numeric Retry-After up to 60 s;
+/// otherwise 1 s, 2 s, 4 s ... capped at 30 s. More patient than the 5xx
+/// backoff because free endpoints commonly throttle per minute.
+fn rate_limit_delay_ms(attempt: u32, retry_after_ms: Option<u64>) -> u64 {
+    const RETRY_AFTER_CAP_MS: u64 = 60_000;
+    const BACKOFF_CAP_MS: u64 = 30_000;
+    let backoff = 1_000_u64
+        .saturating_mul(1_u64 << attempt.min(6))
+        .min(BACKOFF_CAP_MS);
+    match retry_after_ms {
+        Some(delay) => delay.min(RETRY_AFTER_CAP_MS),
+        None => backoff,
+    }
+}
+
 /// Add 0..25% positive jitter so parallel clients on a free endpoint do not
 /// retry in lockstep. Derived from the clock without a rand dependency; a zero
 /// base (explicit Retry-After: 0) stays zero.
@@ -1697,6 +1722,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rate_limit_backoff_is_more_patient_and_honors_retry_after() {
+        assert_eq!(rate_limit_delay_ms(0, None), 1_000);
+        assert_eq!(rate_limit_delay_ms(1, None), 2_000);
+        assert_eq!(rate_limit_delay_ms(10, None), 30_000);
+        assert_eq!(rate_limit_delay_ms(0, Some(10_000)), 10_000);
+        assert_eq!(rate_limit_delay_ms(0, Some(300_000)), 60_000);
+        assert_eq!(rate_limit_delay_ms(0, Some(0)), 0);
+    }
+
     #[tokio::test]
     async fn rate_limit_is_retried_with_backoff_then_succeeds() {
         let body = r#"{"choices":[{"message":{"content":"RETRY_OK"}}],"usage":{"prompt_tokens":1,"completion_tokens":2}}"#;
@@ -1727,30 +1762,13 @@ mod tests {
 
     #[tokio::test]
     async fn sustained_rate_limit_reports_rate_limited_without_body_leak() {
-        let base_url = local_server_sequence(vec![
-            http_response(
-                "429 Too Many Requests",
-                "secret-queue-details",
-                "Retry-After: 0\r\n",
-            ),
-            http_response(
-                "429 Too Many Requests",
-                "secret-queue-details",
-                "Retry-After: 0\r\n",
-            ),
-            http_response(
-                "429 Too Many Requests",
-                "secret-queue-details",
-                "Retry-After: 0\r\n",
-            ),
-            // One per retry: MAX_PROVIDER_RETRIES = 3 means four attempts.
-            http_response(
-                "429 Too Many Requests",
-                "secret-queue-details",
-                "Retry-After: 0\r\n",
-            ),
-        ])
-        .await;
+        let limited = http_response(
+            "429 Too Many Requests",
+            "secret-queue-details",
+            "Retry-After: 0\r\n",
+        );
+        // One per attempt: MAX_RATE_LIMIT_RETRIES = 6 means seven attempts.
+        let base_url = local_server_sequence(vec![limited; 7]).await;
         let mut config = local_config(base_url);
         config.model.provider = "openai-compatible".into();
         config.model.model = "fixture".into();
