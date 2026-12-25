@@ -1224,6 +1224,9 @@ mod tests {
 
     #[test]
     fn process_run_needs_a_qualified_driver_or_an_explicit_opt_in() {
+        // Other tests flip the process-global exec flags; serialize with them
+        // so the two calls below observe the same state under parallel test runs.
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(tool_policy_with("process.run", false), ToolPolicy::Deny);
         assert_eq!(tool_policy_with("process.run", true), ToolPolicy::Execute);
         // The live gate must follow the process-wide state, never a wish.

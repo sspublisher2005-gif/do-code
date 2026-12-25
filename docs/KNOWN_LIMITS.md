@@ -1,4 +1,18 @@
-# Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-25)
+# Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-26)
+
+> **2026-12-26 update:** GitHub Actions run `51824992591` on commit `908c355` passed the Windows
+> sandbox matrix on both `windows-2022` and `windows-2025`: each job produced a `QUALIFIED`
+> `disposable-vm` record with **20/20 cases passed**, packaged the CI-built binary with the record
+> next to it, and uploaded the `docode-qualified-908c355…-windows-2022/2025` artifacts. Both were
+> downloaded and checked: the packaged `docode.exe` SHA-256 matches its record (`28c6d8a5…` for
+> 2022, `5ba0dcfb…` for 2025). That record qualifies **that CI-built binary at that commit**; any
+> later commit needs its own workflow run, and a local debug build remains unqualified unless a
+> record matching its exact hash sits next to it. The same push's Rust cross-platform CI run
+> (`51824992602`) exposed two test/CI issues (parallel test race on process-global exec flags; the
+> non-Windows `sandbox status` text did not say `NOT qualified`), both fixed in the next local
+> commit. Still open: a trusted signed binary (no code-signing certificate) and Linux/macOS
+> qualification. The 10-task real-model rerun passed 10/10 (`evals/README.md`), n=1 free model on
+> tiny fixtures — not a claim of being best.
 
 > **2026-12-25 update:** `process.run` now applies an invocation-level
 > `(command, argv, cwd)` policy before spawn: the declared test command is allowed,
@@ -51,28 +65,27 @@ Each line is checkable.
 
 ## What cannot work yet
 
-1. **The agent cannot run your tests on a build you compiled.** `process.run` requires
-   `docode-qualification.json` next to the binary, bound to that exact SHA-256. No such record exists
-   for any binary you build, so without `--allow-untested-sandbox` (item 21) the model cannot execute
-   a command itself.
+1. **The agent cannot run your tests on a build you compiled and did not qualify.**
+   `process.run` requires `docode-qualification.json` next to the binary, bound to that exact
+   SHA-256. A local build has no such record (the CI-qualified artifact exists only for CI commit
+   `908c355`, 20/20 on both runners; download its `docode-qualified-*` zip and keep
+   `docode.exe` and the record together to use it), so without `--allow-untested-sandbox`
+   (item 21) the model cannot execute a command on an unqualified local build.
    You can run them: `docode record-test <mission> -- <command>` executes the command you type and
    stores the result stamped `LOCAL_UNSANDBOXED`. That is execution evidence, not isolation evidence:
    the command ran on your machine with your permissions, and the report says so. Only exit code 0
    opens the completion gate. It records what you ran, not whether that command actually exercises
    your change: typing a command that passes without touching the change is a human error the tool
    cannot detect.
-2. **No sandbox qualification on any platform shipped.** The Windows driver (AppContainer + Job
-   Object) launches processes and passes its self-test, but the 20-case adversarial matrix has not
-   passed end-to-end on a disposable runner. First CI run, 2026-12-01, on both `windows-2022` and
-   `windows-2025`: 18/20 (`FS-01..05`, `NET-01/02`, `ENV-01`, `PROC-01/02`, `RES-01`, `CMD-01`,
-   `LOG-01`, `LIFE-01`, `WIN-01`, `WIN-03`, `PROOF-01`, `PKG-01`). Neither failure was a containment
-   breach: `EXEC-01` still expected the pre-2026-11-25 self-test behaviour, and `WIN-02` demanded a
-   non-elevated token while GitHub-hosted runners are Administrator, so a correct AppContainer child
-   inherits `TokenIsElevated=1`. Both cases were corrected in the same pass. The sandbox still holds
-   Low integrity and the container SID; `WIN-02` now asserts the child is never *more* elevated than
-   the launcher that started it. A green run is unproven. Linux and macOS strict-mode wrappers
-   exist (`bwrap`; `sandbox-exec`, which denies network only), but they are unqualified and
-   untested in this build - a wrapper exists, no sandboxing claim.
+2. **Windows qualification exists for CI-built commit `908c355`; Linux/macOS remain unqualified.**
+   Workflow run `51824992591` ran the 20-case AppContainer + Job Object matrix on disposable
+   `windows-2022` and `windows-2025` GitHub runners: both produced `status=QUALIFIED`,
+   `runner_kind=disposable-vm`, 20/20 passed, and a packaged zip + record bound to the packaged
+   `docode.exe` (`28c6d8a5…` and `5ba0dcfb…`). Older 2026-12-01 runs were 18/20 (`EXEC-01`,
+   `WIN-02` test expectations were corrected). Any commit after `908c355` needs a fresh workflow
+   run for its own binary; local `cargo build` binaries remain unqualified. Linux and macOS
+   strict-mode wrappers exist (`bwrap`; `sandbox-exec`, which denies network only) but are
+   NOT qualified and untested in this build — a wrapper exists, no sandboxing claim.
 3. **Proposal quality is measured on 34 fixtures (30 single-file, 4 two-file), one free model, n=1 per
    run.** Latest run: 33/34, 52 model requests, 8.0 minutes
    (`evals/results-2026-12-01-integrity.json`). The second 33/34 on the same binary lost a different
