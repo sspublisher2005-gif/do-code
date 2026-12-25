@@ -1273,6 +1273,36 @@ mod tests {
     }
 
     #[test]
+    fn tool_output_is_redacted_before_it_reaches_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = "sk-test-secret-1234567890abcdef";
+        std::fs::write(
+            dir.path().join("notes.txt"),
+            format!("OPENAI_API_KEY={secret}\nvisible line\n"),
+        )
+        .unwrap();
+        let args = serde_json::json!({"path": "notes.txt"});
+        let normalized = validate_tool_call("workspace.read", &args).unwrap();
+        let result = execute(dir.path(), "workspace.read", &normalized, 4096, false);
+        assert!(result.ok, "{}", result.output);
+        assert!(
+            !result.output.contains(secret),
+            "secret leaked to the model: {}",
+            result.output
+        );
+        assert!(result.output.contains("[REDACTED"), "{}", result.output);
+        let args = serde_json::json!({"query": "sk-test"});
+        let normalized = validate_tool_call("workspace.search", &args).unwrap();
+        let result = execute(dir.path(), "workspace.search", &normalized, 4096, false);
+        assert!(result.ok, "{}", result.output);
+        assert!(
+            !result.output.contains(secret),
+            "search leaked the secret: {}",
+            result.output
+        );
+    }
+
+    #[test]
     fn out_of_range_numbers_are_rejected() {
         let args = serde_json::json!({"path": ".", "max_files": 0});
         assert!(validate_tool_call("workspace.list", &args).is_err());

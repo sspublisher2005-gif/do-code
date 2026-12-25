@@ -1675,6 +1675,18 @@ async fn agent_run(
                                                 .and_then(|v| v.as_str())
                                                 .unwrap_or("")
                                                 .to_owned();
+                                            let mut trusted_metadata = BTreeMap::new();
+                                            if let Some(patch_hash) =
+                                                crate::patches::stored_patch_sha256(
+                                                    &root,
+                                                    &mission_id,
+                                                )
+                                            {
+                                                trusted_metadata.insert(
+                                                    "patchHash".to_owned(),
+                                                    serde_json::json!(patch_hash),
+                                                );
+                                            }
                                             if let Ok(manifest) = evidence::put(
                                                 &root,
                                                 &mission_id,
@@ -1682,7 +1694,7 @@ async fn agent_run(
                                                 "docode-sandbox",
                                                 receipt_str.trim().as_bytes(),
                                                 "application/json",
-                                                BTreeMap::new(),
+                                                trusted_metadata,
                                             ) {
                                                 let _ = evidence::mark_verified(
                                                     &root,
@@ -1694,7 +1706,7 @@ async fn agent_run(
                                             }
                                         }
                                         RunEvidence::Local => {
-                                            let metadata = BTreeMap::from([
+                                            let mut metadata = BTreeMap::from([
                                                 (
                                                     "command".to_owned(),
                                                     serde_json::json!(declared_test.join(" ")),
@@ -1714,6 +1726,17 @@ async fn agent_run(
                                                     serde_json::json!(result.duration_ms),
                                                 ),
                                             ]);
+                                            if let Some(patch_hash) =
+                                                crate::patches::stored_patch_sha256(
+                                                    &root,
+                                                    &mission_id,
+                                                )
+                                            {
+                                                metadata.insert(
+                                                    "patchHash".to_owned(),
+                                                    serde_json::json!(patch_hash),
+                                                );
+                                            }
                                             // The log is the command's output;
                                             // the receipt stays in the audit log.
                                             let log = result

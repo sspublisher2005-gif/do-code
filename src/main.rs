@@ -61,7 +61,9 @@ struct Cli {
     #[arg(long, global = true, default_value = ".")]
     root: PathBuf,
     /// Print one machine-readable JSON object instead of human text.
-    /// Supported by `agent` and `apply`.
+    /// Supported by init, doctor, files, index, context, agents, outline, audit,
+    /// config show, mission, evidence, tasks, contract, approvals, risk, receipts
+    /// (--format json), agent, apply, verify, complete, record-test, undo, resume.
     #[arg(long, global = true)]
     json: bool,
     /// Refuse every remote endpoint for this run, whatever the config says.
@@ -1052,6 +1054,15 @@ async fn run(cli: Cli) -> Result<()> {
             details.insert("networkUsed".into(), json!(false));
             details.insert("projectId".into(), json!(project_id));
             audit::append(&root, "workspace.init", "succeeded", details)?;
+            if json {
+                print_json(json!({
+                    "config_created": config_created,
+                    "project_memory_created": memory_created,
+                    "network_used": false,
+                    "project_id": project_id,
+                }))?;
+                return Ok(());
+            }
             println!("Do Code workspace initialized.");
             println!(
                 "Config: {}",
@@ -1075,7 +1086,7 @@ async fn run(cli: Cli) -> Result<()> {
                 "Security boundary: shell/test execution is off by default; `agent --allow-untested-sandbox` opens it per run inside the containment driver."
             );
         }
-        Command::Doctor => doctor(&root)?,
+        Command::Doctor => doctor(&root, json)?,
         Command::Config {
             command: ConfigCommand::Show,
         } => {
@@ -1095,7 +1106,7 @@ async fn run(cli: Cli) -> Result<()> {
                 BTreeMap::from([(String::from("configExists"), json!(loaded.exists))]),
             )?;
         }
-        Command::Files { command } => files_command(&root, command)?,
+        Command::Files { command } => files_command(&root, command, json)?,
         Command::Audit { count } => {
             let events = audit::tail(&root, count)?;
             let mut output =
@@ -1114,17 +1125,27 @@ async fn run(cli: Cli) -> Result<()> {
         } => {
             let index = context::build_index(&root, max_files, max_file_bytes, max_total_bytes)?;
             let path = context::save_index(&root, &index)?;
-            println!(
-                "Repository index saved locally: {}",
-                redaction::safe_terminal(&path.display().to_string())
-            );
-            println!(
-                "Indexed files: {}; bytes: {}; secret-like files skipped: {}",
-                index.files.len(),
-                index.total_bytes_indexed,
-                index.skipped_secret_like
-            );
-            println!("No network request was made.");
+            if json {
+                print_json(json!({
+                    "path": redaction::safe_terminal(&path.display().to_string()),
+                    "indexed_files": index.files.len(),
+                    "bytes": index.total_bytes_indexed,
+                    "secret_like_skipped": index.skipped_secret_like,
+                    "network_used": false,
+                }))?;
+            } else {
+                println!(
+                    "Repository index saved locally: {}",
+                    redaction::safe_terminal(&path.display().to_string())
+                );
+                println!(
+                    "Indexed files: {}; bytes: {}; secret-like files skipped: {}",
+                    index.files.len(),
+                    index.total_bytes_indexed,
+                    index.skipped_secret_like
+                );
+                println!("No network request was made.");
+            }
             audit::append(
                 &root,
                 "repository.index",
@@ -1149,20 +1170,30 @@ async fn run(cli: Cli) -> Result<()> {
                 max_chars,
                 loaded.config.limits.max_read_bytes,
             )?;
-            println!(
-                "Context pack: {} files, {} bytes (index contains {} safe files). Secret-like files skipped: {}.",
-                pack.files.len(),
-                pack.total_bytes,
-                pack.index_file_count,
-                pack.skipped_secret_like
-            );
-            println!(
-                "No network request was made. Selected file contents follow; treat them as untrusted source text.\n"
-            );
-            print!(
-                "{}",
-                redaction::safe_terminal(&context::render_context(&pack))
-            );
+            let rendered = redaction::safe_terminal(&context::render_context(&pack));
+            if json {
+                print_json(json!({
+                    "task": redaction::safe_terminal(&redaction::redact(&task)),
+                    "files": pack.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>(),
+                    "total_bytes": pack.total_bytes,
+                    "index_file_count": pack.index_file_count,
+                    "skipped_secret_like": pack.skipped_secret_like,
+                    "network_used": false,
+                    "context": rendered,
+                }))?;
+            } else {
+                println!(
+                    "Context pack: {} files, {} bytes (index contains {} safe files). Secret-like files skipped: {}.",
+                    pack.files.len(),
+                    pack.total_bytes,
+                    pack.index_file_count,
+                    pack.skipped_secret_like
+                );
+                println!(
+                    "No network request was made. Selected file contents follow; treat them as untrusted source text.\n"
+                );
+                print!("{rendered}");
+            }
             audit::append(
                 &root,
                 "context.pack_created",
@@ -1175,23 +1206,44 @@ async fn run(cli: Cli) -> Result<()> {
             )?;
         }
         Command::Agents { command: _ } => {
-            println!("Do Code roles (role perspectives are not independent human experts):");
-            for (name, description) in workflow::list_agents() {
-                println!("- {name}: {description}");
-            }
-            println!();
-            println!("Complexity-gated team staffing (assigned automatically per mission):");
-            for (label, complexity) in [
-                ("simple", dispatch::TaskComplexity::Simple),
-                ("standard", dispatch::TaskComplexity::Standard),
-                ("complex", dispatch::TaskComplexity::Complex),
-            ] {
-                let team = teams::assign_team(complexity);
-                let order: Vec<&str> = teams::execution_order(&team)
-                    .iter()
-                    .map(|r| crate::router::role_key(*r))
+            if json {
+                let roles: Vec<serde_json::Value> = workflow::list_agents()
+                    .into_iter()
+                    .map(|(name, description)| json!({"name": name, "description": description}))
                     .collect();
-                println!("- {label}: {}", order.join(" -> "));
+                let mut team_map = serde_json::Map::new();
+                for (label, complexity) in [
+                    ("simple", dispatch::TaskComplexity::Simple),
+                    ("standard", dispatch::TaskComplexity::Standard),
+                    ("complex", dispatch::TaskComplexity::Complex),
+                ] {
+                    let team = teams::assign_team(complexity);
+                    let order: Vec<&str> = teams::execution_order(&team)
+                        .iter()
+                        .map(|r| crate::router::role_key(*r))
+                        .collect();
+                    team_map.insert(label.into(), json!(order));
+                }
+                print_json(json!({"roles": roles, "teams": team_map}))?;
+            } else {
+                println!("Do Code roles (role perspectives are not independent human experts):");
+                for (name, description) in workflow::list_agents() {
+                    println!("- {name}: {description}");
+                }
+                println!();
+                println!("Complexity-gated team staffing (assigned automatically per mission):");
+                for (label, complexity) in [
+                    ("simple", dispatch::TaskComplexity::Simple),
+                    ("standard", dispatch::TaskComplexity::Standard),
+                    ("complex", dispatch::TaskComplexity::Complex),
+                ] {
+                    let team = teams::assign_team(complexity);
+                    let order: Vec<&str> = teams::execution_order(&team)
+                        .iter()
+                        .map(|r| crate::router::role_key(*r))
+                        .collect();
+                    println!("- {label}: {}", order.join(" -> "));
+                }
             }
         }
         Command::Plan(args) => {
@@ -1288,7 +1340,34 @@ async fn run(cli: Cli) -> Result<()> {
             )
             .await?;
         }
-        Command::Sessions => print!("{}", session_store::render_list(&root)?),
+        Command::Sessions => {
+            if json {
+                let items: Vec<serde_json::Value> = session_store::list(&root)?
+                    .into_iter()
+                    .map(|item| match item {
+                        session_store::ListedSession::Readable(record) => json!({
+                            "id": record.id,
+                            "updated_at": record.updated_at,
+                            "messages": record.messages.len(),
+                            "status": "readable",
+                        }),
+                        session_store::ListedSession::Unreadable { name, reason } => json!({
+                            "file": name,
+                            "status": "unreadable",
+                            "reason": reason,
+                        }),
+                        session_store::ListedSession::Foreign { name, id } => json!({
+                            "file": name,
+                            "status": "foreign",
+                            "session_id": id,
+                        }),
+                    })
+                    .collect();
+                print_json(json!({"sessions": items, "count": items.len()}))?;
+            } else {
+                print!("{}", session_store::render_list(&root)?);
+            }
+        }
         Command::Receipts {
             mission_id,
             last,
@@ -1443,7 +1522,7 @@ async fn run(cli: Cli) -> Result<()> {
                 );
             }
         }
-        Command::Mission { command } => mission_command(&root, command)?,
+        Command::Mission { command } => mission_command(&root, command, json)?,
         Command::Apply {
             mission_id,
             approve,
@@ -1622,10 +1701,19 @@ async fn run(cli: Cli) -> Result<()> {
             mission_id,
             timeout,
             command,
-        } => println!(
-            "{}",
-            localtest::record(&root, &mission_id, &command, timeout)?
-        ),
+        } => {
+            let message = localtest::record(&root, &mission_id, &command, timeout)?;
+            if json {
+                print_json(json!({
+                    "mission_id": mission_id,
+                    "command": command.join(" "),
+                    "recorded": true,
+                    "message": message,
+                }))?;
+            } else {
+                println!("{message}");
+            }
+        }
         Command::ReceiptVerify { manifest, binary } => {
             let report = receipt::verify(&manifest, binary.as_deref())?;
             print!("{}", report.render(&manifest));
@@ -1637,12 +1725,21 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Complete { mission_id } => {
-            println!("{}", workflow::complete(&root, &mission_id)?);
-            println!();
-            println!("Compounding: capture what this mission taught for next time.");
-            println!(
-                "  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\""
-            );
+            let message = workflow::complete(&root, &mission_id)?;
+            if json {
+                print_json(json!({
+                    "mission_id": mission_id,
+                    "status": "completed",
+                    "message": message,
+                }))?;
+            } else {
+                println!("{message}");
+                println!();
+                println!("Compounding: capture what this mission taught for next time.");
+                println!(
+                    "  docode lessons propose {mission_id} --title \"...\" --lesson \"...\" --keywords \"topic1,topic2\""
+                );
+            }
         }
         Command::Mcp { command } => match command {
             McpCommand::List => print!("{}", mcp::list(&root)?),
@@ -1717,6 +1814,12 @@ async fn run(cli: Cli) -> Result<()> {
             let entry = recovered.iter().find(|(m, _)| m.id == mission_id);
             match entry {
                 Some((mission, action)) => {
+                    if json {
+                        let value = serde_json::to_value(mission)
+                            .map_err(|e| DocodeError::Message(e.to_string()))?;
+                        print_json(json!({"mission": value, "next_action": action}))?;
+                        return Ok(());
+                    }
                     println!(
                         "Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}",
                         mission.id, mission.status, mission.created_at, mission.updated_at
@@ -1739,6 +1842,12 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 None => {
                     let mission = store.get(&mission_id)?;
+                    if json {
+                        let value = serde_json::to_value(&mission)
+                            .map_err(|e| DocodeError::Message(e.to_string()))?;
+                        print_json(json!({"mission": value}))?;
+                        return Ok(());
+                    }
                     println!(
                         "Mission: {}\nStatus: {:?}\nCreated: {}\nUpdated: {}",
                         mission.id, mission.status, mission.created_at, mission.updated_at
@@ -1772,8 +1881,16 @@ async fn run(cli: Cli) -> Result<()> {
                     ("restoredFiles".into(), json!(paths.len())),
                 ]),
             )?;
-            println!("Restored {} file(s): {}", paths.len(), paths.join(", "));
-            println!("Restore does not prove the restored project builds or passes tests.");
+            if json {
+                print_json(json!({
+                    "mission_id": mission_id,
+                    "checkpoint_id": checkpoint_id,
+                    "restored_files": paths,
+                }))?;
+            } else {
+                println!("Restored {} file(s): {}", paths.len(), paths.join(", "));
+                println!("Restore does not prove the restored project builds or passes tests.");
+            }
         }
         Command::Freeze { command } => match command {
             FreezeCommand::Status => match freeze::status(&root)? {
@@ -1976,12 +2093,16 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Outline { max_lines } => {
             let text = outline::outline(&root, max_lines)?;
-            print!("{text}");
+            if json {
+                print_json(json!({"outline": text}))?;
+            } else {
+                print!("{text}");
+            }
         }
         Command::Memory { command } => memory_command(&root, command)?,
         Command::Pilot(args) => pilot_command(&root, args).await?,
         Command::Decisions { command } => decisions_command(&root, command)?,
-        Command::Evidence { command } => evidence_command(&root, command)?,
+        Command::Evidence { command } => evidence_command(&root, command, json)?,
         Command::Model {
             command: ModelCommand::Test(args),
         } => {
@@ -2000,29 +2121,35 @@ async fn run(cli: Cli) -> Result<()> {
                 .join(&mission_id);
             let bytes = storage::read_bounded_regular(&home.join("tasks.json"), 1024 * 1024)?;
             let board = taskboard::TaskBoard::from_json(&bytes)?;
-            println!("Task board for mission {mission_id}:");
-            for task in &board.tasks {
+            if json {
+                let value = serde_json::to_value(&board)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(json!({"mission_id": mission_id, "board": value}))?;
+            } else {
+                println!("Task board for mission {mission_id}:");
+                for task in &board.tasks {
+                    println!(
+                        "- {} [{}] owner={} locks=[{}] depends_on=[{}]",
+                        task.id,
+                        format!("{:?}", task.status).to_lowercase(),
+                        task.owner,
+                        task.files_locked.join(", "),
+                        task.depends_on.join(", ")
+                    );
+                    for acceptance in &task.acceptance {
+                        println!("    acceptance: {acceptance}");
+                    }
+                }
+                let ready: Vec<String> = board.ready_tasks().iter().map(|t| t.id.clone()).collect();
                 println!(
-                    "- {} [{}] owner={} locks=[{}] depends_on=[{}]",
-                    task.id,
-                    format!("{:?}", task.status).to_lowercase(),
-                    task.owner,
-                    task.files_locked.join(", "),
-                    task.depends_on.join(", ")
+                    "Ready now: {}",
+                    if ready.is_empty() {
+                        "(none)".into()
+                    } else {
+                        ready.join(", ")
+                    }
                 );
-                for acceptance in &task.acceptance {
-                    println!("    acceptance: {acceptance}");
-                }
             }
-            let ready: Vec<String> = board.ready_tasks().iter().map(|t| t.id.clone()).collect();
-            println!(
-                "Ready now: {}",
-                if ready.is_empty() {
-                    "(none)".into()
-                } else {
-                    ready.join(", ")
-                }
-            );
         }
         Command::Contract { mission_id } => {
             let manifests = evidence::list(&root, &mission_id)?;
@@ -2035,45 +2162,60 @@ async fn run(cli: Cli) -> Result<()> {
             let (_, bytes) = evidence::read(&root, &mission_id, &contract_manifest.id)?;
             let contract: crate::contract::MissionContract = serde_json::from_slice(&bytes)
                 .map_err(|e| DocodeError::Message(format!("stored contract is corrupt: {e}")))?;
-            println!("Mission contract: {mission_id}");
-            println!("Goal: {}", redaction::safe_terminal(&contract.goal));
-            println!("Enforced: deterministically derived; patches refused outside these paths");
-            println!("Allowed paths ({}):", contract.allowed_paths.len());
-            for p in &contract.allowed_paths {
-                println!("  - {p}");
+            if json {
+                let value = serde_json::to_value(&contract)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(json!({"mission_id": mission_id, "contract": value}))?;
+            } else {
+                println!("Mission contract: {mission_id}");
+                println!("Goal: {}", redaction::safe_terminal(&contract.goal));
+                println!(
+                    "Enforced: deterministically derived; patches refused outside these paths"
+                );
+                println!("Allowed paths ({}):", contract.allowed_paths.len());
+                for p in &contract.allowed_paths {
+                    println!("  - {p}");
+                }
+                println!("Forbidden paths: {}", contract.forbidden_paths.join(", "));
+                println!("Required tests:");
+                if contract.required_tests.is_empty() {
+                    println!(
+                        "  (none identified — the tester step found no explicit test commands)"
+                    );
+                }
+                for t in &contract.required_tests {
+                    println!("  - {}", redaction::safe_terminal(t));
+                }
+                println!("Rollback: {}", contract.rollback_plan);
             }
-            println!("Forbidden paths: {}", contract.forbidden_paths.join(", "));
-            println!("Required tests:");
-            if contract.required_tests.is_empty() {
-                println!("  (none identified — the tester step found no explicit test commands)");
-            }
-            for t in &contract.required_tests {
-                println!("  - {}", redaction::safe_terminal(t));
-            }
-            println!("Rollback: {}", contract.rollback_plan);
         }
         Command::Lessons { command } => lessons_command(&root, command)?,
-        Command::Approvals { command } => approvals_command(&root, command)?,
+        Command::Approvals { command } => approvals_command(&root, command, json)?,
         Command::Risk { command } => {
             let assessment = risk::score_command(&command);
             let level = format!("{:?}", assessment.risk).to_lowercase();
-            println!("Command: {}", redaction::safe_terminal(&command));
-            println!("Risk: {} (level {})", level, assessment.risk as u8);
-            println!("Reason: {}", assessment.reason);
-            println!(
-                "Policy: {}.",
-                match assessment.risk {
-                    risk::Risk::Safe | risk::Risk::Normal =>
-                        "runs silently; visible in the audit log",
-                    risk::Risk::Reviewable => "asks once, remembers at the scope you choose",
-                    risk::Risk::Risky | risk::Risk::Dangerous => {
-                        "always asks fresh; remembered approvals are ignored"
-                    }
-                    risk::Risk::Critical => {
-                        "never auto-approved; requires explicit user action"
-                    }
+            let policy = match assessment.risk {
+                risk::Risk::Safe | risk::Risk::Normal => "runs silently; visible in the audit log",
+                risk::Risk::Reviewable => "asks once, remembers at the scope you choose",
+                risk::Risk::Risky | risk::Risk::Dangerous => {
+                    "always asks fresh; remembered approvals are ignored"
                 }
-            );
+                risk::Risk::Critical => "never auto-approved; requires explicit user action",
+            };
+            if json {
+                print_json(json!({
+                    "command": redaction::safe_terminal(&command),
+                    "risk": level,
+                    "level": assessment.risk as u8,
+                    "reason": assessment.reason,
+                    "policy": policy,
+                }))?;
+            } else {
+                println!("Command: {}", redaction::safe_terminal(&command));
+                println!("Risk: {} (level {})", level, assessment.risk as u8);
+                println!("Reason: {}", assessment.reason);
+                println!("Policy: {policy}.");
+            }
             audit::append(
                 &root,
                 "risk.check",
@@ -2088,9 +2230,42 @@ async fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-fn doctor(root: &Path) -> Result<()> {
+fn print_json(value: serde_json::Value) -> Result<()> {
+    let mut value = value;
+    redaction::redact_json(&mut value);
+    println!(
+        "{}",
+        serde_json::to_string(&value).map_err(|e| DocodeError::Message(e.to_string()))?
+    );
+    Ok(())
+}
+
+fn doctor(root: &Path, json: bool) -> Result<()> {
     let loaded = config::load(root)?;
     let rust_version = option_env!("RUSTC_VERSION").unwrap_or("not embedded");
+    if json {
+        let key_env = loaded.config.model.api_key_env.clone();
+        let key_set = std::env::var(&key_env).is_ok();
+        let missions = mission_store::MissionStore::open(root)?.list()?.len();
+        let freeze_active = freeze::status(root)?
+            .map(|state| state.frozen)
+            .unwrap_or(false);
+        return print_json(json!({
+            "workspace": crate::tui::display_path(root),
+            "config_exists": loaded.exists,
+            "telemetry": "disabled",
+            "provider": loaded.config.model.provider,
+            "model": loaded.config.model.model,
+            "provider_key_env": key_env,
+            "provider_key_set": key_set,
+            "missions": missions,
+            "freeze_active": freeze_active,
+            "sandbox_qualified": crate::sandbox::is_qualified(),
+            "rust_version": rust_version,
+            "min_rust_version": env!("CARGO_PKG_RUST_VERSION"),
+            "cost_policy": "no_usd_cap; provider-reported usage only",
+        }));
+    }
     println!(
         "PASS  Workspace: {}",
         redaction::safe_terminal(&crate::tui::display_path(root))
@@ -2161,7 +2336,7 @@ fn doctor(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
+fn files_command(root: &Path, command: FilesCommand, json: bool) -> Result<()> {
     let loaded = config::load(root)?;
     match command {
         FilesCommand::List { path, no_recursive } => {
@@ -2170,27 +2345,45 @@ fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
             } else {
                 files::list(root, &path, !no_recursive, loaded.config.limits.max_files)?
             };
-            for entry in &entries {
+            if json {
+                let items: Vec<serde_json::Value> = entries
+                    .iter()
+                    .map(|entry| {
+                        json!({
+                            "path": entry.path,
+                            "kind": entry.kind,
+                            "size_bytes": entry.size_bytes,
+                        })
+                    })
+                    .collect();
+                print_json(json!({
+                    "entries": items,
+                    "count": entries.len(),
+                    "max_files": loaded.config.limits.max_files,
+                }))?;
+            } else {
+                for entry in &entries {
+                    println!(
+                        "{} {}{}",
+                        if entry.kind == "directory" {
+                            "DIR "
+                        } else {
+                            "FILE"
+                        },
+                        redaction::safe_terminal(&entry.path),
+                        if entry.kind == "file" {
+                            format!(" ({} bytes)", entry.size_bytes)
+                        } else {
+                            String::new()
+                        }
+                    );
+                }
                 println!(
-                    "{} {}{}",
-                    if entry.kind == "directory" {
-                        "DIR "
-                    } else {
-                        "FILE"
-                    },
-                    redaction::safe_terminal(&entry.path),
-                    if entry.kind == "file" {
-                        format!(" ({} bytes)", entry.size_bytes)
-                    } else {
-                        String::new()
-                    }
+                    "{} entries (max_files={}).",
+                    entries.len(),
+                    loaded.config.limits.max_files
                 );
             }
-            println!(
-                "{} entries (max_files={}).",
-                entries.len(),
-                loaded.config.limits.max_files
-            );
             audit::append(
                 root,
                 "files.list",
@@ -2201,9 +2394,17 @@ fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
         FilesCommand::Read { path } => {
             let content = files::read(root, &path, loaded.config.limits.max_read_bytes)?;
             let display = redaction::safe_terminal(&redaction::redact(&content));
-            print!("{display}");
-            if !display.ends_with('\n') {
-                println!();
+            if json {
+                print_json(json!({
+                    "path": redaction::safe_terminal(&path),
+                    "content": display,
+                    "bytes": content.len(),
+                }))?;
+            } else {
+                print!("{display}");
+                if !display.ends_with('\n') {
+                    println!();
+                }
             }
             audit::append(
                 root,
@@ -2221,15 +2422,29 @@ fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
                 loaded.config.limits.max_files,
                 loaded.config.limits.max_search_matches,
             )?;
-            for item in &matches {
-                println!(
-                    "{}:{}: {}",
-                    redaction::safe_terminal(&item.path),
-                    item.line,
-                    redaction::safe_terminal(&redaction::redact(&item.text))
-                );
+            if json {
+                let items: Vec<serde_json::Value> = matches
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "path": item.path,
+                            "line": item.line,
+                            "text": redaction::safe_terminal(&redaction::redact(&item.text)),
+                        })
+                    })
+                    .collect();
+                print_json(json!({"matches": items, "count": matches.len()}))?;
+            } else {
+                for item in &matches {
+                    println!(
+                        "{}:{}: {}",
+                        redaction::safe_terminal(&item.path),
+                        item.line,
+                        redaction::safe_terminal(&redaction::redact(&item.text))
+                    );
+                }
+                println!("{} literal match(es).", matches.len());
             }
-            println!("{} literal match(es).", matches.len());
             audit::append(
                 root,
                 "files.search",
@@ -2241,20 +2456,35 @@ fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
     Ok(())
 }
 
-fn mission_command(root: &Path, command: MissionCommand) -> Result<()> {
+fn mission_command(root: &Path, command: MissionCommand, json: bool) -> Result<()> {
     let store = mission_store::MissionStore::open(root)?;
     match command {
         MissionCommand::List => {
             let missions = store.list()?;
-            println!("{} mission(s)", missions.len());
-            for mission in missions {
-                println!(
-                    "{}\t{:?}\t{}\t{} evidence",
-                    mission.id,
-                    mission.status,
-                    redaction::safe_terminal(&mission.objective),
-                    mission.evidence_ids.len()
-                );
+            if json {
+                let items: Vec<serde_json::Value> = missions
+                    .iter()
+                    .map(|mission| {
+                        json!({
+                            "id": mission.id,
+                            "status": format!("{:?}", mission.status),
+                            "objective": redaction::safe_terminal(&mission.objective),
+                            "evidence_count": mission.evidence_ids.len(),
+                        })
+                    })
+                    .collect();
+                print_json(json!({"missions": items, "count": missions.len()}))?;
+            } else {
+                println!("{} mission(s)", missions.len());
+                for mission in missions {
+                    println!(
+                        "{}\t{:?}\t{}\t{} evidence",
+                        mission.id,
+                        mission.status,
+                        redaction::safe_terminal(&mission.objective),
+                        mission.evidence_ids.len()
+                    );
+                }
             }
         }
         MissionCommand::Show { id } => {
@@ -2262,6 +2492,10 @@ fn mission_command(root: &Path, command: MissionCommand) -> Result<()> {
             let mut output =
                 serde_json::to_value(mission).map_err(|e| DocodeError::Message(e.to_string()))?;
             redaction::redact_json(&mut output);
+            if json {
+                print_json(json!({"mission": output}))?;
+                return Ok(());
+            }
             println!(
                 "{}",
                 serde_json::to_string_pretty(&output)
@@ -2297,6 +2531,12 @@ fn mission_command(root: &Path, command: MissionCommand) -> Result<()> {
         }
         MissionCommand::Messages { id } => {
             let messages = message_store::list(root, &id)?;
+            if json {
+                let value = serde_json::to_value(&messages)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(json!({"mission_id": id, "messages": value}))?;
+                return Ok(());
+            }
             println!(
                 "{} recorded AgentMessage(s); transcript hash chain passed. These are recorded model messages, not fact verification.",
                 messages.len()
@@ -2546,7 +2786,7 @@ fn decisions_command(root: &Path, command: DecisionHistoryCommand) -> Result<()>
     Ok(())
 }
 
-fn approvals_command(root: &Path, command: Option<ApprovalsCommand>) -> Result<()> {
+fn approvals_command(root: &Path, command: Option<ApprovalsCommand>, json: bool) -> Result<()> {
     let home = storage::ensure_project_home(root)?;
     let path = home.join("approvals.json");
     let load = || -> Result<risk::ApprovalMemory> {
@@ -2560,7 +2800,13 @@ fn approvals_command(root: &Path, command: Option<ApprovalsCommand>) -> Result<(
         ApprovalsCommand::Show => {
             let memory = load()?;
             let summary = risk::summarize(&memory.records);
-            if summary.is_empty() {
+            if json {
+                let records = serde_json::to_value(&memory.records)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                let summary = serde_json::to_value(&summary)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(json!({"records": records, "summary": summary}))?;
+            } else if summary.is_empty() {
                 println!(
                     "No remembered approvals. Risky actions always ask; reviewable actions remember at the scope you chose."
                 );
@@ -2587,9 +2833,13 @@ fn approvals_command(root: &Path, command: Option<ApprovalsCommand>) -> Result<(
                     ("scope".into(), json!("project")),
                 ]),
             )?;
-            println!(
-                "Approved for this project: '{action}' will not ask again. Reviewable actions remember; dangerous ones always ask fresh. Forget it with `docode approvals remove {action}`."
-            );
+            if json {
+                print_json(json!({"action": action, "scope": "project", "remembered": true}))?;
+            } else {
+                println!(
+                    "Approved for this project: '{action}' will not ask again. Reviewable actions remember; dangerous ones always ask fresh. Forget it with `docode approvals remove {action}`."
+                );
+            }
         }
         ApprovalsCommand::Remove { action } => {
             let mut memory = load()?;
@@ -2601,7 +2851,11 @@ fn approvals_command(root: &Path, command: Option<ApprovalsCommand>) -> Result<(
                 "succeeded",
                 BTreeMap::from([("action".into(), json!(action))]),
             )?;
-            println!("All remembered approvals for '{action}' were forgotten in this project.");
+            if json {
+                print_json(json!({"action": action, "remembered": false}))?;
+            } else {
+                println!("All remembered approvals for '{action}' were forgotten in this project.");
+            }
         }
     }
     Ok(())
@@ -2680,10 +2934,18 @@ fn lessons_command(root: &Path, command: LessonsCommand) -> Result<()> {
     Ok(())
 }
 
-fn evidence_command(root: &Path, command: EvidenceCommand) -> Result<()> {
+fn evidence_command(root: &Path, command: EvidenceCommand, json: bool) -> Result<()> {
     match command {
         EvidenceCommand::List { mission_id } => {
             let entries = evidence::list(root, &mission_id)?;
+            if json {
+                let value = serde_json::to_value(&entries)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(
+                    json!({"mission_id": mission_id, "records": value, "count": entries.len()}),
+                )?;
+                return Ok(());
+            }
             println!(
                 "{} evidence record(s) for mission {}",
                 entries.len(),
@@ -2704,6 +2966,20 @@ fn evidence_command(root: &Path, command: EvidenceCommand) -> Result<()> {
         }
         EvidenceCommand::Show { mission_id, id } => {
             let (manifest, bytes) = evidence::read(root, &mission_id, &id)?;
+            if json {
+                let content = match String::from_utf8(bytes) {
+                    Ok(text) => Some(redaction::safe_terminal(&redaction::redact(&text))),
+                    Err(_) => None,
+                };
+                let manifest_value = serde_json::to_value(&manifest)
+                    .map_err(|e| DocodeError::Message(e.to_string()))?;
+                print_json(json!({
+                    "manifest": manifest_value,
+                    "integrity": "PASS",
+                    "content": content,
+                }))?;
+                return Ok(());
+            }
             println!(
                 "Evidence: {}\nMission: {}\nKind: {}\nProducer: {}\nSHA-256: {}\nBytes: {}\nIntegrity: PASS (hash/length verified; truth not established)\nRedacted on write: {}",
                 manifest.id,

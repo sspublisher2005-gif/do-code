@@ -77,6 +77,9 @@ pub fn record_baseline(root: &Path, mission_id: &str, declared: &[String]) -> Re
     metadata.insert("failingTests".into(), serde_json::json!(failing));
     metadata.insert("sandboxed".into(), serde_json::json!(false));
     metadata.insert("driver".into(), serde_json::json!("WORKSPACE_ALLOWLISTED"));
+    if let Some(patch_hash) = crate::patches::stored_patch_sha256(root, mission_id) {
+        metadata.insert("patchHash".into(), serde_json::json!(patch_hash));
+    }
     let log = if baseline.output.trim().is_empty() {
         "(the command produced no output)\n".to_string()
     } else {
@@ -136,6 +139,9 @@ pub fn verify_after_apply(
     metadata.insert("timedOut".into(), serde_json::json!(outcome.timed_out));
     metadata.insert("sandboxed".into(), serde_json::json!(false));
     metadata.insert("driver".into(), serde_json::json!("WORKSPACE_ALLOWLISTED"));
+    if let Some(patch_hash) = crate::patches::stored_patch_sha256(root, mission_id) {
+        metadata.insert("patchHash".into(), serde_json::json!(patch_hash));
+    }
     if let Some(sha) = std::env::current_exe()
         .ok()
         .and_then(|path| std::fs::read(path).ok())

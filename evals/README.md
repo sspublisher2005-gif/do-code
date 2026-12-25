@@ -99,3 +99,16 @@ That mode is the one to watch. It is not fixable by a prompt tweak; the real fix
 That leaves two named, measured proposal modes: (a) a rewrite that loses the function the task named — now refused by `build_patch_changes`, so it costs a repair turn instead of a silent bad patch; (b) output that does not parse, which nothing catches before `apply` because the agent cannot run a parser or a test on this build. Mode (b) is the honest reason 33/34 is still the number.
 
 Neither suite measures verification: `process.run` is denied on this build.
+
+## 10-task real-model run (2026-12-25)
+
+A fixed 10-task subset of the frozen single-file suite was run on the real configured model:
+
+- **Tasks:** `B01,B02,B03,B04,B05,F01,F02,R01,R02,R03` (`--only` on the `single` suite).
+- **Method:** `--selftest` first (failing baseline): `34 tasks + keep/revert instrument, 0 problem(s)` — every check rejects its buggy original and accepts its harness-owned reference. Then `python evals/run_eval.py --exe target\debug\docode.exe --only B01,B02,B03,B04,B05,F01,F02,R01,R02,R03 --out evals/results-2026-12-25-benchmark10.json`.
+- **Model / endpoint:** `deepseek/deepseek-v4.1-flash-1214-free` via OpenAI-compatible `https://api.tokenrouter.com/v1`; key provided only through `DOCODE_MODEL_API_KEY` (never written to any file).
+- **Binary:** `target\debug\docode.exe`, 18,758,144 bytes (debug build of the same source as the gate; not a release build).
+- **Result (n = 1, one model):** 10 tasks, **8 passed, 0 failed checks, 2 errors**, pass rate 0.80, false-success 0 (structural: proposals are stored UNVERIFIED; no test-passing claim is made), 20 recorded model requests, 37,285 input tokens, 4,055 output tokens, wall 18.9 minutes.
+- **Errors:** `B03` — proposal rejected twice: whole-file replacement for `app.py` dropped declared symbol `slugify`; `R03` — provider `RATE_LIMITED` after retries (`terminal_reason: throttle`). Neither was counted as a pass.
+- **Keep/revert:** `kept=8`, `reverted=0` in that results file. Both non-pass tasks errored before the apply/check step, so no check-level revert occurred in this run; the restore path is covered by `--selftest`. (The results file was written before the script's `finally`-restore tweak; its descriptive `evaluator` string mentions error restore, but the recorded `reverted=0` is accurate for that run.)
+- **Limits:** one free model, n = 1, tiny 2–10 line fixtures, debug binary, 2/10 tasks errored, no real-repo measurement. This does not transfer to real repositories and is not a release qualification. Raw record: `evals/results-2026-12-25-benchmark10.json`.

@@ -303,6 +303,15 @@ pub fn create_proposal(
     Ok(patch)
 }
 
+/// SHA-256 of the stored proposal for this mission, if one exists. Binds
+/// execution evidence to the exact patch under test without inventing a hash.
+pub fn stored_patch_sha256(root: &Path, mission_id: &str) -> Option<String> {
+    load_patch(root, mission_id)
+        .ok()
+        .and_then(|patch| serde_json::to_vec(&patch).ok())
+        .map(|bytes| hash(&bytes))
+}
+
 pub fn save_patch(root: &Path, patch: &ProposedPatch) -> Result<()> {
     validate_patch(patch)?;
     let home = storage::ensure_project_home(root)?;
@@ -1325,6 +1334,30 @@ mod tests {
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn stored_patch_hash_is_none_without_patch_and_binds_with_one() {
+        let root = tempdir().unwrap();
+        setup_file(root.path(), "src/example.rs", "fn old() {}\n");
+        let mission_id = "3f7c1d2e-0000-4000-8000-000000000000";
+        assert!(super::stored_patch_sha256(root.path(), mission_id).is_none());
+        let patch = super::create_proposal(
+            root.path(),
+            mission_id,
+            "edit example",
+            vec![super::PatchOpInput::edit(
+                "src/example.rs",
+                "fn old() { x(); }\n",
+                "fix",
+            )],
+        )
+        .unwrap();
+        let expected = super::hash(&serde_json::to_vec(&patch).unwrap());
+        assert_eq!(
+            super::stored_patch_sha256(root.path(), mission_id),
+            Some(expected)
+        );
     }
 
     #[test]

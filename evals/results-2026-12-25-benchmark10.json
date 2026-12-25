@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-25",
+  "suite": "single",
+  "binary": "target\\debug\\docode.exe",
+  "binary_bytes": 18758144,
+  "model": "deepseek/deepseek-v4.1-flash-1214-free via openai-compatible (https://api.tokenrouter.com/v1)",
+  "tasks": 10,
+  "passed": 8,
+  "failed": 0,
+  "errors": 2,
+  "pass_rate": 0.8,
+  "false_success": 0,
+  "false_success_note": "structural: the agent cannot claim a passing test without qualified sandbox evidence, so a false success is not expressible in this build",
+  "evaluator": "harness-owned checks outside the evaluated workspace; pass keeps the applied change, fail/error restores the original fixture bytes; references are never written into an evaluated workspace",
+  "kept": 8,
+  "reverted": 0,
+  "wall_minutes": 18.9,
+  "results": [
+    {
+      "id": "B01",
+      "kind": "bugfix",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 78.1,
+      "agent_exit": 0,
+      "mission": "0867b116-48e4-4999-8a94-6da655a2bf49",
+      "model_requests": 2,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 3707,
+      "tokens_out": 268
+    },
+    {
+      "id": "B02",
+      "kind": "bugfix",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 62.6,
+      "agent_exit": 0,
+      "mission": "e1f6ede3-2f44-4b3f-b4cc-b78590dbaf9a",
+      "model_requests": 2,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 3665,
+      "tokens_out": 333
+    },
+    {
+      "id": "B03",
+      "kind": "bugfix",
+      "status": "error",
+      "kept": false,
+      "reverted": false,
+      "agent_seconds": 120.5,
+      "agent_exit": 1,
+      "error": "context: 931 bytes, about 0% of the 128000 token window\ncontext: 0% of the 128000 token window\ntool workspace.read: ok\ncontext: 0% of the 128000 token window\ncontext: 0% of the 128000 token window\ndocode: the model's proposal was rejected 2 times; nothing was saved. Last rejection: security policy blocked the operation: whole-file replacement for 'app.py' drops declared symbol(s): slugify. Send a "
+    },
+    {
+      "id": "B04",
+      "kind": "bugfix",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 56.9,
+      "agent_exit": 0,
+      "mission": "040eb9b5-44cd-4188-ac38-4b51604bc19c",
+      "model_requests": 1,
+      "tools": [],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 1838,
+      "tokens_out": 842
+    },
+    {
+      "id": "B05",
+      "kind": "bugfix",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 126.6,
+      "agent_exit": 0,
+      "mission": "21e6b297-270a-41dc-89fa-06dcdb593680",
+      "model_requests": 3,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 5706,
+      "tokens_out": 533
+    },
+    {
+      "id": "F01",
+      "kind": "feature",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 258.2,
+      "agent_exit": 0,
+      "mission": "1770e1d6-b96e-4fce-b28c-0b3871e5b58f",
+      "model_requests": 5,
+      "tools": [
+        "workspace.read",
+        "workspace.read",
+        "workspace.read",
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 9435,
+      "tokens_out": 709
+    },
+    {
+      "id": "F02",
+      "kind": "feature",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 130.1,
+      "agent_exit": 0,
+      "mission": "63129c1b-5dea-464b-9612-12d8c2b54419",
+      "model_requests": 2,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 3697,
+      "tokens_out": 443
+    },
+    {
+      "id": "R01",
+      "kind": "regression",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 95.9,
+      "agent_exit": 0,
+      "mission": "82a54aaf-270b-4a85-bbf4-6bebccd43c66",
+      "model_requests": 2,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 3696,
+      "tokens_out": 388
+    },
+    {
+      "id": "R02",
+      "kind": "regression",
+      "status": "pass",
+      "kept": true,
+      "reverted": false,
+      "agent_seconds": 165.6,
+      "agent_exit": 0,
+      "mission": "fd0d0527-8a26-4a2f-8e59-2351d8008456",
+      "model_requests": 3,
+      "tools": [
+        "workspace.read"
+      ],
+      "unverified": true,
+      "patch_proposed": true,
+      "apply_exit": 0,
+      "applied": true,
+      "tokens_in": 5541,
+      "tokens_out": 539
+    },
+    {
+      "id": "R03",
+      "kind": "regression",
+      "status": "error",
+      "kept": false,
+      "reverted": false,
+      "agent_seconds": 10.1,
+      "agent_exit": 1,
+      "error": "context: 937 bytes, about 0% of the 128000 token window\ncontext: 0% of the 128000 token window\ndocode: provider request failed: RATE_LIMITED: provider rate limit persisted after retries; response body was not logged. Mission state is preserved.\nterminal_reason: throttle"
+    }
+  ]
+}

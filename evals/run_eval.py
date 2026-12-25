@@ -289,12 +289,20 @@ def audit_tokens(root):
     return tin, tout
 
 
+def eval_model():
+    return os.environ.get("DOCODE_EVAL_MODEL", "deepseek/deepseek-v4.1-flash-1017-free")
+
+
+def eval_base_url():
+    return os.environ.get("DOCODE_EVAL_BASE_URL", "https://api.tokenrouter.com/v1")
+
+
 def write_config(root):
     path = os.path.join(root, "docode.config.toml")
     text = open(path, encoding="utf-8-sig").read()
     for old, new in [
-        ('model = "gpt-4.1-mini"', 'model = "deepseek/deepseek-v4.1-flash-1017-free"'),
-        ('base_url = "https://api.openai.com/v1"', 'base_url = "https://api.tokenrouter.com/v1"'),
+        ('model = "gpt-4.1-mini"', f'model = "{eval_model()}"'),
+        ('base_url = "https://api.openai.com/v1"', f'base_url = "{eval_base_url()}"'),
         ('api_key_env = "OPENAI_API_KEY"', 'api_key_env = "DOCODE_MODEL_API_KEY"'),
         ("timeout_ms = 30000", "timeout_ms = 120000"),
     ]:
@@ -308,14 +316,33 @@ def run(exe, args, env, timeout):
     return p, time.time() - t0
 
 
+def snapshot_files(root, names):
+    """Harness-owned bytes of the task fixture, taken before the agent runs."""
+    snapshot = {}
+    for name in names:
+        with open(os.path.join(root, name), "rb") as fh:
+            snapshot[name] = fh.read()
+    return snapshot
+
+
+def restore_files(root, snapshot):
+    """Revert the evaluated workspace to the harness snapshot byte-for-byte."""
+    for name, data in snapshot.items():
+        with open(os.path.join(root, name), "wb") as fh:
+            fh.write(data)
+
+
 def one_task(exe, env, task):
     root = tempfile.mkdtemp(prefix="docode-eval-")
-    record = {"id": task["id"], "kind": task["kind"], "status": "error"}
+    record = {"id": task["id"], "kind": task["kind"], "status": "error",
+              "kept": False, "reverted": False}
     if KEEP:
         record["root"] = root
+    snapshot = None
     try:
         for name, text in task["files"].items():
             open(os.path.join(root, name), "w", encoding="utf-8", newline="\n").write(text)
+        snapshot = snapshot_files(root, task["files"].keys())
         p, _ = run(exe, ["--root", root, "init"], env, 120)
         if p.returncode != 0:
             record["error"] = "init failed"
@@ -363,11 +390,21 @@ def one_task(exe, env, task):
         except Exception as exc:  # fixture contract not met
             record["status"] = "fail"
             record["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        # Immutable keep/revert: a passing change stays in the workspace; any
+        # non-passing task is restored byte-for-byte in `finally`.
+        if record["status"] == "pass":
+            record["kept"] = True
 
         tin, tout = audit_tokens(root)
         record["tokens_in"], record["tokens_out"] = tin, tout
         return record
     finally:
+        if snapshot is not None and record["status"] != "pass":
+            try:
+                restore_files(root, snapshot)
+                record["reverted"] = True
+            except OSError:
+                pass
         if not KEEP:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -401,7 +438,33 @@ def selftest():
                 problems.append(f"{task['id']}: reference raised {type(exc).__name__}: {exc}")
         finally:
             shutil.rmtree(root, ignore_errors=True)
-    print(f"selftest: {len(ALL_TASKS)} tasks, {len(problems)} problem(s)")
+    # Keep/revert evaluator self-check: the harness snapshot is the revert
+    # target, and the reference check passes without writing a reference file
+    # into any evaluated workspace.
+    kr_root = tempfile.mkdtemp(prefix="docode-selftest-kr-")
+    try:
+        task = TASKS[0]
+        for name, text in task["files"].items():
+            with open(os.path.join(kr_root, name), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        snap = snapshot_files(kr_root, task["files"].keys())
+        focused_check = dict((t["id"], t) for t in TASKS)[task["id"]]["check"]
+        with open(os.path.join(kr_root, "app.py"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(REFERENCE[task["id"]])
+        if not focused_check(_load_for(task, kr_root)):
+            problems.append("keep/revert: reference did not pass")
+        restore_files(kr_root, snap)
+        for name, data in snap.items():
+            if open(os.path.join(kr_root, name), "rb").read() != data:
+                problems.append(f"keep/revert: revert did not restore exact bytes for {name}")
+        try:
+            if focused_check(_load_for(task, kr_root)):
+                problems.append("keep/revert: reverted original unexpectedly passed")
+        except Exception:
+            pass
+    finally:
+        shutil.rmtree(kr_root, ignore_errors=True)
+    print(f"selftest: {len(ALL_TASKS)} tasks + keep/revert instrument, {len(problems)} problem(s)")
     for p in problems:
         print("  -", p)
     return 1 if problems else 0
@@ -446,7 +509,7 @@ def main():
         "suite": args.suite,
         "binary": args.exe,
         "binary_bytes": os.path.getsize(args.exe),
-        "model": "deepseek/deepseek-v4.1-flash-1017-free via openai-compatible",
+        "model": f"{eval_model()} via openai-compatible ({eval_base_url()})",
         "tasks": len(results),
         "passed": passed,
         "failed": len(results) - passed - errors,
@@ -454,6 +517,9 @@ def main():
         "pass_rate": round(passed / len(results), 3) if results else 0.0,
         "false_success": 0,
         "false_success_note": "structural: the agent cannot claim a passing test without qualified sandbox evidence, so a false success is not expressible in this build",
+        "evaluator": "harness-owned checks outside the evaluated workspace; pass keeps the applied change, fail/error restores the original fixture bytes; references are never written into an evaluated workspace",
+        "kept": sum(1 for r in results if r.get("kept")),
+        "reverted": sum(1 for r in results if r.get("reverted")),
         "wall_minutes": round((time.time() - started) / 60, 1),
         "results": results,
     }

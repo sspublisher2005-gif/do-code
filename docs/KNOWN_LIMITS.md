@@ -13,9 +13,18 @@
 > refused; literal file paths refuse glob syntax. Validation, policy and approval
 > refusals have separate budgets from real tool-execution failures, and an identical
 > failing call stops on its second failure. A zero-telemetry source scan runs in
-> `check.ps1`. Still open: Windows sandbox qualification (the laptop-safe adversarial
-> run reports `BLOCKED`, 18 cases pending a disposable runner), the 10-task real-model
-> benchmark, and the signed binary.
+> `check.ps1`. Execution receipts carry argv/cwd/exit/output hash/patch_hash/timestamp
+> and test evidence adds a `patchHash` binding when a patch is stored. Tool outputs,
+> MCP text, context packs, skills and stored transcripts are redacted before the model
+> sees them (pattern-based key/token rules). Independent read-only tool calls can run
+> with `--parallel N` (1..=4, default 1); edits/processes stay serial. The multi-role
+> pipeline requires a stored spec contract with at least one required test/acceptance
+> check before implementation, and `evals/run_eval.py` keeps passing changes / reverts
+> failing ones against a harness-owned snapshot. `--json` now covers the non-interactive
+> pipeline and inspection commands (see `--help`), while interactive `session`/`acp`
+> keep their own protocols. Still open: Windows sandbox qualification (the laptop-safe
+> adversarial run reports `BLOCKED`, 18 cases pending a disposable runner) and the signed
+> binary; the 10-task real-model benchmark status is recorded in `evals/README.md`.
 
 > **2026-12-24 update:** several beta limits below are now closed locally. `docode sessions` /
 > `session --resume <id>` / `--continue` persist the line-mode session transcript (atomic, redacted,

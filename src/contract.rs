@@ -76,6 +76,11 @@ impl MissionContract {
                 "mission contract allows no files; nothing can be implemented.".into(),
             ));
         }
+        if self.required_tests.is_empty() {
+            return Err(DocodeError::Safety(
+                "mission contract names no required tests; the test plan must specify at least one test or acceptance check before implementation.".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -138,6 +143,21 @@ mod tests {
         assert!(!c.allows("other.py"));
         assert_eq!(c.required_tests.len(), 2);
         assert!(!c.forbidden_paths.is_empty());
+    }
+
+    #[test]
+    fn contract_without_required_tests_is_rejected() {
+        // Spec-first gate: implementation cannot start without a test or
+        // acceptance requirement identified before code is written.
+        let c = MissionContract::derive("implement add in add.py", &pack(&["add.py"]), "");
+        let error = c.validate().unwrap_err().to_string();
+        assert!(error.contains("no required tests"), "{error}");
+        let vague = MissionContract::derive(
+            "implement add in add.py",
+            &pack(&["add.py"]),
+            "make sure it works",
+        );
+        assert!(vague.validate().is_err());
     }
 
     #[test]

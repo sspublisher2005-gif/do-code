@@ -1977,6 +1977,10 @@ mod capture_tests {
         assert_eq!(receipt["network_jail"], false);
         assert_eq!(receipt["exit_code"], 0);
         assert_eq!(receipt["output_sha256"], outcome.output_sha256.as_str());
+        assert_eq!(receipt["cwd"], dir.path().display().to_string());
+        assert!(receipt["argv"].is_array());
+        assert!(receipt["timestamp"].is_string());
+        assert!(receipt.get("patch_hash").is_some());
         let log = receipt["output_log"]
             .as_str()
             .expect("receipt must name the output log");

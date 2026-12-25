@@ -112,6 +112,9 @@ pub fn record(root: &Path, mission_id: &str, argv: &[String], timeout_s: u64) ->
     if let Some(sha) = &binary_sha256 {
         metadata.insert("binarySha256".into(), json!(sha));
     }
+    if let Some(patch_hash) = crate::patches::stored_patch_sha256(root, mission_id) {
+        metadata.insert("patchHash".into(), json!(patch_hash));
+    }
     let log = if outcome.log.trim().is_empty() {
         "(the command produced no output)\n".to_string()
     } else {

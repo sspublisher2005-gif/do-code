@@ -417,14 +417,19 @@ fn spawn_patch_fixture_server(stop: std::sync::Arc<AtomicBool>) -> String {
         }]
     })
     .to_string();
-    let body = serde_json::json!({
-        "id": "fixture-req",
-        "model": "fixture-model",
-        "choices": [{"message": {"content": patch_json}}],
-        "usage": {"prompt_tokens": 10, "completion_tokens": 20}
-    })
-    .to_string();
-    spawn_fixture_server(stop, move || {
+    spawn_fixture_server(stop, move |request| {
+        let content = if request.contains("Tester role") {
+            "1. Run pytest to verify add() returns 3".to_owned()
+        } else {
+            patch_json.clone()
+        };
+        let body = serde_json::json!({
+            "id": "fixture-req",
+            "model": "fixture-model",
+            "choices": [{"message": {"content": content}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 20}
+        })
+        .to_string();
         format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),
@@ -436,17 +441,17 @@ fn spawn_patch_fixture_server(stop: std::sync::Arc<AtomicBool>) -> String {
 /// Serves a sustained rate-limit response: every request gets a 429 with
 /// Retry-After: 0 so retries exhaust quickly and the mission must pause.
 fn spawn_rate_limit_fixture_server(stop: std::sync::Arc<AtomicBool>) -> String {
-    spawn_fixture_server(stop, || {
+    spawn_fixture_server(stop, |_| {
         "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nRetry-After: 0\r\nConnection: close\r\n\r\n"
             .to_string()
     })
 }
 
 /// Generic fixture: one thread per connection, drains the full request,
-/// then answers with `respond()`. Returns the local base URL.
+/// then answers with `respond(request)`. Returns the local base URL.
 fn spawn_fixture_server(
     stop: std::sync::Arc<AtomicBool>,
-    respond: impl Fn() -> String + Send + Sync + 'static,
+    respond: impl Fn(&str) -> String + Send + Sync + 'static,
 ) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -499,7 +504,8 @@ fn spawn_fixture_server(
                         });
                     }
                 }
-                let response = respond();
+                let request_text = String::from_utf8_lossy(&received).into_owned();
+                let response = respond(&request_text);
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
                 // Half-close our side so the client sees EOF after the body
@@ -924,6 +930,78 @@ fn acp_speaks_json_rpc_on_a_pipe_and_keeps_stdout_clean() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn json_mode_emits_one_parseable_object_for_inspection_commands() {
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(
+        root.path().join("app.py"),
+        "def add(a, b):\n    return a + b\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> serde_json::Value {
+        let output = docode()
+            .arg("--root")
+            .arg(root_str)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+            panic!(
+                "{args:?} did not print one JSON object: {e}: {}",
+                String::from_utf8_lossy(&output.stdout)
+            )
+        })
+    };
+    let init = run(&["init"]);
+    assert_eq!(init["network_used"], false);
+    assert!(init["config_created"].is_boolean());
+    let doctor = run(&["doctor"]);
+    assert!(doctor["telemetry"].is_string());
+    assert!(doctor["sandbox_qualified"].is_boolean());
+    let listed = run(&["files", "list", "."]);
+    assert!(
+        listed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == "app.py")
+    );
+    let read = run(&["files", "read", "app.py"]);
+    assert!(read["content"].as_str().unwrap().contains("def add"));
+    let search = run(&["files", "search", "def add", "."]);
+    assert_eq!(search["count"], 1);
+    let index = run(&["index"]);
+    assert!(index["indexed_files"].as_u64().unwrap() >= 1);
+    let context_pack = run(&["context", "fix add in app.py"]);
+    assert!(context_pack["files"].as_array().is_some());
+    let agents = run(&["agents"]);
+    assert!(agents["roles"].as_array().is_some());
+    let outline = run(&["outline"]);
+    assert!(outline["outline"].is_string());
+    let risk = run(&["risk", "git push --force origin main"]);
+    assert_eq!(risk["risk"], "critical");
+    let approvals = run(&["approvals", "show"]);
+    assert!(approvals["records"].is_array());
+    let approved = run(&["approvals", "allow", "workspace.delete"]);
+    assert_eq!(approved["remembered"], true);
+    let removed = run(&["approvals", "remove", "workspace.delete"]);
+    assert_eq!(removed["remembered"], false);
+    let sessions = run(&["sessions"]);
+    assert!(sessions["sessions"].is_array());
+    let audit = run(&["audit", "--tail", "5"]);
+    assert!(audit.is_array());
+    let mission_list = run(&["mission", "list"]);
+    assert!(mission_list["missions"].is_array());
 }
 
 #[test]
