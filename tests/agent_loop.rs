@@ -1034,7 +1034,7 @@ fn an_undeclared_passing_run_is_feedback_and_never_completes() {
     let stop = Arc::new(AtomicBool::new(false));
     let canned = vec![
         chat_response(&serde_json::json!({
-            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "echo hi"]}}
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["hostname"]}}
         })),
         chat_response(&serde_json::json!({
             "final": {
@@ -1207,6 +1207,78 @@ fn a_delegated_subtask_runs_as_its_own_mission_and_cannot_satisfy_the_parent_gat
     assert!(
         recorded.contains("untrusted report"),
         "the report must be labelled untrusted: {recorded}"
+    );
+}
+
+/// B-019: repeating the exact same failing tool call stops on the second
+/// occurrence instead of re-running it, and the message names the guard.
+#[cfg(windows)]
+#[test]
+fn an_identical_failing_tool_call_stops_instead_of_repeating() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let canned = vec![
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "exit 1"]}}
+        })),
+        chat_response(&serde_json::json!({
+            "tool_call": {"name": "process.run", "arguments": {"argv": ["cmd.exe", "/c", "exit 1"]}}
+        })),
+    ];
+    let (base_url, bodies) = spawn_sequence_fixture(stop.clone(), canned);
+    let root = tempdir().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    fs::write(root.path().join("add.py"), "def add(a, b):\n    pass\n").unwrap();
+    assert!(
+        docode()
+            .args(["--root", root_str, "init"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config_path = root.path().join("docode.config.toml");
+    let config = fs::read_to_string(&config_path).unwrap().replace(
+        "base_url = \"https://api.openai.com/v1\"",
+        &format!("base_url = \"{base_url}\""),
+    );
+    let declared = config.replace(
+        "[tests]\ncommand = []",
+        "[tests]\ncommand = [\"cmd.exe\", \"/c\", \"exit 1\"]",
+    );
+    assert!(
+        declared.contains("command = [\"cmd.exe\", \"/c\", \"exit 1\"]"),
+        "init must write an empty [tests] section to replace: {config}"
+    );
+    fs::write(&config_path, declared).unwrap();
+
+    let output = docode()
+        .args([
+            "--root",
+            root_str,
+            "agent",
+            "implement add in add.py",
+            "--live",
+            "--approve-context-sharing",
+            "--allow-untested-sandbox",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::SeqCst);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        !output.status.success(),
+        "two identical failures must stop the loop: {stdout}\n{stderr}"
+    );
+    assert!(
+        stderr.contains("identical failing tool call repeated 2 times"),
+        "missing identical-failure guard: {stdout}\n{stderr}"
+    );
+    assert!(!stdout.contains("PATCH PROPOSAL"), "{stdout}");
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        2,
+        "the identical failing call must not be sent a third time"
     );
 }
 

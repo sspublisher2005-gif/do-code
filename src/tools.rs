@@ -508,7 +508,12 @@ pub fn execute_with(
             let path = args["path"].as_str().unwrap_or(".");
             let recursive = args["recursive"].as_bool().unwrap_or(true);
             let max_files = args["max_files"].as_u64().unwrap_or(200) as usize;
-            files::list(root, path, recursive, max_files).map(|entries| {
+            let listed = if files::has_glob_metacharacters(path) {
+                files::expand_glob(root, path, max_files)
+            } else {
+                files::list(root, path, recursive, max_files)
+            };
+            listed.map(|entries| {
                 entries
                     .iter()
                     .map(|entry| format!("{} {} {}B", entry.path, entry.kind, entry.size_bytes))
@@ -650,18 +655,34 @@ pub fn execute_with(
                     );
                 }
             };
-            match crate::sandbox::run_in_project(root, &argv, 300_000) {
-                Ok(outcome) => {
-                    // The driver streamed the untruncated output before the run
-                    // finished; point the elision marker at that log.
-                    saved_log = outcome.log.clone();
-                    if !outcome.output.is_empty() {
-                        Ok(format!("{}\n[receipt] {}", outcome.output, outcome.receipt))
-                    } else {
-                        Ok(format!("[receipt] {}", outcome.receipt))
+            let cwd = args.get("cwd").and_then(Value::as_str).unwrap_or(".");
+            let declared_test = crate::config::load(root)
+                .map(|loaded| loaded.config.tests.command)
+                .unwrap_or_default();
+            match crate::risk::evaluate_invocation(&argv, cwd, &declared_test) {
+                crate::risk::InvocationDecision::Allow(_) => {
+                    match crate::sandbox::run_in_project_in(root, &argv, 300_000, cwd) {
+                        Ok(outcome) => {
+                            // The driver streamed the untruncated output before the run
+                            // finished; point the elision marker at that log.
+                            saved_log = outcome.log.clone();
+                            if !outcome.output.is_empty() {
+                                Ok(format!("{}\n[receipt] {}", outcome.output, outcome.receipt))
+                            } else {
+                                Ok(format!("[receipt] {}", outcome.receipt))
+                            }
+                        }
+                        Err(error) => Err(error),
                     }
                 }
-                Err(error) => Err(error),
+                crate::risk::InvocationDecision::Ask(reason) => Err(DocodeError::Safety(format!(
+                    "approval required: invocation policy needs explicit approval for `{}` ({reason}); process.run cannot ask interactively, so no command was run.",
+                    redaction::redact(&redaction::safe_terminal(&argv.join(" ")))
+                ))),
+                crate::risk::InvocationDecision::Deny(reason) => Err(DocodeError::Safety(format!(
+                    "invocation refused by policy for `{}`: {reason}. No command was run.",
+                    redaction::redact(&redaction::safe_terminal(&argv.join(" ")))
+                ))),
             }
         }
         _ => Err(DocodeError::Message(format!(
@@ -1102,7 +1123,7 @@ mod tests {
     fn opt_in_runs_a_command_through_the_containment_driver() {
         let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::sandbox::set_untested_exec_allowed(true);
-        let args = serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]});
+        let args = serde_json::json!({"argv": ["hostname"]});
         let normalized = validate_tool_call("process.run", &args).expect("schema parses");
         let dir = tempfile::tempdir().unwrap();
         let result = execute(dir.path(), "process.run", &normalized, 1024, false);
@@ -1110,6 +1131,55 @@ mod tests {
         assert!(result.ok, "{}", result.output);
         // The receipt is the proof the command ran, not the output text.
         assert!(result.output.contains("[receipt] "), "{}", result.output);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invocation_policy_refuses_destructive_and_shell_calls_before_spawn() {
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::sandbox::set_untested_exec_allowed(true);
+        let dir = tempfile::tempdir().unwrap();
+        let destructive = validate_tool_call(
+            "process.run",
+            &serde_json::json!({"argv": ["cmd.exe", "/c", "del /f x"]}),
+        )
+        .unwrap();
+        let refused = execute(dir.path(), "process.run", &destructive, 1024, false);
+        assert!(!refused.ok);
+        assert_eq!(
+            refused.error_code.as_deref(),
+            Some("safety_denied"),
+            "{}",
+            refused.output
+        );
+        let shell = validate_tool_call(
+            "process.run",
+            &serde_json::json!({"argv": ["cmd.exe", "/c", "echo hi"]}),
+        )
+        .unwrap();
+        let asked = execute(dir.path(), "process.run", &shell, 1024, false);
+        assert!(!asked.ok);
+        assert_eq!(
+            asked.error_code.as_deref(),
+            Some("approval_required"),
+            "{}",
+            asked.output
+        );
+        // A validated workspace-relative cwd is honoured and recorded in the receipt.
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        let with_cwd = validate_tool_call(
+            "process.run",
+            &serde_json::json!({"argv": ["hostname"], "cwd": "sub"}),
+        )
+        .unwrap();
+        let ran = execute(dir.path(), "process.run", &with_cwd, 1024, false);
+        crate::sandbox::set_untested_exec_allowed(false);
+        assert!(ran.ok, "{}", ran.output);
+        assert!(
+            ran.output.contains("sub") && ran.output.contains("\"cwd\":"),
+            "{}",
+            ran.output
+        );
     }
 
     #[test]

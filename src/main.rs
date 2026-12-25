@@ -2165,7 +2165,11 @@ fn files_command(root: &Path, command: FilesCommand) -> Result<()> {
     let loaded = config::load(root)?;
     match command {
         FilesCommand::List { path, no_recursive } => {
-            let entries = files::list(root, &path, !no_recursive, loaded.config.limits.max_files)?;
+            let entries = if files::has_glob_metacharacters(&path) {
+                files::expand_glob(root, &path, loaded.config.limits.max_files)?
+            } else {
+                files::list(root, &path, !no_recursive, loaded.config.limits.max_files)?
+            };
             for entry in &entries {
                 println!(
                     "{} {}{}",

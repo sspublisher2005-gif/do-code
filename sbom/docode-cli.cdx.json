@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:6e93ed83-7e9a-5fd2-aba9-9cd212ea3ea3",
+  "serialNumber": "urn:uuid:80ffedfe-35d9-5c61-a48a-34a9a5ef7fb3",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-10-26T06:47:22Z",
+    "timestamp": "2026-12-25T05:50:01Z",
     "tools": [
       {
         "vendor": "Do Code project tooling",
@@ -21,7 +21,7 @@
     "properties": [
       {
         "name": "docode:cargo-lock-sha256",
-        "value": "69c99d30b108c0565242520b140f850b365b44cef5f835c7aa811011bff3845a"
+        "value": "e9f013d7996325f539e9daf0ff1a6480d9e80d12790fcf462c8a231df25cc984"
       },
       {
         "name": "docode:sbom-scope",
@@ -632,6 +632,56 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:cargo/crossterm@0.28.1",
+      "name": "crossterm",
+      "version": "0.28.1",
+      "purl": "pkg:cargo/crossterm@0.28.1",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "direct-runtime"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "829d955a0bb380ef178a640b91779e3987da38c9aea133b20614cfed8cdea9c6"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/crossterm/0.28.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/crossterm_winapi@0.9.1",
+      "name": "crossterm_winapi",
+      "version": "0.9.1",
+      "purl": "pkg:cargo/crossterm_winapi@0.9.1",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/crossterm_winapi/0.9.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:cargo/crypto-common@0.1.7",
       "name": "crypto-common",
       "version": "0.1.7",
@@ -857,10 +907,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/form_urlencoded@1.2.2",
+      "bom-ref": "pkg:cargo/form_urlencoded@1.2.3",
       "name": "form_urlencoded",
-      "version": "1.2.2",
-      "purl": "pkg:cargo/form_urlencoded@1.2.2",
+      "version": "1.2.3",
+      "purl": "pkg:cargo/form_urlencoded@1.2.3",
       "properties": [
         {
           "name": "docode:dependency-class",
@@ -870,13 +920,13 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+          "content": "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
         }
       ],
       "externalReferences": [
         {
           "type": "website",
-          "url": "https://crates.io/crates/form_urlencoded/1.2.2"
+          "url": "https://crates.io/crates/form_urlencoded/1.2.3"
         }
       ]
     },
@@ -1907,6 +1957,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:cargo/linux-raw-sys@0.4.15",
+      "name": "linux-raw-sys",
+      "version": "0.4.15",
+      "purl": "pkg:cargo/linux-raw-sys@0.4.15",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/linux-raw-sys/0.4.15"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:cargo/litemap@0.8.3",
       "name": "litemap",
       "version": "0.8.3",
@@ -1927,6 +2002,31 @@
         {
           "type": "website",
           "url": "https://crates.io/crates/litemap/0.8.3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/lock_api@0.4.14",
+      "name": "lock_api",
+      "version": "0.4.14",
+      "purl": "pkg:cargo/lock_api@0.4.14",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/lock_api/0.4.14"
         }
       ]
     },
@@ -2102,6 +2202,56 @@
         {
           "type": "website",
           "url": "https://crates.io/crates/openssl-probe/0.2.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/parking_lot@0.12.5",
+      "name": "parking_lot",
+      "version": "0.12.5",
+      "purl": "pkg:cargo/parking_lot@0.12.5",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/parking_lot/0.12.5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/parking_lot_core@0.9.12",
+      "name": "parking_lot_core",
+      "version": "0.9.12",
+      "purl": "pkg:cargo/parking_lot_core@0.9.12",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/parking_lot_core/0.9.12"
         }
       ]
     },
@@ -2457,6 +2607,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:cargo/redox_syscall@0.5.18",
+      "name": "redox_syscall",
+      "version": "0.5.18",
+      "purl": "pkg:cargo/redox_syscall@0.5.18",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/redox_syscall/0.5.18"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:cargo/regex@1.13.1",
       "name": "regex",
       "version": "1.13.1",
@@ -2627,6 +2802,31 @@
         {
           "type": "website",
           "url": "https://crates.io/crates/rustc_version/0.4.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/rustix@0.38.44",
+      "name": "rustix",
+      "version": "0.38.44",
+      "purl": "pkg:cargo/rustix@0.38.44",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/rustix/0.38.44"
         }
       ]
     },
@@ -2882,6 +3082,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:cargo/scopeguard@1.2.0",
+      "name": "scopeguard",
+      "version": "1.2.0",
+      "purl": "pkg:cargo/scopeguard@1.2.0",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/scopeguard/1.2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:cargo/security-framework@3.7.0",
       "name": "security-framework",
       "version": "3.7.0",
@@ -3032,10 +3257,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/serde_json@1.0.154",
+      "bom-ref": "pkg:cargo/serde_json@1.0.157",
       "name": "serde_json",
-      "version": "1.0.154",
-      "purl": "pkg:cargo/serde_json@1.0.154",
+      "version": "1.0.157",
+      "purl": "pkg:cargo/serde_json@1.0.157",
       "properties": [
         {
           "name": "docode:dependency-class",
@@ -3045,13 +3270,13 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+          "content": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
         }
       ],
       "externalReferences": [
         {
           "type": "website",
-          "url": "https://crates.io/crates/serde_json/1.0.154"
+          "url": "https://crates.io/crates/serde_json/1.0.157"
         }
       ]
     },
@@ -3127,6 +3352,81 @@
         {
           "type": "website",
           "url": "https://crates.io/crates/shlex/2.0.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/signal-hook@0.3.18",
+      "name": "signal-hook",
+      "version": "0.3.18",
+      "purl": "pkg:cargo/signal-hook@0.3.18",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/signal-hook/0.3.18"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/signal-hook-mio@0.2.5",
+      "name": "signal-hook-mio",
+      "version": "0.2.5",
+      "purl": "pkg:cargo/signal-hook-mio@0.2.5",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b75a19a7a740b25bc7944bdee6172368f988763b744e3d4dfe753f6b4ece40cc"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/signal-hook-mio/0.2.5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/signal-hook-registry@1.4.9",
+      "name": "signal-hook-registry",
+      "version": "1.4.9",
+      "purl": "pkg:cargo/signal-hook-registry@1.4.9",
+      "properties": [
+        {
+          "name": "docode:dependency-class",
+          "value": "transitive-or-development"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://crates.io/crates/signal-hook-registry/1.4.9"
         }
       ]
     },
@@ -4057,10 +4357,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/url@2.5.8",
+      "bom-ref": "pkg:cargo/url@2.5.9",
       "name": "url",
-      "version": "2.5.8",
-      "purl": "pkg:cargo/url@2.5.8",
+      "version": "2.5.9",
+      "purl": "pkg:cargo/url@2.5.9",
       "properties": [
         {
           "name": "docode:dependency-class",
@@ -4070,13 +4370,13 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+          "content": "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
         }
       ],
       "externalReferences": [
         {
           "type": "website",
-          "url": "https://crates.io/crates/url/2.5.8"
+          "url": "https://crates.io/crates/url/2.5.9"
         }
       ]
     },
@@ -5299,6 +5599,25 @@
       ]
     },
     {
+      "ref": "pkg:cargo/crossterm@0.28.1",
+      "dependsOn": [
+        "pkg:cargo/bitflags@2.13.2",
+        "pkg:cargo/crossterm_winapi@0.9.1",
+        "pkg:cargo/mio@1.2.4",
+        "pkg:cargo/parking_lot@0.12.5",
+        "pkg:cargo/rustix@0.38.44",
+        "pkg:cargo/signal-hook-mio@0.2.5",
+        "pkg:cargo/signal-hook@0.3.18",
+        "pkg:cargo/winapi@0.3.9"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/crossterm_winapi@0.9.1",
+      "dependsOn": [
+        "pkg:cargo/winapi@0.3.9"
+      ]
+    },
+    {
       "ref": "pkg:cargo/crypto-common@0.1.7",
       "dependsOn": [
         "pkg:cargo/generic-array@0.14.7",
@@ -5325,6 +5644,29 @@
       ]
     },
     {
+      "ref": "pkg:cargo/docode-cli@0.7.0-rs.1",
+      "dependsOn": [
+        "pkg:cargo/clap@4.6.7",
+        "pkg:cargo/crossterm@0.28.1",
+        "pkg:cargo/fs2@0.4.3",
+        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/regex@1.13.1",
+        "pkg:cargo/reqwest@0.13.5",
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/serde_json@1.0.157",
+        "pkg:cargo/sha2@0.10.9",
+        "pkg:cargo/tempfile@3.27.0",
+        "pkg:cargo/thiserror@2.0.21",
+        "pkg:cargo/time@0.3.55",
+        "pkg:cargo/tokio@1.54.1",
+        "pkg:cargo/toml@0.9.12+spec-1.1.0",
+        "pkg:cargo/url@2.5.9",
+        "pkg:cargo/uuid@1.26.1",
+        "pkg:cargo/windows-sys@0.52.0",
+        "pkg:cargo/windows-sys@0.61.2"
+      ]
+    },
+    {
       "ref": "pkg:cargo/dunce@1.0.5",
       "dependsOn": []
     },
@@ -5348,29 +5690,7 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:cargo/docode-cli@0.7.0-rs.1",
-      "dependsOn": [
-        "pkg:cargo/clap@4.6.7",
-        "pkg:cargo/fs2@0.4.3",
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/regex@1.13.1",
-        "pkg:cargo/reqwest@0.13.5",
-        "pkg:cargo/serde@1.0.229",
-        "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/sha2@0.10.9",
-        "pkg:cargo/tempfile@3.27.0",
-        "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/time@0.3.55",
-        "pkg:cargo/tokio@1.54.1",
-        "pkg:cargo/toml@0.9.12+spec-1.1.0",
-        "pkg:cargo/url@2.5.8",
-        "pkg:cargo/uuid@1.26.1",
-        "pkg:cargo/windows-sys@0.52.0",
-        "pkg:cargo/windows-sys@0.61.2"
-      ]
-    },
-    {
-      "ref": "pkg:cargo/form_urlencoded@1.2.2",
+      "ref": "pkg:cargo/form_urlencoded@1.2.3",
       "dependsOn": [
         "pkg:cargo/percent-encoding@2.3.2"
       ]
@@ -5697,8 +6017,18 @@
       "dependsOn": []
     },
     {
+      "ref": "pkg:cargo/linux-raw-sys@0.4.15",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:cargo/litemap@0.8.3",
       "dependsOn": []
+    },
+    {
+      "ref": "pkg:cargo/lock_api@0.4.14",
+      "dependsOn": [
+        "pkg:cargo/scopeguard@1.2.0"
+      ]
     },
     {
       "ref": "pkg:cargo/log@0.4.34",
@@ -5716,6 +6046,7 @@
       "ref": "pkg:cargo/mio@1.2.4",
       "dependsOn": [
         "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/log@0.4.34",
         "pkg:cargo/wasi@0.11.1+wasi-snapshot-preview1",
         "pkg:cargo/windows-sys@0.61.2"
       ]
@@ -5731,6 +6062,23 @@
     {
       "ref": "pkg:cargo/openssl-probe@0.2.1",
       "dependsOn": []
+    },
+    {
+      "ref": "pkg:cargo/parking_lot@0.12.5",
+      "dependsOn": [
+        "pkg:cargo/lock_api@0.4.14",
+        "pkg:cargo/parking_lot_core@0.9.12"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/parking_lot_core@0.9.12",
+      "dependsOn": [
+        "pkg:cargo/cfg-if@1.0.5",
+        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/redox_syscall@0.5.18",
+        "pkg:cargo/smallvec@1.16.4",
+        "pkg:cargo/windows-link@0.2.1"
+      ]
     },
     {
       "ref": "pkg:cargo/percent-encoding@2.3.2",
@@ -5837,6 +6185,12 @@
       ]
     },
     {
+      "ref": "pkg:cargo/redox_syscall@0.5.18",
+      "dependsOn": [
+        "pkg:cargo/bitflags@2.13.2"
+      ]
+    },
+    {
       "ref": "pkg:cargo/regex-automata@0.4.18",
       "dependsOn": [
         "pkg:cargo/aho-corasick@1.1.5",
@@ -5879,7 +6233,7 @@
         "pkg:cargo/rustls-platform-verifier@0.7.1",
         "pkg:cargo/rustls@0.23.46",
         "pkg:cargo/serde@1.0.229",
-        "pkg:cargo/serde_json@1.0.154",
+        "pkg:cargo/serde_json@1.0.157",
         "pkg:cargo/sync_wrapper@1.0.2",
         "pkg:cargo/tokio-rustls@0.26.6",
         "pkg:cargo/tokio-util@0.7.20",
@@ -5887,7 +6241,7 @@
         "pkg:cargo/tower-http@0.6.11",
         "pkg:cargo/tower-service@0.3.3",
         "pkg:cargo/tower@0.5.3",
-        "pkg:cargo/url@2.5.8",
+        "pkg:cargo/url@2.5.9",
         "pkg:cargo/wasm-bindgen-futures@0.4.79",
         "pkg:cargo/wasm-bindgen@0.2.129",
         "pkg:cargo/wasm-streams@0.5.0",
@@ -5913,6 +6267,16 @@
       "ref": "pkg:cargo/rustc_version@0.4.1",
       "dependsOn": [
         "pkg:cargo/semver@1.0.28"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/rustix@0.38.44",
+      "dependsOn": [
+        "pkg:cargo/bitflags@2.13.2",
+        "pkg:cargo/errno@0.3.14",
+        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/linux-raw-sys@0.4.15",
+        "pkg:cargo/windows-sys@0.52.0"
       ]
     },
     {
@@ -6000,6 +6364,10 @@
       ]
     },
     {
+      "ref": "pkg:cargo/scopeguard@1.2.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:cargo/security-framework-sys@2.17.0",
       "dependsOn": [
         "pkg:cargo/core-foundation-sys@0.8.7",
@@ -6042,7 +6410,7 @@
       ]
     },
     {
-      "ref": "pkg:cargo/serde_json@1.0.154",
+      "ref": "pkg:cargo/serde_json@1.0.157",
       "dependsOn": [
         "pkg:cargo/itoa@1.0.18",
         "pkg:cargo/memchr@2.8.3",
@@ -6068,6 +6436,28 @@
     {
       "ref": "pkg:cargo/shlex@2.0.1",
       "dependsOn": []
+    },
+    {
+      "ref": "pkg:cargo/signal-hook-mio@0.2.5",
+      "dependsOn": [
+        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/mio@1.2.4",
+        "pkg:cargo/signal-hook@0.3.18"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/signal-hook-registry@1.4.9",
+      "dependsOn": [
+        "pkg:cargo/errno@0.3.14",
+        "pkg:cargo/libc@0.2.191"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/signal-hook@0.3.18",
+      "dependsOn": [
+        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/signal-hook-registry@1.4.9"
+      ]
     },
     {
       "ref": "pkg:cargo/simd_cesu8@1.2.0",
@@ -6267,7 +6657,7 @@
         "pkg:cargo/tower-layer@0.3.3",
         "pkg:cargo/tower-service@0.3.3",
         "pkg:cargo/tower@0.5.3",
-        "pkg:cargo/url@2.5.8"
+        "pkg:cargo/url@2.5.9"
       ]
     },
     {
@@ -6320,9 +6710,9 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:cargo/url@2.5.8",
+      "ref": "pkg:cargo/url@2.5.9",
       "dependsOn": [
-        "pkg:cargo/form_urlencoded@1.2.2",
+        "pkg:cargo/form_urlencoded@1.2.3",
         "pkg:cargo/idna@1.1.0",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/serde@1.0.229"

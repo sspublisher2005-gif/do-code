@@ -140,6 +140,77 @@ impl InvariantLedger {
     }
 }
 
+/// Separates pre-execution refusals (invalid arguments, policy denials,
+/// approval refusals) from real tool-execution failures and guards against
+/// repeating the exact same failing call. A malformed or denied call spends
+/// its own rejection budget, not the repair budget kept for executed tools.
+#[derive(Clone, Debug, Default)]
+struct FailureBudgets {
+    validation: usize,
+    policy: usize,
+    approval: usize,
+    execution: usize,
+    identical: Option<(String, usize)>,
+}
+
+impl FailureBudgets {
+    fn on_success(&mut self) {
+        *self = Self::default();
+    }
+
+    fn rejection_message(kind: &str, count: usize) -> String {
+        format!(
+            "repair budget exhausted after {count} consecutive rejected tool calls ({kind}); mission preserved for inspection."
+        )
+    }
+
+    fn record_validation(&mut self, limit: usize) -> Option<String> {
+        self.validation = self.validation.saturating_add(1);
+        (self.validation > limit)
+            .then(|| Self::rejection_message("invalid arguments", self.validation))
+    }
+
+    fn record_policy(&mut self, limit: usize) -> Option<String> {
+        self.policy = self.policy.saturating_add(1);
+        (self.policy > limit).then(|| Self::rejection_message("policy denial", self.policy))
+    }
+
+    fn record_approval(&mut self, limit: usize) -> Option<String> {
+        self.approval = self.approval.saturating_add(1);
+        (self.approval > limit).then(|| Self::rejection_message("approval required", self.approval))
+    }
+
+    fn record_execution(
+        &mut self,
+        fingerprint: &str,
+        limit: usize,
+        identical_limit: usize,
+    ) -> Option<String> {
+        self.execution = self.execution.saturating_add(1);
+        let repeats = match &mut self.identical {
+            Some((last, count)) if last == fingerprint => {
+                *count = count.saturating_add(1);
+                *count
+            }
+            _ => {
+                self.identical = Some((fingerprint.to_owned(), 1));
+                1
+            }
+        };
+        if repeats > identical_limit {
+            return Some(format!(
+                "identical failing tool call repeated {repeats} times; stopped instead of re-running it; mission preserved for inspection."
+            ));
+        }
+        (self.execution > limit).then(|| {
+            format!(
+                "repair budget exhausted after {} consecutive tool failures; mission preserved for inspection.",
+                self.execution
+            )
+        })
+    }
+}
+
 enum CompactionDecision {
     NotNeeded,
     Compacted(String),
@@ -1158,15 +1229,17 @@ async fn agent_run(
     let mut model_requests = 0usize;
     let mut invalid_turns = 0usize;
     let mut empty_retries = 0usize;
-    // Bounded repair + false-success tracking.
-    let mut consecutive_tool_failures: usize = 0;
-    let mut consecutive_rejected: usize = 0;
+    // Bounded repair + false-success tracking. Validation, policy and approval
+    // refusals have their own counters so they cannot spend the execution
+    // repair budget.
+    let mut tool_budgets = FailureBudgets::default();
     let mut tests_run: bool = false;
     let mut tests_recorded: bool = false;
     let mut tests_passed: bool = false;
     let mut false_success_rejections: usize = 0;
     let mut proposal_rejections: usize = 0;
     const REPAIR_LIMIT: usize = 2;
+    const IDENTICAL_FAILURE_LIMIT: usize = 1;
     const FALSE_SUCCESS_LIMIT: usize = 2;
     const PROPOSAL_REPAIR_LIMIT: usize = 2;
 
@@ -1374,6 +1447,7 @@ async fn agent_run(
                             .chain(extra_calls.drain(..))
                             .collect();
                     let mut approved: Vec<(String, serde_json::Value)> = Vec::new();
+                    let mut budget_stop: Option<String> = None;
                     for (call_name, call_args) in calls {
                         let mcp_request = if call_name == "mcp_call" && !mcp_direct {
                             call_args
@@ -1415,7 +1489,10 @@ async fn agent_run(
                                 transcript.push_str(&format!(
                                     "Turn {model_requests}: tool {mcp_name} -> DENIED: this MCP tool is not read-only; answer y at the interactive prompt or re-run with --approve-mcp to allow it. No call was sent.\n"
                                 ));
-                                consecutive_rejected += 1;
+                                if let Some(message) = tool_budgets.record_approval(REPAIR_LIMIT) {
+                                    budget_stop = Some(message);
+                                    break;
+                                }
                                 continue;
                             }
                             let outcome = match mcp_clients.get_mut(server_index) {
@@ -1444,8 +1521,15 @@ async fn agent_run(
                                 if ok { "ok" } else { "FAILED" }
                             ));
                             tools_called.push(mcp_name.clone());
-                            if !ok {
-                                consecutive_tool_failures += 1;
+                            if !ok
+                                && let Some(message) = tool_budgets.record_execution(
+                                    &format!("mcp:{mcp_name}:{}", clip(&text, 200)),
+                                    REPAIR_LIMIT,
+                                    IDENTICAL_FAILURE_LIMIT,
+                                )
+                            {
+                                budget_stop = Some(message);
+                                break;
                             }
                             transcript.push_str(&format!(
                                 "Turn {model_requests}: tool {mcp_name} -> {}\n",
@@ -1476,7 +1560,11 @@ async fn agent_run(
                                 // Same no-progress rule as a policy denial: rejections
                                 // get their own budget so pre-execution refusals do
                                 // not spend the budget kept for real tool failures.
-                                consecutive_rejected += 1;
+                                if let Some(message) = tool_budgets.record_validation(REPAIR_LIMIT)
+                                {
+                                    budget_stop = Some(message);
+                                    break;
+                                }
                                 continue;
                             }
                         };
@@ -1497,15 +1585,16 @@ async fn agent_run(
                             // A denial is no progress, and each turn is a billed
                             // request. Count it, or a model can spend the whole
                             // turn budget repeating a denied call.
-                            consecutive_rejected += 1;
+                            if let Some(message) = tool_budgets.record_policy(REPAIR_LIMIT) {
+                                budget_stop = Some(message);
+                                break;
+                            }
                             continue;
                         }
                         approved.push((call_name, normalized));
                     }
-                    if consecutive_rejected > REPAIR_LIMIT {
-                        return Err(DocodeError::Message(format!(
-                            "repair budget exhausted after {consecutive_rejected} consecutive rejected tool calls; mission preserved for inspection."
-                        )));
+                    if let Some(message) = budget_stop {
+                        return Err(DocodeError::Message(message));
                     }
                     if approved.is_empty() {
                         continue;
@@ -1655,19 +1744,63 @@ async fn agent_run(
                                 }
                             }
                         }
-                        let tool_failed = !result.ok
-                            || process_exit_code.map(|c| c != 0).unwrap_or(false)
-                            || process_timed_out;
-                        if tool_failed {
-                            consecutive_tool_failures += 1;
+                        let process_failed =
+                            process_exit_code.map(|c| c != 0).unwrap_or(false) || process_timed_out;
+                        if result.ok && !process_failed {
+                            tool_budgets.on_success();
+                        } else if result.ok {
+                            // The tool ran, but the command exited non-zero or timed
+                            // out: this is a real execution failure.
+                            let failure_text = result
+                                .output
+                                .split("[receipt] ")
+                                .next()
+                                .unwrap_or(&result.output);
+                            let fingerprint = crate::storage::sha256(
+                                format!(
+                                    "{call_name}\n{normalized}\n{process_exit_code:?}\n{process_timed_out}\n{failure_text}"
+                                )
+                                .as_bytes(),
+                            );
+                            if let Some(message) = tool_budgets.record_execution(
+                                &fingerprint,
+                                REPAIR_LIMIT,
+                                IDENTICAL_FAILURE_LIMIT,
+                            ) {
+                                return Err(DocodeError::Message(message));
+                            }
+                        } else if result.error_code.as_deref() == Some("approval_required") {
+                            if let Some(message) = tool_budgets.record_approval(REPAIR_LIMIT) {
+                                return Err(DocodeError::Message(message));
+                            }
+                        } else if matches!(
+                            result.error_code.as_deref(),
+                            Some(
+                                "policy_denied"
+                                    | "safety_denied"
+                                    | "tests_locked"
+                                    | "writes_disabled"
+                            )
+                        ) {
+                            if let Some(message) = tool_budgets.record_policy(REPAIR_LIMIT) {
+                                return Err(DocodeError::Message(message));
+                            }
                         } else {
-                            consecutive_tool_failures = 0;
-                            consecutive_rejected = 0;
-                        }
-                        if consecutive_tool_failures > REPAIR_LIMIT {
-                            return Err(DocodeError::Message(format!(
-                                "repair budget exhausted after {consecutive_tool_failures} consecutive tool failures; mission preserved for inspection."
-                            )));
+                            let fingerprint = crate::storage::sha256(
+                                format!(
+                                    "{call_name}\n{normalized}\n{}\n{}",
+                                    result.error_code.as_deref().unwrap_or(""),
+                                    result.output
+                                )
+                                .as_bytes(),
+                            );
+                            if let Some(message) = tool_budgets.record_execution(
+                                &fingerprint,
+                                REPAIR_LIMIT,
+                                IDENTICAL_FAILURE_LIMIT,
+                            ) {
+                                return Err(DocodeError::Message(message));
+                            }
                         }
                         transcript.push_str(&format!(
                             "Turn {model_requests}: tool {call_name} -> ok:{}\n{}\n",
@@ -1746,7 +1879,6 @@ async fn agent_run(
                             );
                         }
                         Err(error) => {
-                            consecutive_tool_failures += 1;
                             audit::append(
                                 &root,
                                 "agent.delegate",
@@ -1763,10 +1895,12 @@ async fn agent_run(
                                 "Turn {model_requests}: SUBAGENT failed: {}\n",
                                 clip(&error.to_string(), 400)
                             ));
-                            if consecutive_tool_failures > REPAIR_LIMIT {
-                                return Err(DocodeError::Message(format!(
-                                    "repair budget exhausted after {consecutive_tool_failures} consecutive failures; mission preserved for inspection."
-                                )));
+                            if let Some(message) = tool_budgets.record_execution(
+                                &format!("subagent:{}", clip(&error.to_string(), 200)),
+                                REPAIR_LIMIT,
+                                IDENTICAL_FAILURE_LIMIT,
+                            ) {
+                                return Err(DocodeError::Message(message));
                             }
                         }
                     }
@@ -2253,6 +2387,50 @@ mod tests {
             ledger.verify(&prompt, &dropped_rules),
             Err("safety rules invariant would be dropped")
         );
+    }
+
+    #[test]
+    fn failure_budgets_separate_refusals_and_guard_identical_failures() {
+        let mut budgets = FailureBudgets::default();
+        // Validation refusals stop on their own budget without spending the
+        // execution repair budget.
+        assert!(budgets.record_validation(1).is_none());
+        assert!(
+            budgets
+                .record_validation(1)
+                .unwrap()
+                .contains("invalid arguments")
+        );
+        assert!(budgets.record_execution("first", 2, 1).is_none());
+        // Policy and approval refusals have separate counters.
+        assert!(budgets.record_policy(1).is_none());
+        assert!(budgets.record_policy(1).unwrap().contains("policy denial"));
+        assert!(budgets.record_approval(1).is_none());
+        assert!(
+            budgets
+                .record_approval(1)
+                .unwrap()
+                .contains("approval required")
+        );
+        // An identical failing call stops on its second occurrence...
+        let mut budgets = FailureBudgets::default();
+        assert!(budgets.record_execution("same", 2, 1).is_none());
+        let stop = budgets.record_execution("same", 2, 1).unwrap();
+        assert!(stop.contains("identical failing tool call"), "{stop}");
+        // ...while different failures spend the execution budget.
+        let mut budgets = FailureBudgets::default();
+        assert!(budgets.record_execution("a", 2, 1).is_none());
+        assert!(budgets.record_execution("b", 2, 1).is_none());
+        assert!(
+            budgets
+                .record_execution("c", 2, 1)
+                .unwrap()
+                .contains("consecutive tool failures")
+        );
+        // A real success clears the budgets and the repeat guard.
+        budgets.on_success();
+        assert!(budgets.record_execution("same", 2, 1).is_none());
+        assert!(budgets.record_validation(2).is_none());
     }
 
     #[test]

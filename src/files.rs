@@ -47,6 +47,126 @@ const MAX_LINE_OUTPUT: usize = 500;
 const MAX_SEARCH_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_DIRECTORY_ENTRIES_SCANNED: usize = 100_000;
 
+/// True when a path argument uses glob syntax (`*`, `?` or `[`). File tools
+/// treat paths as literal and refuse these; only `workspace.list` expands them.
+pub fn has_glob_metacharacters(requested: &str) -> bool {
+    requested.contains('*') || requested.contains('?') || requested.contains('[')
+}
+
+fn glob_segment_matches(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if let Some((star_p, star_t)) = star {
+            pi = star_p + 1;
+            ti = star_t + 1;
+            star = Some((star_p, ti));
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn glob_matches(pattern: &str, path: &str) -> bool {
+    fn segments(pattern: &[&str], path: &[&str]) -> bool {
+        match pattern.first() {
+            None => path.is_empty(),
+            Some(&"**") => {
+                if segments(&pattern[1..], path) {
+                    return true;
+                }
+                !path.is_empty() && segments(pattern, &path[1..])
+            }
+            Some(segment) => {
+                !path.is_empty()
+                    && glob_segment_matches(segment, path[0])
+                    && segments(&pattern[1..], &path[1..])
+            }
+        }
+    }
+    let p: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let t: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    segments(&p, &t)
+}
+
+/// Expand a workspace-relative glob (`*` and `?` per segment, `**` crosses
+/// folders) deny-by-default: the scan uses `list`, which skips sensitive paths,
+/// ignored directories and symlinks; every match is re-checked against the
+/// sensitive-path floor, and matching is Unicode case-insensitive so `.ENV` or
+/// mixed-case directory names cannot slip through. Absolute paths, drive
+/// letters, UNC roots, `..`, `:` (ADS/drive) and character classes `[...]` are
+/// refused rather than interpreted.
+pub fn expand_glob(root: &Path, pattern: &str, max_matches: usize) -> Result<Vec<FileEntry>> {
+    if !(1..=100_000).contains(&max_matches) {
+        return Err(DocodeError::Safety(
+            "glob match limit must be between 1 and 100000 entries.".into(),
+        ));
+    }
+    if pattern.is_empty() || pattern.len() > 4_096 {
+        return Err(DocodeError::Safety(
+            "glob pattern must be 1..=4096 bytes.".into(),
+        ));
+    }
+    if pattern.contains('\0') {
+        return Err(DocodeError::Safety("path contains a NUL byte.".into()));
+    }
+    reject_alt_data_stream(pattern)?;
+    if pattern.contains(':')
+        || pattern.starts_with('\\')
+        || pattern.starts_with('/')
+        || Path::new(pattern).is_absolute()
+    {
+        return Err(DocodeError::Safety(
+            "glob patterns must be workspace-relative; absolute, drive and UNC paths are refused."
+                .into(),
+        ));
+    }
+    let normalized = pattern.replace('\\', "/");
+    let segments: Vec<&str> = normalized
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if segments.is_empty() {
+        return Err(DocodeError::Safety(
+            "glob pattern must name at least one path segment.".into(),
+        ));
+    }
+    if segments.contains(&"..") {
+        return Err(DocodeError::Safety(
+            "glob patterns may not contain '..' segments.".into(),
+        ));
+    }
+    if segments.iter().any(|part| part.contains(['[', ']'])) {
+        return Err(DocodeError::Safety(
+            "glob character classes [...] are not supported; use * and ? only.".into(),
+        ));
+    }
+    let clean = segments.join("/");
+    if !has_glob_metacharacters(&clean) {
+        return list(root, &clean, true, max_matches);
+    }
+    let entries = list(root, ".", true, 100_000)?;
+    let mut matched: Vec<FileEntry> = entries
+        .into_iter()
+        .filter(|entry| !is_sensitive_path(&entry.path) && glob_matches(&clean, &entry.path))
+        .collect();
+    matched.sort_by_key(|entry| entry.path.to_lowercase());
+    matched.truncate(max_matches);
+    Ok(matched)
+}
+
 pub fn list(
     root: &Path,
     requested: &str,
@@ -197,6 +317,11 @@ pub fn resolve_workspace_file(root: &Path, requested: &str) -> Result<PathBuf> {
 pub fn resolve_new_workspace_file(root: &Path, requested: &str) -> Result<PathBuf> {
     if requested.contains('\0') {
         return Err(DocodeError::Safety("path contains a NUL byte.".into()));
+    }
+    if has_glob_metacharacters(requested) {
+        return Err(DocodeError::Safety(
+            "glob patterns are only accepted by workspace.list; file paths are literal.".into(),
+        ));
     }
     reject_alt_data_stream(requested)?;
     if Path::new(requested).is_absolute()
@@ -453,6 +578,11 @@ pub fn is_sensitive_path(requested: &str) -> bool {
 fn resolve_existing(root: &Path, requested: &str, expected: Expected) -> Result<PathBuf> {
     if requested.contains('\0') {
         return Err(DocodeError::Safety("path contains a NUL byte.".into()));
+    }
+    if has_glob_metacharacters(requested) {
+        return Err(DocodeError::Safety(
+            "glob patterns are only accepted by workspace.list; file paths are literal.".into(),
+        ));
     }
     reject_alt_data_stream(requested)?;
     if Path::new(requested).is_absolute()
@@ -825,5 +955,84 @@ mod tests {
         )
         .unwrap();
         assert!(read(temp.path(), "escape.txt", 4096).is_err());
+    }
+
+    #[test]
+    fn glob_expansion_is_deny_by_default_and_case_insensitive() {
+        let temp = tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("src/Nested")).unwrap();
+        fs::create_dir_all(temp.path().join("tests")).unwrap();
+        fs::create_dir_all(temp.path().join("target")).unwrap();
+        fs::create_dir_all(temp.path().join(".docode")).unwrap();
+        for (path, body) in [
+            ("src/main.rs", "fn main() {}"),
+            ("src/lib.rs", "pub fn lib() {}"),
+            ("tests/a.rs", "#[test] fn a() {}"),
+            ("src/Nested/B.RS", "fn nested() {}"),
+            ("notes.TXT", "note"),
+            ("target/gen.rs", "fn generated() {}"),
+            (".docode/private.json", "{}"),
+            (".env", "SECRET=1"),
+            (".env.local", "SECRET=2"),
+            ("secrets.json", "{}"),
+            ("tests/.env.test", "SECRET=3"),
+        ] {
+            fs::write(temp.path().join(path), body).unwrap();
+        }
+        let paths = |pattern: &str| -> Vec<String> {
+            expand_glob(temp.path(), pattern, 100)
+                .unwrap()
+                .into_iter()
+                .map(|entry| entry.path)
+                .collect()
+        };
+        let all_rs = paths("**/*.rs");
+        for expected in ["src/main.rs", "src/lib.rs", "tests/a.rs", "src/Nested/B.RS"] {
+            assert!(
+                all_rs.contains(&expected.to_owned()),
+                "missing {expected}: {all_rs:?}"
+            );
+        }
+        assert!(
+            !all_rs.iter().any(|p| p.starts_with("target/")),
+            "{all_rs:?}"
+        );
+        let top_src = paths("src/*.rs");
+        assert_eq!(
+            top_src,
+            vec!["src/lib.rs".to_owned(), "src/main.rs".to_owned()]
+        );
+        let deep = paths("src/**/*.RS");
+        assert!(deep.contains(&"src/Nested/B.RS".to_owned()), "{deep:?}");
+        assert!(deep.contains(&"src/main.rs".to_owned()), "{deep:?}");
+        for hidden in [
+            "**/*.ENV*",
+            "**/.env*",
+            ".docode/*",
+            "secrets.*",
+            "**/secrets.json",
+            "tests/.ENV*",
+        ] {
+            assert!(paths(hidden).is_empty(), "{hidden} must match nothing");
+        }
+        // Literal file tools refuse glob syntax; only workspace.list expands it.
+        assert!(read(temp.path(), "src/*.rs", 4096).is_err());
+        assert!(resolve_workspace_file(temp.path(), "src/*.rs").is_err());
+        assert!(resolve_new_workspace_file(temp.path(), "src/new?.rs").is_err());
+        for bad in [
+            "../*.rs",
+            "src/../*.rs",
+            "C:/Windows/*.rs",
+            "\\\\server\\share\\*",
+            "/etc/*",
+            "[ab]*.rs",
+        ] {
+            assert!(
+                expand_glob(temp.path(), bad, 10).is_err(),
+                "{bad} must be refused"
+            );
+        }
+        assert!(has_glob_metacharacters("**/*.rs"));
+        assert!(!has_glob_metacharacters("src/main.rs"));
     }
 }

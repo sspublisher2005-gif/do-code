@@ -54,6 +54,10 @@ Write-Host "== acceptance (claims must name passing tests) ==" -ForegroundColor 
 & (Join-Path $PSScriptRoot "scripts\acceptance.ps1")
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "ACCEPTANCE FAILED" -ForegroundColor Red }
 
+Write-Host "== zero telemetry (source scan) ==" -ForegroundColor Cyan
+python (Join-Path $PSScriptRoot "scripts\verify_zero_telemetry.py")
+if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "ZERO-TELEMETRY SCAN FAILED" -ForegroundColor Red }
+
 Write-Host "== qualification writer (fail-closed self-test) ==" -ForegroundColor Cyan
 python (Join-Path $PSScriptRoot "scripts\sandbox_adversarial_windows.py") --self-test
 if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Host "QUALIFICATION SELF-TEST FAILED" -ForegroundColor Red }

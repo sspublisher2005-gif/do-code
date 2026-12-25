@@ -110,6 +110,102 @@ pub fn score_command(command: &str) -> RiskAssessment {
     }
 }
 
+/// Invocation-level decision for one concrete process request
+/// `(command, argv, cwd)`. Deterministic and I/O-free.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InvocationDecision {
+    Allow(String),
+    Ask(String),
+    Deny(String),
+}
+
+/// True when `cwd` is a relative path that cannot escape the workspace.
+/// Absolute paths, drive letters, UNC roots, `..`, NUL and ADS syntax fail.
+fn cwd_inside_workspace(cwd: &str) -> bool {
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return true;
+    }
+    if trimmed.contains('\0') || trimmed.contains(':') {
+        return false;
+    }
+    if trimmed.starts_with('\\') || trimmed.starts_with('/') {
+        return false;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if lowered.starts_with("\\\\") || lowered.starts_with("//") {
+        return false;
+    }
+    let parsed = std::path::Path::new(trimmed);
+    if parsed.is_absolute() {
+        return false;
+    }
+    !parsed
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir))
+}
+
+/// Decide one invocation from its `(command, argv, cwd)` before anything runs.
+/// The human-declared test command is allowed (it is the trust anchor); other
+/// invocations are scored on their concrete argv, and a shell/interpreter or a
+/// reviewable/risky command becomes `Ask` (the tool refuses because it cannot
+/// ask interactively). Destructive or credential-shaped invocations and any
+/// cwd escape are `Deny`.
+pub fn evaluate_invocation(
+    argv: &[String],
+    cwd: &str,
+    declared_test: &[String],
+) -> InvocationDecision {
+    let Some(program) = argv.first() else {
+        return InvocationDecision::Deny("empty argv".into());
+    };
+    if !cwd_inside_workspace(cwd) {
+        return InvocationDecision::Deny(
+            "cwd must be a relative path inside the workspace (no absolute path, drive, UNC or '..')"
+                .into(),
+        );
+    }
+    if !declared_test.is_empty() && argv == declared_test {
+        return InvocationDecision::Allow("the human-declared test command".into());
+    }
+    let command = argv.join(" ");
+    let assessment = score_command(&command);
+    match assessment.risk {
+        Risk::Critical => InvocationDecision::Deny(assessment.reason),
+        Risk::Dangerous => InvocationDecision::Deny(format!(
+            "{}; dangerous invocation refused",
+            assessment.reason
+        )),
+        Risk::Risky | Risk::Reviewable => InvocationDecision::Ask(assessment.reason),
+        Risk::Safe => InvocationDecision::Allow(assessment.reason),
+        Risk::Normal => {
+            let base = program
+                .replace('\\', "/")
+                .rsplit('/')
+                .next()
+                .unwrap_or(program)
+                .to_ascii_lowercase();
+            let base = base.strip_suffix(".exe").unwrap_or(&base);
+            let shells = [
+                "cmd",
+                "powershell",
+                "pwsh",
+                "bash",
+                "sh",
+                "wscript",
+                "cscript",
+                "mshta",
+            ];
+            if shells.contains(&base) {
+                return InvocationDecision::Ask(format!(
+                    "spawns a shell/interpreter ({base}); explicit approval required"
+                ));
+            }
+            InvocationDecision::Allow(assessment.reason)
+        }
+    }
+}
+
 /// Score a workspace mutation. Deleting a file and overwriting existing content
 /// both ask (risk 2); creating a new file and renaming one are ordinary local
 /// work (risk 1). Deterministic, no I/O, so a tool call can be scored before it
@@ -363,6 +459,66 @@ mod tests {
         assert!(matches!(
             memory.evaluate(&a, "force_push", Some("m1")),
             Decision::Deny(_)
+        ));
+    }
+
+    #[test]
+    fn invocation_policy_decides_command_args_and_cwd_before_running() {
+        let declared = vec!["cargo".to_string(), "test".to_string()];
+        assert_eq!(
+            evaluate_invocation(&declared, ".", &declared),
+            InvocationDecision::Allow("the human-declared test command".into())
+        );
+        // A declared command is still refused with an escaping cwd.
+        assert!(matches!(
+            evaluate_invocation(&declared, "../outside", &declared),
+            InvocationDecision::Deny(_)
+        ));
+        // Destructive concrete args are denied, not merely approved.
+        let destructive = vec!["rm".to_string(), "-rf".to_string(), "build".to_string()];
+        assert!(matches!(
+            evaluate_invocation(&destructive, ".", &declared),
+            InvocationDecision::Deny(_)
+        ));
+        // Shells, network fetches and installs cannot run without approval.
+        let shell = vec![
+            "cmd.exe".to_string(),
+            "/c".to_string(),
+            "echo".to_string(),
+            "hi".to_string(),
+        ];
+        assert!(matches!(
+            evaluate_invocation(&shell, ".", &declared),
+            InvocationDecision::Ask(_)
+        ));
+        let curl = vec!["curl".to_string(), "https://example.com".to_string()];
+        assert!(matches!(
+            evaluate_invocation(&curl, ".", &declared),
+            InvocationDecision::Ask(_)
+        ));
+        let normal = vec!["cargo".to_string(), "check".to_string()];
+        assert!(matches!(
+            evaluate_invocation(&normal, "src", &declared),
+            InvocationDecision::Allow(_)
+        ));
+        for bad_cwd in [
+            "C:\\Windows",
+            "\\\\server\\share",
+            "a/../b",
+            "/etc",
+            "\\\\?\\C:\\",
+        ] {
+            assert!(
+                matches!(
+                    evaluate_invocation(&normal, bad_cwd, &declared),
+                    InvocationDecision::Deny(_)
+                ),
+                "cwd {bad_cwd} must be denied"
+            );
+        }
+        assert!(matches!(
+            evaluate_invocation(&[], ".", &declared),
+            InvocationDecision::Deny(_)
         ));
     }
 

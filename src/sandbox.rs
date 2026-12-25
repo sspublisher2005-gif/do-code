@@ -509,6 +509,7 @@ mod windows_impl {
         root: &std::path::Path,
         argv: &[String],
         timeout_ms: u32,
+        working_dir: &std::path::Path,
     ) -> crate::error::Result<super::CommandOutcome> {
         use crate::error::DocodeError;
         if argv.is_empty() {
@@ -604,7 +605,7 @@ mod windows_impl {
             write_roots: &write_roots,
             write_files: &write_files,
             create_roots: &create_roots,
-            cwd: Some(root),
+            cwd: Some(working_dir),
         };
         let (proc_handle, thread_handle, _pid, workspace, stdout_pipe) =
             spawn_suspended(&exe, &argv[1..], limits, &job, &workspace_parent, &access)?;
@@ -633,7 +634,7 @@ mod windows_impl {
         let receipt = serde_json::json!({
             "tool": "process.run",
             "argv": argv,
-            "cwd": root.display().to_string(),
+            "cwd": working_dir.display().to_string(),
             "exit_code": exit_code,
             "timed_out": timed_out,
             "output_sha256": output_sha256,
@@ -1362,12 +1363,100 @@ pub fn run_in_project(
     argv: &[String],
     timeout_ms: u32,
 ) -> crate::error::Result<CommandOutcome> {
+    run_in_project_in(root, argv, timeout_ms, ".")
+}
+
+/// Validate and resolve a workspace-relative working directory: no absolute
+/// path, drive, UNC, `..`, symlink or sensitive/private-state directory, and
+/// the canonical result must stay inside the canonical workspace root.
+fn resolve_working_dir(
+    root: &std::path::Path,
+    cwd: &str,
+) -> crate::error::Result<std::path::PathBuf> {
+    use crate::error::DocodeError;
+    let canonical_root =
+        std::fs::canonicalize(root).map_err(|e| crate::error::io_error(root, e))?;
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return Ok(canonical_root);
+    }
+    if trimmed.contains('\0') {
+        return Err(DocodeError::Safety("cwd contains a NUL byte.".into()));
+    }
+    if trimmed.contains(':')
+        || trimmed.starts_with('\\')
+        || trimmed.starts_with('/')
+        || std::path::Path::new(trimmed).is_absolute()
+    {
+        return Err(DocodeError::Safety(
+            "cwd must be a workspace-relative path; absolute, drive and UNC paths are refused."
+                .into(),
+        ));
+    }
+    let components: Vec<&str> = trimmed
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if components.contains(&"..") {
+        return Err(DocodeError::Safety(
+            "cwd may not contain '..' segments.".into(),
+        ));
+    }
+    if components.is_empty() {
+        return Ok(canonical_root);
+    }
+    let normalized = components.join("/");
+    if crate::files::is_sensitive_path(&normalized) {
+        return Err(DocodeError::Safety(
+            "cwd may not be a credential or private-state directory.".into(),
+        ));
+    }
+    let mut current = canonical_root.clone();
+    for segment in &components {
+        if crate::files::is_sensitive_path(segment) {
+            return Err(DocodeError::Safety(
+                "cwd may not be a credential or private-state directory.".into(),
+            ));
+        }
+        current.push(segment);
+        let meta =
+            std::fs::symlink_metadata(&current).map_err(|e| crate::error::io_error(&current, e))?;
+        if meta.file_type().is_symlink() {
+            return Err(DocodeError::Safety(
+                "cwd may not traverse a symlink.".into(),
+            ));
+        }
+        if !meta.is_dir() {
+            return Err(DocodeError::Safety(format!(
+                "cwd '{normalized}' is not a directory."
+            )));
+        }
+    }
+    let canonical =
+        std::fs::canonicalize(&current).map_err(|e| crate::error::io_error(&current, e))?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err(DocodeError::Safety(
+            "cwd escapes the workspace root.".into(),
+        ));
+    }
+    Ok(canonical)
+}
+
+/// Run one command with a validated workspace-relative working directory
+/// (`cwd` is part of the invocation policy, not ignored).
+pub fn run_in_project_in(
+    root: &std::path::Path,
+    argv: &[String],
+    timeout_ms: u32,
+    cwd: &str,
+) -> crate::error::Result<CommandOutcome> {
     if let Some(token) = credential_argument(argv) {
         return Err(crate::error::DocodeError::Safety(format!(
             "command refused: arguments may not reference credential files (found '{}').",
             crate::redaction::safe_terminal(token)
         )));
     }
+    let working_dir = resolve_working_dir(root, cwd)?;
     if workspace_exec_enabled() {
         run_captured_command(
             root,
@@ -1375,9 +1464,10 @@ pub fn run_in_project(
             timeout_ms,
             "WORKSPACE_ALLOWLISTED",
             "workspace-allowlisted",
+            &working_dir,
         )
     } else {
-        run_contained_in_project(root, argv, timeout_ms)
+        run_contained_in_project(root, argv, timeout_ms, &working_dir)
     }
 }
 
@@ -1394,6 +1484,7 @@ fn run_captured_command(
     timeout_ms: u32,
     driver: &str,
     sandbox_label: &str,
+    working_dir: &std::path::Path,
 ) -> crate::error::Result<CommandOutcome> {
     use crate::error::DocodeError;
     use std::io::{Read, Write};
@@ -1417,7 +1508,10 @@ fn run_captured_command(
     let scratch = root.join(".docode").join("scratch");
     let _ = crate::storage::ensure_private_dir(&scratch);
     let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).current_dir(root).env_clear();
+    command
+        .args(&argv[1..])
+        .current_dir(working_dir)
+        .env_clear();
     for key in ENV_ALLOWLIST {
         if let Some(value) = std::env::var_os(key) {
             if value
@@ -1528,7 +1622,7 @@ fn run_captured_command(
         "tool": "process.run",
         "driver": driver,
         "argv": argv,
-        "cwd": root.display().to_string(),
+        "cwd": working_dir.display().to_string(),
         "exit_code": exit_code,
         "timed_out": timed_out,
         "output_sha256": output_sha256,
@@ -1579,6 +1673,7 @@ fn run_contained_in_project(
     root: &std::path::Path,
     argv: &[String],
     timeout_ms: u32,
+    working_dir: &std::path::Path,
 ) -> crate::error::Result<CommandOutcome> {
     use crate::error::DocodeError;
     if argv.is_empty() {
@@ -1601,13 +1696,13 @@ fn run_contained_in_project(
             root_text.clone(),
             root_text.clone(),
             "--chdir".into(),
-            root_text,
+            working_dir.display().to_string(),
             "--unshare-net".into(),
             "--die-with-parent".into(),
             "--".into(),
         ];
         wrapped.extend(argv.iter().cloned());
-        return run_captured_command(root, &wrapped, timeout_ms, "BWRAP", "bwrap");
+        return run_captured_command(root, &wrapped, timeout_ms, "BWRAP", "bwrap", working_dir);
     }
     if cfg!(target_os = "macos") && crate::which_exe("sandbox-exec").is_some() {
         let mut wrapped: Vec<String> = vec![
@@ -1617,7 +1712,14 @@ fn run_contained_in_project(
             "--".into(),
         ];
         wrapped.extend(argv.iter().cloned());
-        return run_captured_command(root, &wrapped, timeout_ms, "SANDBOX_EXEC", "sandbox-exec");
+        return run_captured_command(
+            root,
+            &wrapped,
+            timeout_ms,
+            "SANDBOX_EXEC",
+            "sandbox-exec",
+            working_dir,
+        );
     }
     Err(DocodeError::Safety(
         "strict mode: no OS sandbox binary found on this platform (need bwrap on Linux or macOS sandbox-exec); no command was run. Re-run without --sandbox / --mode strict to use the workspace-allowlisted driver.".into(),
@@ -1798,6 +1900,38 @@ mod capture_tests {
     }
 
     #[test]
+    fn run_in_project_in_accepts_only_workspace_relative_existing_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sub/deep")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".docode")).unwrap();
+        std::fs::write(dir.path().join("not_a_dir.txt"), "x").unwrap();
+        let canonical = std::fs::canonicalize(dir.path()).unwrap();
+        assert_eq!(
+            super::resolve_working_dir(dir.path(), ".").unwrap(),
+            canonical
+        );
+        assert_eq!(
+            super::resolve_working_dir(dir.path(), "sub/deep").unwrap(),
+            canonical.join("sub").join("deep")
+        );
+        for bad in [
+            "../outside",
+            "sub/../../outside",
+            "C:\\Windows",
+            "\\\\server\\share",
+            "/etc",
+            ".docode",
+            "not_a_dir.txt",
+            "missing",
+        ] {
+            assert!(
+                super::resolve_working_dir(dir.path(), bad).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn workspace_allowlisted_driver_labels_receipt_and_captures_both_streams() {
         let dir = tempfile::tempdir().unwrap();
         let argv: Vec<String> = if cfg!(windows) {
@@ -1817,6 +1951,7 @@ mod capture_tests {
             10_000,
             "WORKSPACE_ALLOWLISTED",
             "workspace-allowlisted",
+            dir.path(),
         )
         .unwrap();
         assert_eq!(outcome.exit_code, 0);

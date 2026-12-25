@@ -1,4 +1,21 @@
-# Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-24)
+# Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-25)
+
+> **2026-12-25 update:** `process.run` now applies an invocation-level
+> `(command, argv, cwd)` policy before spawn: the declared test command is allowed,
+> destructive/credential-shaped commands are denied, shells (`cmd`, `powershell`,
+> `bash`, `sh`, ...), network fetches and package installs are refused as
+> `approval_required` because the tool cannot ask interactively, and `cwd` must be a
+> workspace-relative existing non-sensitive directory (recorded in the receipt). The
+> command classification is pattern-based (`risk::score_command` plus argv/cwd checks),
+> not a full shell parser; interpreters other than the named shells are not detected.
+> `workspace.list` and `docode files list` expand `*`, `?` and `**` deny-by-default
+> and case-insensitively; `[...]` classes and absolute/drive/UNC/`..` patterns are
+> refused; literal file paths refuse glob syntax. Validation, policy and approval
+> refusals have separate budgets from real tool-execution failures, and an identical
+> failing call stops on its second failure. A zero-telemetry source scan runs in
+> `check.ps1`. Still open: Windows sandbox qualification (the laptop-safe adversarial
+> run reports `BLOCKED`, 18 cases pending a disposable runner), the 10-task real-model
+> benchmark, and the signed binary.
 
 > **2026-12-24 update:** several beta limits below are now closed locally. `docode sessions` /
 > `session --resume <id>` / `--continue` persist the line-mode session transcript (atomic, redacted,

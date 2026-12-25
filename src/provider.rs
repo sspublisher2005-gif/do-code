@@ -43,7 +43,7 @@ pub fn tool_schemas(process_run_enabled: bool, allow_writes: bool) -> Vec<Value>
         json!({"type":"function","function":{
             "name":"workspace.list","description":"List files in the workspace. Use to discover the repo structure.",
             "parameters":{"type":"object","properties":{
-                "path":{"type":"string","description":"relative path, default '.'"},
+                "path":{"type":"string","description":"relative path, or a glob (*, ?, ** across folders), default '.'"},
                 "recursive":{"type":"boolean"},
                 "max_files":{"type":"integer"}
             }}

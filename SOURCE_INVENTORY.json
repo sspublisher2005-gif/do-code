@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-24T18:30:26.788996+00:00",
+  "generated_at_utc": "2026-12-25T07:16:49.370088+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 169,
+  "inventory_count": 170,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -112,8 +112,8 @@
     },
     {
       "path": "check.ps1",
-      "bytes": 3929,
-      "sha256": "3339d8299bac3d15005f5de0e993aee5dbac1ab66db19cda80b758ffade07780"
+      "bytes": 4175,
+      "sha256": "3e97a8b74e3cd69954deb7c6f082c5f02c16eb606ff650b894d2d2efbc84d564"
     },
     {
       "path": "docode.config.toml.example",
@@ -192,8 +192,8 @@
     },
     {
       "path": "docs/KNOWN_LIMITS.md",
-      "bytes": 24075,
-      "sha256": "14568f91e3a629948f5664e64716effdeff173a43cd5cabc7e25fa03a5ac6424"
+      "bytes": 25355,
+      "sha256": "ba84e9e24bc07570773c0e6ccc37270e53e417a0720220eacdafb214c168af42"
     },
     {
       "path": "docs/OPENCODE_ENVIRONMENT.md",
@@ -282,13 +282,13 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 59222,
-      "sha256": "4cb8bb4d914ca0f6acc5ad4b66a4db0ed0e589c72bee390ce35bc90d59b960cc"
+      "bytes": 65307,
+      "sha256": "cdb6d41589af24329397b0adcf33a0d5703df9e53f2148bab8c36b9ce4ae7be3"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
-      "bytes": 41490,
-      "sha256": "2ee25f55d0c1e31fb440de2abfa5e3411d1c774873db88ca00af08d7db51d04a"
+      "bytes": 44141,
+      "sha256": "9614a5cb916addb188cf2ec3fc54c1e2501d6bd3c6afe73c155453c350fb7861"
     },
     {
       "path": "docs/backlog/FUTURE_PARKING.md",
@@ -482,8 +482,8 @@
     },
     {
       "path": "sbom/docode-cli.cdx.json",
-      "bytes": 168046,
-      "sha256": "7e496f38667d6a5af3d4923732d636cdfb20b5191a3fca4843791960b6235f8a"
+      "bytes": 178055,
+      "sha256": "71fc6575262a7b306c837359712da3a1bc2b302e3d623c4289c6400f0ea3b56d"
     },
     {
       "path": "scripts/acceptance.ps1",
@@ -581,14 +581,19 @@
       "sha256": "e81e845a05d165948ebb9b65bab98cb2db4791602edc98b01d6e224338043bb6"
     },
     {
+      "path": "scripts/verify_zero_telemetry.py",
+      "bytes": 3813,
+      "sha256": "a339a8a49882c06a986f235bbb12bb4119b57c4933d5d15bd244223deb559b35"
+    },
+    {
       "path": "src/acp.rs",
       "bytes": 11041,
       "sha256": "73df780356e5ff773c4016f6fb2b95de11a938347f109a5076911d103059d34f"
     },
     {
       "path": "src/agent_loop.rs",
-      "bytes": 114394,
-      "sha256": "66dd2e945a60879bd2a5e64d84f36867bedd29fb56b1942047df8a3cbf5799bb"
+      "bytes": 122162,
+      "sha256": "fb9e9d56bf132d741c507e8ab07c63ea2f9b3a1bd68d965ee30b503b517604e0"
     },
     {
       "path": "src/audit.rs",
@@ -647,8 +652,8 @@
     },
     {
       "path": "src/files.rs",
-      "bytes": 31253,
-      "sha256": "871c27e2bd5af046d2b483008eb4eaec0c3a12fb7553e96f94b80b81fdb48fa6"
+      "bytes": 39180,
+      "sha256": "08930566ce7f151998dc00217f970c0c54cf7a803894876f337aa6539554bd37"
     },
     {
       "path": "src/freeze.rs",
@@ -677,8 +682,8 @@
     },
     {
       "path": "src/main.rs",
-      "bytes": 112522,
-      "sha256": "a3600cc9c191d18d9c4aeb1bee625b236e2ea2e60df2cd48cb78c0c43ff7e8df"
+      "bytes": 112697,
+      "sha256": "24ba8e8b5da233c2827847365305553d76180100ea4ba5c3130c3bf318ac318a"
     },
     {
       "path": "src/mcp.rs",
@@ -722,8 +727,8 @@
     },
     {
       "path": "src/provider.rs",
-      "bytes": 85088,
-      "sha256": "8a15b02613b71fd547396cbf22fdf4771b69d0c992d173bae6ffdf7828b8dd97"
+      "bytes": 85125,
+      "sha256": "4c41bdc5b1f3bddd140a4cb2e56e2fb3071a480896d26f61ecb2c271d06e9a55"
     },
     {
       "path": "src/qualification.rs",
@@ -747,8 +752,8 @@
     },
     {
       "path": "src/risk.rs",
-      "bytes": 12441,
-      "sha256": "db27c3c024a3037e9e238942add8e5cece455e1e2443f739418f164a0bd825ec"
+      "bytes": 18048,
+      "sha256": "3ba7919bb19dc50ea0b3727ee2fe9c8a42821466b1b79ea9891b2bfb7f6ddf1a"
     },
     {
       "path": "src/router.rs",
@@ -757,8 +762,8 @@
     },
     {
       "path": "src/sandbox.rs",
-      "bytes": 78059,
-      "sha256": "cca5288bc6392f01016cabaf68bbb882019025b614a3792582ef9486e1ed84bb"
+      "bytes": 82631,
+      "sha256": "b48397852260359f3e05dbf50a354c12e6a3919e983bc0daf349af702729cd52"
     },
     {
       "path": "src/session.rs",
@@ -797,8 +802,8 @@
     },
     {
       "path": "src/tools.rs",
-      "bytes": 74959,
-      "sha256": "e951ab503f77b1c072ac2f80a8cb19c889415e38c17df165b30aa3d8e0e4508b"
+      "bytes": 78119,
+      "sha256": "475f1196e404ac1ad493c1b73929d461213bad45c6f72def8d79e61211c18985"
     },
     {
       "path": "src/tui.rs",
@@ -822,8 +827,8 @@
     },
     {
       "path": "tests/agent_loop.rs",
-      "bytes": 49617,
-      "sha256": "48b2c2950fd5e38688542a8f89a5aabd363779aaa6adedddf1639cf33169a3cd"
+      "bytes": 52198,
+      "sha256": "5a620ecd980a7441cc04c00d5fb3853e5d4aacd1748c608b94a9a3267218adaa"
     },
     {
       "path": "tests/cli_smoke.rs",
