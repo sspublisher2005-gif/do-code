@@ -112,3 +112,12 @@ A fixed 10-task subset of the frozen single-file suite was run on the real confi
 - **Errors:** `B03` — proposal rejected twice: whole-file replacement for `app.py` dropped declared symbol `slugify`; `R03` — provider `RATE_LIMITED` after retries (`terminal_reason: throttle`). Neither was counted as a pass.
 - **Keep/revert:** `kept=8`, `reverted=0` in that results file. Both non-pass tasks errored before the apply/check step, so no check-level revert occurred in this run; the restore path is covered by `--selftest`. (The results file was written before the script's `finally`-restore tweak; its descriptive `evaluator` string mentions error restore, but the recorded `reverted=0` is accurate for that run.)
 - **Limits:** one free model, n = 1, tiny 2–10 line fixtures, debug binary, 2/10 tasks errored, no real-repo measurement. This does not transfer to real repositories and is not a release qualification. Raw record: `evals/results-2026-12-25-benchmark10.json`.
+
+### 10-task rerun after B03/R03 fixes (2026-12-25, r2)
+
+Same 10 tasks and model, rebuilt debug binary after the 429-retry and dropped-symbol repair changes:
+
+- **Command:** `python evals/run_eval.py --exe target\debug\docode.exe --only B01,B02,B03,B04,B05,F01,F02,R01,R02,R03 --out evals/results-2026-12-25-benchmark10-r2.json` (`DOCODE_EVAL_MODEL=deepseek/deepseek-v4.1-flash-1214-free`).
+- **Result (n = 1, one model):** **10 passed, 0 failed checks, 0 errors**, pass rate 1.00, false-success 0 structural, 10 kept / 0 reverted, 28 recorded model requests, 52,514 input tokens, 7,635 output tokens, wall 13.3 minutes.
+- **Previously failing tasks now passed:** `B03` pass (2 requests, 42.1 s), `R03` pass (5 requests, 157.6 s — retries absorbed the rate limit).
+- **Limits:** n = 1, one free model, tiny fixtures, debug binary; a 10/10 run on these tasks does not prove real-repo reliability or superiority over other harnesses, and a 30-task real-model run has not been redone. Raw record: `evals/results-2026-12-25-benchmark10-r2.json`.

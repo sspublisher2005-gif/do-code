@@ -1,9 +1,9 @@
 {
   "artifact": "Do Code Rust implementation source inventory",
-  "generated_at_utc": "2026-12-25T17:27:28.898321+00:00",
+  "generated_at_utc": "2026-12-25T17:50:17.175425+00:00",
   "compiled": false,
   "note": "Source tree inventory only. Hashes verify file bytes, not runtime safety, compilation, or feature parity.",
-  "inventory_count": 171,
+  "inventory_count": 172,
   "inventory": [
     {
       "path": ".cargo/config.toml",
@@ -282,8 +282,8 @@
     },
     {
       "path": "docs/backlog/DECISION_LOG.md",
-      "bytes": 72449,
-      "sha256": "ccf264e138537553b962240980dfd4856bbedeb41a13f7b108d083fb38c1f743"
+      "bytes": 73194,
+      "sha256": "7016ca9221d46af2784f115f7e377cbc1509b28977c63ef21509550f7705005b"
     },
     {
       "path": "docs/backlog/FEATURE_LEDGER.md",
@@ -407,8 +407,8 @@
     },
     {
       "path": "evals/README.md",
-      "bytes": 9935,
-      "sha256": "f1d9daf189a388d5730708869b39701b54a183ef7bb435222791957723d0d078"
+      "bytes": 10979,
+      "sha256": "4101777924e085a2cc9910d60e28e409a30cc12f1860c28eabf9b13268ce31e2"
     },
     {
       "path": "evals/reference.py",
@@ -459,6 +459,11 @@
       "path": "evals/results-2026-12-01.json",
       "bytes": 12561,
       "sha256": "ad8f23a092b40b75e840b52181a26c616466bc9d917a11c20ad8741077a81ad2"
+    },
+    {
+      "path": "evals/results-2026-12-25-benchmark10-r2.json",
+      "bytes": 5549,
+      "sha256": "dbc55c4ad155fca61ff74a9169f23293b2c25b94437b4a7154fa2187ba94f730"
     },
     {
       "path": "evals/results-2026-12-25-benchmark10.json",
