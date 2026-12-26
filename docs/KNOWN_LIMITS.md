@@ -1,18 +1,18 @@
 # Known limits (beta, 2026-11-26; corrected 2026-12-19; updated 2026-12-26)
 
-> **2026-12-26 update:** GitHub Actions run `51824992591` on commit `908c355` passed the Windows
-> sandbox matrix on both `windows-2022` and `windows-2025`: each job produced a `QUALIFIED`
-> `disposable-vm` record with **20/20 cases passed**, packaged the CI-built binary with the record
-> next to it, and uploaded the `docode-qualified-908c355…-windows-2022/2025` artifacts. Both were
-> downloaded and checked: the packaged `docode.exe` SHA-256 matches its record (`28c6d8a5…` for
-> 2022, `5ba0dcfb…` for 2025). That record qualifies **that CI-built binary at that commit**; any
-> later commit needs its own workflow run, and a local debug build remains unqualified unless a
+> **2026-12-26 update:** latest Windows qualification is run `51836054578` on commit `85ada99`:
+> both `windows-2022` and `windows-2025` jobs passed the sandbox matrix with `QUALIFIED`,
+> `disposable-vm`, **20/20 cases**, and packaged zips whose `docode.exe` hashes match their
+> records (`88df673f…` and `2249441a…`, independently re-verified; artifacts
+> `docode-qualified-85ada99…`). Earlier run `51824992591` on `908c355` also passed 20/20 on both
+> runners (`28c6d8a5…`, `5ba0dcfb…`). Each record qualifies **that CI-built binary at that commit**;
+> any later commit needs its own workflow run, and a local debug build remains unqualified unless a
 > record matching its exact hash sits next to it. The same push's Rust cross-platform CI run
-> (`51824992602`) exposed two test/CI issues (parallel test race on process-global exec flags; the
-> non-Windows `sandbox status` text did not say `NOT qualified`), both fixed in the next local
-> commit. Still open: a trusted signed binary (no code-signing certificate) and Linux/macOS
-> qualification. The 10-task real-model rerun passed 10/10 (`evals/README.md`), n=1 free model on
-> tiny fixtures — not a claim of being best.
+> `51836054590`: ubuntu + all Windows jobs passed (6/6); the two `macos-latest` jobs were
+> **cancelled by GitHub runner capacity** (`The job was not acquired by Runner of type hosted`), not
+> by a test failure, and were rerun. Still open: a trusted signed binary (no code-signing
+> certificate) and Linux/macOS qualification. The 10-task real-model rerun passed 10/10
+> (`evals/README.md`), n=1 free model on tiny fixtures — not a claim of being best.
 
 > **2026-12-25 update:** `process.run` now applies an invocation-level
 > `(command, argv, cwd)` policy before spawn: the declared test command is allowed,
